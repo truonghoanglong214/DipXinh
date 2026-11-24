@@ -1,4 +1,4 @@
-package com.dipxinh.identity.internal.web.dto;
+package com.dipxinh.catalog.internal.web.dto;
 
 import java.time.Instant;
 import java.util.List;

@@ -1,11 +1,11 @@
-package com.dipxinh.identity.internal.application.service;
+package com.dipxinh.catalog.internal.application.service;
 
 import com.dipxinh.catalog.internal.application.port.out.ProductRepository;
 import com.dipxinh.catalog.internal.application.port.out.ProductVariantRepository;
 import com.dipxinh.catalog.internal.domain.Product;
 import com.dipxinh.catalog.internal.domain.ProductVariant;
-import com.dipxinh.identity.internal.web.dto.CreateProductRequest;
-import com.dipxinh.identity.internal.web.dto.ProductResponse;
+import com.dipxinh.catalog.internal.web.dto.CreateProductRequest;
+import com.dipxinh.catalog.internal.web.dto.ProductResponse;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 

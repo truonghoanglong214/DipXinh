@@ -1,4 +1,4 @@
-package com.dipxinh.identity.internal.web.dto;
+package com.dipxinh.catalog.internal.web.dto;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
