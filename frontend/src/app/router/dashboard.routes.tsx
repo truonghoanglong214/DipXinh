@@ -66,50 +66,59 @@ export function renderDashboardRoutes(defaultShopSlug: string) {
           </ProtectedRoute>
         }
       >
+        {/* 1. Bàn làm việc ca trực */}
         <Route index element={<ShopDashboardHomeView />} />
-        <Route path="inventory" element={<ShopInventoryView />} />
-        <Route path="products" element={<ShopInventoryView />} />
-        <Route path="inventory/units" element={<ShopInventoryView />} />
+
+        {/* 2. Đơn hàng & Giao nhận QR */}
         <Route
           path="orders"
           element={
             <DashboardSubpagePlaceholder
-              title="Quản Lý Đơn Thuê & Giữ Chỗ"
-              description="Duyệt đơn, gán mã QR thực thể, theo dõi giữ chỗ 2 chặng và xác nhận đơn thuê."
+              title="Đơn Hàng & Giao Nhận QR"
+              description="Quản lý vòng đời đơn thuê (Hold 2 chặng 1A, Staff Review Hold 2A, No-Show 3A), Trạm Quét QR Giao/Trả và Đơn Bán."
             />
           }
         />
+
+        {/* 3. Lịch khả dụng QR & Phòng thử đồ */}
+        <Route path="schedule" element={<AvailabilityInspectorView />} />
+
+        {/* 4. Sản phẩm & Kho QR / Kho Bán */}
+        <Route path="inventory" element={<ShopInventoryView />} />
+
+        {/* 5. Tài chính, Sổ cái Cọc & Sự cố */}
         <Route
           path="finance"
           element={
             <DashboardSubpagePlaceholder
-              title="Đối Soát Tài Chính & Hoàn Ký Quỹ"
-              description="Nhật ký chuyển khoản cọc, biên bản sự cố và lệnh hoàn cọc ngân hàng đã xác minh."
+              title="Tài Chính, Sổ Cái Cọc & Sự Cố"
+              description="Hàng đợi đối soát chuyển khoản, xử lý sự cố DISPUTED (5A) và lệnh hoàn cọc 2 bước có bảo vệ open_incident_exposure."
             />
           }
         />
+
+        {/* 6. Khách hàng & Nhân sự */}
         <Route
-          path="fittings"
+          path="customers-staff"
           element={
             <DashboardSubpagePlaceholder
-              title="Quản Lý Lịch Hẹn Thử Đồ"
-              description="Sắp xếp thời gian tiếp đón khách hàng đến thử trang phục tại showroom."
+              title="Khách Hàng & Nhân Sự"
+              description="Hồ sơ khách hàng (số đo 3 vòng, lịch sử thuê/mua, waitlist), mời nhân viên và ma trận phân quyền RBAC."
             />
           }
         />
-        <Route
-          path="staff"
-          element={
-            <DashboardSubpagePlaceholder
-              title="Nhân Viên & Phân Quyền Vận Hành"
-              description="Cấu hình danh mục quyền hạn cho vai trò Quản lý (Manager) và Nhân viên (Staff)."
-            />
-          }
-        />
+
+        {/* 7. Cấu hình cửa hàng & Gói cước */}
         <Route path="settings" element={<RentalPoliciesView />} />
-        <Route path="settings/policies" element={<RentalPoliciesView />} />
-        <Route path="availability" element={<AvailabilityInspectorView />} />
-        <Route path="inventory/availability" element={<AvailabilityInspectorView />} />
+
+        {/* Legacy Route Redirects (Zero Broken Links) */}
+        <Route path="products" element={<Navigate to="../inventory" replace />} />
+        <Route path="inventory/units" element={<Navigate to="../inventory" replace />} />
+        <Route path="availability" element={<Navigate to="../schedule" replace />} />
+        <Route path="inventory/availability" element={<Navigate to="../schedule" replace />} />
+        <Route path="fittings" element={<Navigate to="../schedule?tab=fittings" replace />} />
+        <Route path="staff" element={<Navigate to="../customers-staff?tab=staff" replace />} />
+        <Route path="settings/policies" element={<Navigate to="../settings" replace />} />
       </Route>
 
       <Route path="/dashboard" element={<Navigate to={`/dashboard/${defaultShopSlug}`} replace />} />

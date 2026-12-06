@@ -1,51 +1,63 @@
-import React, { useState, useEffect } from 'react';
-import { useParams, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { demoStore } from '@/shared/demo/demo-store';
-import { Shop, UserRole } from '@/shared/model/domain';
-import { Button, Badge, DropdownMenu } from '@/shared/components/ui';
-import { useAuth } from '@/features/auth/context/AuthContext';
-import { CreateShopDialog } from '@/features/shop-onboarding/components/CreateShopDialog';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Outlet, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { AlertTriangle } from 'lucide-react';
+import { useAuth } from '@/domains/auth';
+import { shopApi, type SubscriptionQuotaSummary } from '@/domains/tenant';
+import { demoStore } from '@/devtools/demo-store';
+import { CreateShopDialog } from '@/features/dashboard/customers-staff/CreateShopDialog';
+import type { Shop } from '@/shared/model/domain';
+import { Drawer } from '@/shared/ui';
+import { cn } from '@/shared/utils';
 import {
-  LayoutDashboard,
-  Package,
-  CalendarCheck,
-  CreditCard,
-  Users,
-  Settings,
-  Store,
-  ChevronRight,
-  Menu,
-  X,
-  Bell,
-  Search,
-  ExternalLink,
-  Shield,
-  Layers,
-  ChevronDown,
-  Sparkles,
-  LogOut,
-  Calendar,
-} from 'lucide-react';
+  buildDashboardNavItems,
+  DashboardSidebar,
+} from './components/DashboardSidebar';
+import {
+  DashboardTopBar,
+  type BreadcrumbItem,
+  type DashboardAlertSummary,
+} from './components/DashboardTopBar';
+import { QuickLookupDialog } from './components/QuickLookupDialog';
+
+const SIDEBAR_STORAGE_KEY = 'dx_sidebar_collapsed';
 
 export const ShopDashboardLayout: React.FC = () => {
   const { shopSlug } = useParams<{ shopSlug: string }>();
   const location = useLocation();
   const navigate = useNavigate();
-  const { user, logout } = useAuth();
+  const { user, logout, switchShop } = useAuth();
+
   const [storeState, setStoreState] = useState(() => demoStore.getState());
-  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
-  const [isCollapsed, setIsCollapsed] = useState(false);
+  const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
+  const [isQuickLookupOpen, setIsQuickLookupOpen] = useState(false);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [quota, setQuota] = useState<SubscriptionQuotaSummary | null>(null);
+  const [isCollapsed, setIsCollapsed] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
 
   useEffect(() => {
-    const handleUpdate = () => {
-      setStoreState({ ...demoStore.getState() });
-    };
+    const handleUpdate = () => setStoreState({ ...demoStore.getState() });
     window.addEventListener('dipxinh_store_updated', handleUpdate);
     return () => window.removeEventListener('dipxinh_store_updated', handleUpdate);
   }, []);
 
-  // Resolve active shop
+  // Global Cmd+K / Ctrl+K shortcut for Command & QR Quick Lookup
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setIsQuickLookupOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
+
   const shop: Shop =
     storeState.shops.find((s) => s.slug === shopSlug) ||
     storeState.shops[0] ||
@@ -53,320 +65,205 @@ export const ShopDashboardLayout: React.FC = () => {
 
   const currentRole = storeState.currentRole;
 
-  // Sidebar navigation links filtered by active user role
-  const allNavItems = [
-    {
-      label: 'Tổng Quan Vận Hành',
-      path: `/dashboard/${shop.slug}`,
-      icon: <LayoutDashboard className="w-4 h-4" />,
-      exact: true,
-      allowedRoles: ['SHOP_OWNER', 'SHOP_MANAGER', 'SHOP_STAFF', 'PLATFORM_ADMIN'],
-    },
-    {
-      label: 'Quản Lý Trang Phục QR',
-      path: `/dashboard/${shop.slug}/inventory`,
-      icon: <Package className="w-4 h-4" />,
-      allowedRoles: ['SHOP_OWNER', 'SHOP_MANAGER', 'SHOP_STAFF', 'PLATFORM_ADMIN'],
-    },
-    {
-      label: 'Đơn Thuê & Giữ Cọc',
-      path: `/dashboard/${shop.slug}/orders`,
-      icon: <CalendarCheck className="w-4 h-4" />,
-      allowedRoles: ['SHOP_OWNER', 'SHOP_MANAGER', 'SHOP_STAFF', 'PLATFORM_ADMIN'],
-    },
-    {
-      label: 'Lịch Hẹn Thử Đồ',
-      path: `/dashboard/${shop.slug}/fittings`,
-      icon: <Calendar className="w-4 h-4" />,
-      allowedRoles: ['SHOP_OWNER', 'SHOP_MANAGER', 'SHOP_STAFF', 'PLATFORM_ADMIN'],
-    },
-    {
-      label: 'Đối Soát & Hoàn Tiền',
-      path: `/dashboard/${shop.slug}/finance`,
-      icon: <CreditCard className="w-4 h-4" />,
-      allowedRoles: ['SHOP_OWNER', 'SHOP_MANAGER', 'PLATFORM_ADMIN'],
-    },
-    {
-      label: 'Nhân Viên & Phân Quyền',
-      path: `/dashboard/${shop.slug}/staff`,
-      icon: <Users className="w-4 h-4" />,
-      allowedRoles: ['SHOP_OWNER', 'PLATFORM_ADMIN'],
-    },
-    {
-      label: 'Cấu Hình Cửa Hàng',
-      path: `/dashboard/${shop.slug}/settings`,
-      icon: <Settings className="w-4 h-4" />,
-      allowedRoles: ['SHOP_OWNER', 'SHOP_MANAGER', 'PLATFORM_ADMIN'],
-    },
-  ];
+  useEffect(() => {
+    let active = true;
+    shopApi
+      .getSubscriptionQuota(shop.slug)
+      .then((summary) => {
+        if (active) setQuota(summary);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [shop.slug, storeState.rentalUnits.length, storeState.staffMembers.length]);
 
-  const navItems = allNavItems.filter((item) => item.allowedRoles.includes(currentRole));
+  const toggleCollapse = () => {
+    setIsCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(SIDEBAR_STORAGE_KEY, String(next));
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  };
 
-  // Dynamic breadcrumbs based on pathname
-  const pathSegments = location.pathname.split('/').filter(Boolean);
-  const breadcrumbItems = [
-    { label: 'Cửa hàng', path: `/dashboard/${shop.slug}` },
-    { label: shop.name, path: `/dashboard/${shop.slug}` },
-  ];
+  const pendingOrdersCount = useMemo(
+    () =>
+      storeState.orders.filter(
+        (o) => o.shopId === shop.id && (o.status === 'PENDING_REVIEW' || o.status === 'HELD')
+      ).length,
+    [shop.id, storeState.orders]
+  );
 
-  if (pathSegments.length > 2) {
-    const subpage = pathSegments[2];
-    const matched = navItems.find((n) => n.path.endsWith(subpage));
-    if (matched) {
-      breadcrumbItems.push({ label: matched.label, path: matched.path });
+  const liveAlerts = useMemo<DashboardAlertSummary[]>(() => {
+    const list: DashboardAlertSummary[] = [];
+    if (pendingOrdersCount > 0) {
+      list.push({
+        id: 'pending-orders',
+        label: `${pendingOrdersCount} đơn thuê đang chờ duyệt / đối soát cọc`,
+        path: `/dashboard/${shop.slug}/orders`,
+      });
     }
-  }
+
+    const shopProductIds = new Set(
+      storeState.products.filter((p) => p.shopId === shop.id).map((p) => p.id)
+    );
+    const washingCount = storeState.rentalUnits.filter(
+      (u) =>
+        shopProductIds.has(u.productId) &&
+        (u.physicalStatus === 'WASHING' || u.physicalStatus === 'MAINTENANCE')
+    ).length;
+    if (washingCount > 0) {
+      list.push({
+        id: 'readiness-units',
+        label: `${washingCount} mã QR đang chờ giặt hấp / bảo dưỡng`,
+        path: `/dashboard/${shop.slug}/inventory`,
+      });
+    }
+
+    const fittingsCount = storeState.fittings.filter(
+      (f) => f.shopId === shop.id && f.status === 'SCHEDULED'
+    ).length;
+    if (fittingsCount > 0) {
+      list.push({
+        id: 'scheduled-fittings',
+        label: `${fittingsCount} lịch hẹn thử đồ sắp tới tại showroom`,
+        path: `/dashboard/${shop.slug}/schedule`,
+      });
+    }
+
+    return list;
+  }, [
+    pendingOrdersCount,
+    shop.id,
+    shop.slug,
+    storeState.fittings,
+    storeState.products,
+    storeState.rentalUnits,
+  ]);
+
+  const breadcrumbs = useMemo<BreadcrumbItem[]>(() => {
+    const items: BreadcrumbItem[] = [{ label: shop.name, path: `/dashboard/${shop.slug}` }];
+    const segments = location.pathname.split('/').filter(Boolean);
+    if (segments.length > 2) {
+      const subpage = segments[2];
+      const { primary, settings } = buildDashboardNavItems(
+        shop.slug,
+        currentRole,
+        pendingOrdersCount
+      );
+      const matched = [...primary, ...settings].find((item) => item.path.endsWith(`/${subpage}`));
+      if (matched) {
+        items.push({ label: matched.label, path: matched.path });
+      }
+    } else {
+      items.push({ label: 'Bàn làm việc', path: `/dashboard/${shop.slug}` });
+    }
+    return items;
+  }, [currentRole, location.pathname, pendingOrdersCount, shop.name, shop.slug]);
+
+  const handleSelectShop = (shopId: string) => {
+    const targetShop = storeState.shops.find((s) => s.id === shopId || s.slug === shopId);
+    if (!targetShop) return;
+    demoStore.setShop(targetShop.id);
+    switchShop(targetShop.slug);
+    setIsMobileSidebarOpen(false);
+    navigate(`/dashboard/${targetShop.slug}`);
+  };
+
+  const showPlanBanner =
+    quota &&
+    (quota.status === 'GRACE_PERIOD' ||
+      quota.status === 'RESTRICTED' ||
+      quota.status === 'SUSPENDED');
 
   return (
-    <div className="min-h-screen bg-canvas text-ink flex flex-col md:flex-row antialiased selection:bg-primary-soft selection:text-primary">
-      {/* ── 1. SIDEBAR (Fixed Desktop & Responsive Drawer Mobile) ── */}
-      {/* Mobile Backdrop */}
-      {isSidebarOpen && (
-        <div
-          className="fixed inset-0 z-40 bg-ink/45 backdrop-blur-xs md:hidden dx-fade-in"
-          onClick={() => setIsSidebarOpen(false)}
-        />
-      )}
-
+    <div className="dashboard-shell min-h-screen bg-canvas text-ink flex antialiased selection:bg-primary-soft selection:text-ink">
+      {/* Desktop Sticky Sidebar */}
       <aside
-        className={`fixed md:sticky top-0 z-50 h-screen bg-surface border-r border-border-default flex flex-col justify-between transition-all duration-200 ease-in-out ${
-          isCollapsed ? 'md:w-18' : 'w-64'
-        } ${
-          isSidebarOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
-        }`}
+        className={cn(
+          'hidden md:block sticky top-0 h-screen border-r border-border-default shrink-0 transition-[width] duration-200 ease-in-out z-30',
+          isCollapsed ? 'w-16' : 'w-64'
+        )}
       >
-        <div className="flex flex-col h-full overflow-y-auto">
-          {/* Sidebar Brand Header */}
-          <div className="h-16 px-4 border-b border-border-default flex items-center justify-between shrink-0">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div
-                className="w-8 h-8 rounded-lg flex items-center justify-center text-white font-bold text-xs shrink-0 shadow-2xs"
-                style={{ backgroundColor: shop.accentColor || '#713F4B' }}
-              >
-                {shop.name.charAt(0)}
-              </div>
-              {!isCollapsed && (
-                <div className="min-w-0">
-                  <span className="font-semibold text-xs text-ink truncate block">
-                    {shop.name}
-                  </span>
-                  <span className="text-[10px] text-ink-muted uppercase tracking-wider block">
-                    Atelier Operations
-                  </span>
-                </div>
-              )}
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setIsSidebarOpen(false)}
-              className="md:hidden p-1 text-ink-muted hover:text-ink"
-              aria-label="Đóng thanh điều hướng"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
-
-          {/* Shop Switcher Dropdown */}
-          {!isCollapsed && (
-            <div className="p-3 border-b border-border-default bg-surface-subtle/50 space-y-1.5">
-              <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
-                <span>Không gian làm việc</span>
-                <NavLink
-                  to="/dashboard/select-shop"
-                  className="text-primary hover:underline lowercase font-normal"
-                  title="Danh sách tất cả Boutique"
-                >
-                  tất cả →
-                </NavLink>
-              </div>
-              <select
-                value={shop.id}
-                onChange={(e) => {
-                  if (e.target.value === '__NEW_SHOP__') {
-                    setIsCreateOpen(true);
-                    return;
-                  }
-                  const targetShop = storeState.shops.find((s) => s.id === e.target.value || s.slug === e.target.value);
-                  if (targetShop) {
-                    demoStore.setShop(targetShop.id);
-                    navigate(`/dashboard/${targetShop.slug}`);
-                  }
-                }}
-                className="w-full text-xs font-medium text-ink bg-surface border border-border-default rounded-md px-2.5 py-1.5 focus:border-primary focus:outline-none cursor-pointer"
-              >
-                {storeState.shops.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name} ({s.plan})
-                  </option>
-                ))}
-                <option value="__NEW_SHOP__">+ Mở Boutique Mới...</option>
-              </select>
-            </div>
-          )}
-
-          {/* Nav Items */}
-          <nav aria-label="Điều hướng quản trị cửa hàng" className="p-3 space-y-1 flex-1">
-            {navItems.map((item) => (
-              <NavLink
-                key={item.path}
-                to={item.path}
-                end={item.exact}
-                onClick={() => setIsSidebarOpen(false)}
-                className={({ isActive }) =>
-                  `flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-medium transition-colors ${
-                    isActive
-                      ? 'bg-primary text-primary-foreground font-semibold shadow-2xs'
-                      : 'text-ink-muted hover:text-ink hover:bg-surface-subtle'
-                  } ${isCollapsed ? 'justify-center px-0' : ''}`
-                }
-                title={item.label}
-              >
-                <span className="shrink-0">{item.icon}</span>
-                {!isCollapsed && <span className="truncate">{item.label}</span>}
-              </NavLink>
-            ))}
-          </nav>
-
-          {/* Bottom Quota & Storefront Link */}
-          {!isCollapsed && (
-            <div className="p-3 border-t border-border-default bg-surface-subtle/40 space-y-3 shrink-0">
-              {/* Plan Quota Card */}
-              <div className="p-2.5 rounded-lg border border-border-default bg-surface space-y-1.5 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-semibold uppercase text-ink-muted">Gói Đăng Ký</span>
-                  <Badge tone="primary" styleVariant="soft" size="sm">
-                    {shop.plan}
-                  </Badge>
-                </div>
-                <div className="text-[11px] text-ink-muted">
-                  Hạn dùng: <span className="font-semibold text-ink">14 ngày dùng thử</span>
-                </div>
-                <div className="w-full bg-[#EFE7DE] rounded-full h-1.5 overflow-hidden">
-                  <div className="bg-primary h-full rounded-full" style={{ width: '35%' }} />
-                </div>
-                <div className="text-[10px] text-ink-subtle flex justify-between">
-                  <span>Mã QR: 35 / 50</span>
-                  <span>70% hạn mức</span>
-                </div>
-              </div>
-
-              {/* View Public Storefront Button */}
-              <NavLink
-                to={`/shop/${shop.slug}`}
-                className="flex items-center justify-between px-3 py-2 rounded-lg border border-border-default bg-surface hover:bg-surface-subtle text-xs font-medium text-ink transition-colors"
-                title="Mở giao diện khách hàng"
-              >
-                <span className="flex items-center gap-2">
-                  <Store className="w-3.5 h-3.5 text-primary" />
-                  <span>Xem Cửa Hàng</span>
-                </span>
-                <ExternalLink className="w-3 h-3 text-ink-muted" />
-              </NavLink>
-            </div>
-          )}
-        </div>
+        <DashboardSidebar
+          shop={shop}
+          shops={storeState.shops}
+          currentRole={currentRole}
+          quota={quota}
+          pendingOrdersCount={pendingOrdersCount}
+          isCollapsed={isCollapsed}
+          onToggleCollapse={toggleCollapse}
+          onSelectShop={handleSelectShop}
+          onOpenCreateShop={() => setIsCreateOpen(true)}
+        />
       </aside>
 
-      {/* ── 2. MAIN WORKSPACE AREA ── */}
+      {/* Mobile Native Top-Layer Sidebar Drawer */}
+      <Drawer
+        isOpen={isMobileSidebarOpen}
+        onClose={() => setIsMobileSidebarOpen(false)}
+        side="left"
+        size="sm"
+        className="p-0"
+      >
+        <div className="-mx-5 -my-5 h-[calc(100%+2.5rem)]">
+          <DashboardSidebar
+            shop={shop}
+            shops={storeState.shops}
+            currentRole={currentRole}
+            quota={quota}
+            pendingOrdersCount={pendingOrdersCount}
+            isCollapsed={false}
+            showCollapseControl={false}
+            onSelectShop={handleSelectShop}
+            onOpenCreateShop={() => {
+              setIsMobileSidebarOpen(false);
+              setIsCreateOpen(true);
+            }}
+            onNavigateItem={() => setIsMobileSidebarOpen(false)}
+          />
+        </div>
+      </Drawer>
+
+      {/* Main Operational Workspace */}
       <div className="flex-1 flex flex-col min-w-0">
-        {/* ── HEADER & SHOP CONTEXT DISPLAY ── */}
-        <header className="sticky top-0 z-30 h-16 bg-surface/95 backdrop-blur-md border-b border-border-default px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
-          {/* Left: Mobile Toggle & Breadcrumbs */}
-          <div className="flex items-center gap-3 min-w-0">
-            <button
-              type="button"
-              onClick={() => setIsSidebarOpen(true)}
-              className="md:hidden p-2 rounded-lg text-ink-muted hover:text-ink hover:bg-surface-subtle"
-              aria-label="Mở thanh điều hướng"
-            >
-              <Menu className="w-5 h-5" />
-            </button>
+        <DashboardTopBar
+          shop={shop}
+          user={user}
+          currentRole={currentRole}
+          breadcrumbs={breadcrumbs}
+          alerts={liveAlerts}
+          onOpenMobileSidebar={() => setIsMobileSidebarOpen(true)}
+          onOpenQuickLookup={() => setIsQuickLookupOpen(true)}
+          onLogout={() => logout().then(() => navigate('/login'))}
+        />
 
-            {/* Breadcrumbs */}
-            <nav aria-label="Đường dẫn phân cấp" className="hidden sm:flex items-center gap-1.5 text-xs text-ink-muted">
-              {breadcrumbItems.map((b, i) => (
-                <React.Fragment key={`${b.path}-${i}`}>
-                  {i > 0 && <ChevronRight className="w-3.5 h-3.5 text-ink-subtle" />}
-                  <span
-                    className={
-                      i === breadcrumbItems.length - 1
-                        ? 'font-semibold text-ink'
-                        : 'hover:text-ink cursor-pointer'
-                    }
-                    onClick={() => navigate(b.path)}
-                  >
-                    {b.label}
-                  </span>
-                </React.Fragment>
-              ))}
-            </nav>
+        {showPlanBanner && (
+          <div
+            role="status"
+            className="bg-status-warning-soft border-b border-status-warning-border px-4 sm:px-6 py-2 text-xs text-status-warning-text flex items-center gap-2"
+          >
+            <AlertTriangle className="w-4 h-4 text-status-warning shrink-0" />
+            <span>
+              Gói thuê bao đang ở trạng thái <strong>{quota.status}</strong>: tạm khóa tạo đơn/sản phẩm mới, nhưng toàn bộ quyền giao nhận, QC, đối soát và hoàn cọc đơn cũ vẫn hoạt động bình thường.
+            </span>
           </div>
+        )}
 
-          {/* Right: Shop Context, Role Indicator, User Actions */}
-          <div className="flex items-center gap-3">
-            {/* Context Badge: Active Plan & Shop */}
-            <div className="hidden lg:flex items-center gap-2 px-3 py-1 rounded-full border border-border-default bg-surface-subtle text-xs">
-              <span className="w-2 h-2 rounded-full bg-[#2E7D5F]" />
-              <span className="font-medium text-ink">{shop.name}</span>
-              <span className="text-ink-subtle">·</span>
-              <span className="font-semibold text-primary">{shop.plan}</span>
-            </div>
-
-            {/* Role Switcher Pill */}
-            <label className="flex items-center gap-1.5 text-xs text-ink-muted bg-surface-subtle px-2.5 py-1 rounded-lg border border-border-default">
-              <Shield className="w-3.5 h-3.5 text-primary" />
-              <select
-                value={currentRole}
-                onChange={(e) => demoStore.setRole(e.target.value as UserRole)}
-                className="bg-transparent border-0 font-medium text-ink focus:outline-none cursor-pointer text-xs"
-                title="Thay đổi vai trò người dùng (Demo)"
-              >
-                <option value="SHOP_OWNER">Chủ Cửa Hàng</option>
-                <option value="SHOP_MANAGER">Quản Lý</option>
-                <option value="SHOP_STAFF">Nhân Viên</option>
-                <option value="PLATFORM_ADMIN">Quản Trị Nền Tảng</option>
-              </select>
-            </label>
-
-            {/* Notification Bell */}
-            <button
-              type="button"
-              className="p-2 rounded-lg text-ink-muted hover:text-ink hover:bg-surface-subtle relative"
-              aria-label="Thông báo vận hành"
-              onClick={() => alert('Thông báo mới: Có 2 đơn cọc đang chờ đối soát.')}
-            >
-              <Bell className="w-4 h-4" />
-              <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-red-600" />
-            </button>
-
-            {/* User Account / Logout */}
-            {user && (
-              <div className="flex items-center gap-2 pl-2 border-l border-border-default">
-                <span
-                  className="hidden sm:inline text-xs font-medium text-ink truncate max-w-[130px]"
-                  title={user.displayName}
-                >
-                  {user.displayName}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => logout().then(() => navigate('/login'))}
-                  className="p-1.5 rounded-lg text-ink-muted hover:text-red-600 hover:bg-surface-subtle transition-colors cursor-pointer"
-                  title="Đăng xuất khỏi hệ thống"
-                >
-                  <LogOut className="w-4 h-4" />
-                </button>
-              </div>
-            )}
-          </div>
-        </header>
-
-        {/* ── 3. CONTENT CONTAINER ── */}
-        <main className="p-4 sm:p-6 lg:p-8 flex-1">
+        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1440px] w-full mx-auto">
           <Outlet context={{ shop }} />
         </main>
       </div>
+
+      <QuickLookupDialog
+        isOpen={isQuickLookupOpen}
+        onClose={() => setIsQuickLookupOpen(false)}
+        shop={shop}
+      />
 
       <CreateShopDialog
         isOpen={isCreateOpen}

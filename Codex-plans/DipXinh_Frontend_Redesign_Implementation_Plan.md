@@ -2,7 +2,7 @@
 
 > **Mục đích tài liệu:** Đây là bản kế hoạch thực thi chi tiết (Execution Playbook) cho toàn bộ quá trình Redesign và Tái cấu trúc Frontend của **DịpXinh**. Mỗi task `RD-xx` đều liệt kê chính xác file cần tạo/sửa/xóa, chữ ký Interface/Props/API, từng bước làm theo dạng checklist (`- [ ]`) và kịch bản kiểm chứng thủ công — đọc qua là có thể bắt tay vào code ngay mà không phải suy đoán.
 >
-> **Cập nhật lần cuối:** 2026-12-06 | **Trạng thái hiện tại:** Đã xong **`RD-01` → `RD-05`** · Tiếp theo: **`RD-06`** (khép lại Giai đoạn 2)
+> **Cập nhật lần cuối:** 2026-12-06 | **Trạng thái hiện tại:** **Xong trọn Giai đoạn 1 & 2 (`RD-01` → `RD-06`)** · Đạt mốc bàn giao Phương án A (từ **`RD-07`** trở đi triển khai song hành với từng Phase Backend)
 > **Tài liệu nguồn song hành:** [DipXinh_Phased_BE_FE_Implementation_Plan.md](./DipXinh_Phased_BE_FE_Implementation_Plan.md) · [DESIGN_SYSTEM.md](../docs/frontend/DESIGN_SYSTEM.md) · [PROJECT_STATE.md](../.agents/memory/PROJECT_STATE.md)
 
 ---
@@ -56,8 +56,8 @@
 | **`RD-03`** | GĐ 1 — Nền tảng UI | `DataTable` `@container`, `Tabs`, `SegmentedControl`, `MoneyInput`, `Patterns` | Độc lập (làm trước) | **DONE** (2026-12-06) |
 | **`RD-04`** | GĐ 2 — Khung 5 tầng | `shared/http`, cô lập `src/devtools/`, tách Lazy Router theo 4 cổng | Phase 0 / 1 BE | **DONE** (2026-12-06) |
 | **`RD-05`** | GĐ 2 — Khung 5 tầng | `domains/auth` + `domains/tenant`, fix `ROLE_SHOP_MANAGER`, Redesign cụm Auth | Phase 1 / 2 BE | **DONE** (2026-12-06) |
-| **`RD-06`** | GĐ 2 — Khung 5 tầng | Redesign `ShopDashboardLayout` (6 nhóm Sidebar + Top Command & QR Bar) | Phase 2 BE | **NEXT** |
-| **`RD-07`** | GĐ 3 — Vận hành Đơn | `domains/rental` + `TodayDeskPage` (Bàn làm việc ca trực thực tế) | Phase 5 BE | Pending |
+| **`RD-06`** | GĐ 2 — Khung 5 tầng | Redesign `ShopDashboardLayout` (6 nhóm Sidebar + Top Command & QR Bar) | Phase 2 BE | **DONE** (2026-12-06) |
+| **`RD-07`** | GĐ 3 — Vận hành Đơn | `domains/rental` + `TodayDeskPage` (Bàn làm việc ca trực thực tế) | Phase 5 BE | **NEXT (Phương án A)** |
 | **`RD-08`** | GĐ 3 — Vận hành Đơn | `OrdersPage` + `RentalOrderDetailDrawer` (trọn vòng đời `1A/2A/3A`) | Phase 5 BE | Pending |
 | **`RD-09`** | GĐ 3 — Vận hành Đơn | `QrFulfilmentStation` (Giao/Trả đa đợt `4A/7A`) + `WalkInPosDrawer` (`6A`) | Phase 5 / 6 BE | Pending |
 | **`RD-10`** | GĐ 4 — Kho & Tài chính | `domains/catalog` + `InventoryPage` (Phụ kiện `7A`, in tem QR, `SaleStock`, `ReadinessBoard` `8A`) | Phase 3 BE | Pending |
@@ -266,7 +266,7 @@
 
 ---
 
-### `RD-06` — Redesign `ShopDashboardLayout` (Sidebar 6 Nhóm + Top Command & QR Lookup Bar)
+### `RD-06` — Redesign `ShopDashboardLayout` (Sidebar 6 Nhóm + Top Command & QR Lookup Bar) `[DONE — 2026-12-06]`
 
 - **Phụ thuộc:** `RD-02`, `RD-05` | **Song hành BE:** Phase 2 BE (`F02-01`, `F02-17`)
 - **Mục tiêu:** Thay Sidebar cũ thiếu mục, có nút collapse hỏng và quota giả bằng khung điều hành 6 phân hệ khoa học, phân quyền hiển thị theo Role (`Owner / Manager / Staff`), tích hợp thanh tìm kiếm & tra nhanh mã QR (`⌘K`) ở Top Bar.
@@ -290,11 +290,11 @@
 7. *(Ngăn cách đáy)* `Cấu hình Shop & Gói cước` (`/dashboard/:shopSlug/settings`) — *Owner, Manager (ẩn chuyển nhượng chủ sở hữu với Manager)*
 
 **Checklist từng bước:**
-- [ ] **Bước 1:** Dựng `DashboardSidebar.tsx` với nút thu gọn `w-64` ↔ `w-16` hoạt động mượt (lưu trạng thái, hiển thị `title` tooltip khi thu gọn), lọc item tự động theo `user.role`.
-- [ ] **Bước 2:** Hiển thị thẻ `Quota` ở chân Sidebar đọc từ `shopApi.getSubscriptionQuota(shopSlug)` (`qrUsed / qrLimit`, `staffUsed / staffLimit`, thanh tiến độ đổi màu cảnh báo vàng khi `>= 80%`, đỏ khi `>= 100%` hoặc `GRACE_PERIOD`/`RESTRICTED`).
-- [ ] **Bước 3:** Dựng `DashboardTopBar.tsx` + `QuickLookupDialog.tsx` bắt phím tắt `Cmd+K` / `Ctrl+K`: gõ mã QR hoặc SĐT trả kết quả phân nhóm (*Đơn thuê*, *Mã QR*, *Khách hàng*).
-- [ ] **Bước 4:** Cập nhật `ShopDashboardLayout.tsx` và thêm banner cảnh báo mỏng trên cùng khi gói đang ở `GRACE_PERIOD` hoặc `RESTRICTED` (nêu rõ vẫn mở quyền giao/trả/hoàn cọc đơn cũ theo `T2B`).
-- [ ] **Bước 5:** Cập nhật `dashboard.routes.tsx` giữ đủ redirect tương thích URL cũ.
+- [x] **Bước 1:** Dựng `DashboardSidebar.tsx` với nút thu gọn `w-64` ↔ `w-16` hoạt động mượt (lưu trạng thái `localStorage`, hiển thị `title` tooltip khi thu gọn), lọc item tự động theo `user.role`.
+- [x] **Bước 2:** Hiển thị thẻ `Quota` ở chân Sidebar đọc từ `shopApi.getSubscriptionQuota(shopSlug)` (`qrUsed / qrLimit`, `staffUsed / staffLimit`, thanh tiến độ đổi màu cảnh báo vàng khi `>= 80%`, đỏ khi `>= 100%` hoặc `GRACE_PERIOD`/`RESTRICTED`).
+- [x] **Bước 3:** Dựng `DashboardTopBar.tsx` + `QuickLookupDialog.tsx` bắt phím tắt `Cmd+K` / `Ctrl+K`: gõ mã QR hoặc SĐT trả kết quả phân nhóm (*Đơn thuê*, *Mã QR*, *Khách hàng*).
+- [x] **Bước 4:** Cập nhật `ShopDashboardLayout.tsx` (dùng native `<Drawer side="left">` cho mobile) và thêm banner cảnh báo mỏng trên cùng khi gói đang ở `GRACE_PERIOD` hoặc `RESTRICTED` (nêu rõ vẫn mở quyền giao/trả/hoàn cọc đơn cũ theo `T2B`).
+- [x] **Bước 5:** Cập nhật `dashboard.routes.tsx` giữ đủ redirect tương thích URL cũ.
 
 **Cổng kiểm chứng (`Gate RD-06`):**
 - Lệnh: `npm --prefix frontend run typecheck && npm --prefix frontend run build` → 0 lỗi.
