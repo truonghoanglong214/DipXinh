@@ -1,6 +1,6 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Button, Badge } from '@/shared/components/ui';
+import { Button, Badge } from '@/shared/ui';
 import { ShieldAlert, ArrowLeft, RefreshCw, KeyRound, Lock } from 'lucide-react';
 import { demoStore } from '@/shared/demo/demo-store';
 
@@ -18,15 +18,15 @@ export const AccessDeniedPage: React.FC<AccessDeniedPageProps> = ({
 
   return (
     <div className="min-h-screen bg-canvas flex items-center justify-center p-4">
-      <div className="w-full max-w-lg bg-surface rounded-2xl border border-red-200 shadow-lg p-6 sm:p-8 text-center space-y-6">
+      <div className="w-full max-w-lg bg-surface rounded-2xl border border-status-danger-border shadow-popover p-6 sm:p-8 text-center space-y-6">
         {/* Shield Icon */}
-        <div className="w-16 h-16 rounded-2xl bg-red-100/80 border border-red-200 text-red-700 mx-auto flex items-center justify-center shadow-2xs">
+        <div className="w-16 h-16 rounded-2xl bg-status-danger-soft border border-status-danger-border text-status-danger mx-auto flex items-center justify-center shadow-card">
           <ShieldAlert className="w-8 h-8 stroke-[1.5]" />
         </div>
 
         {/* Header */}
         <div className="space-y-2">
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-red-50 border border-red-200 text-xs font-semibold text-red-800">
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-status-danger-soft border border-status-danger-border text-xs font-semibold text-status-danger-text">
             <Lock className="w-3.5 h-3.5" />
             Lỗi 403 · Quyền Truy Cập Bị Từ Chối (Access Denied)
           </div>

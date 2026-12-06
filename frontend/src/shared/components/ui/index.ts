@@ -1,24 +1,3 @@
-// DịpXinh Design System UI Primitives (shadcn/ui inspired, zero extra bloat)
-export * from './core/cn';
-export * from './theme/tokens';
-export * from './theme/ThemeProvider';
-export * from './buttons/Button';
-export * from './inputs/Label';
-export * from './inputs/Input';
-export * from './inputs/Textarea';
-export * from './inputs/FormField';
-export * from './select/Select';
-export * from './dropdown/DropdownMenu';
-export * from './dialog/Dialog';
-export * from './dialog/ConfirmDialog';
-export * from './table/Table';
-export * from './table/Pagination';
-export * from './badge/Badge';
-export * from './card/Card';
-export * from './toast/Toast';
-export * from './toast/ToastProvider';
-export * from './toast/useToast';
-export * from './feedback/Skeleton';
-export * from './feedback/LoadingState';
-export * from './feedback/EmptyState';
-export * from './feedback/ErrorState';
+// Compatibility re-export shim during rolling migration (RD-01 -> RD-16).
+// Prefer importing directly from `@/shared/ui`.
+export * from '@/shared/ui';

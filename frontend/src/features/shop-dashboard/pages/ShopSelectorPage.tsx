@@ -41,7 +41,7 @@ export const ShopSelectorPage: React.FC = () => {
             <Store className="w-3.5 h-3.5" />
             Không Gian Làm Việc Đa Cửa Hàng
           </div>
-          <h1 className="text-3xl font-bold font-serif text-ink tracking-tight">
+          <h1 className="text-2xl sm:text-3xl font-semibold font-sans text-ink tracking-tight">
             Chọn Boutique Thời Trang Để Quản Trị
           </h1>
           <p className="text-sm text-ink-muted max-w-md mx-auto leading-relaxed">

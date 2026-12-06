@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { demoStore } from '@/shared/demo/demo-store';
-import { Button, Badge, LoadingState, ErrorState } from '@/shared/components/ui';
+import { demoStore } from '@/devtools/demo-store';
+import { useAuth } from '@/features/auth/context/AuthContext';
+import { Button, LoadingState, ErrorState } from '@/shared/ui';
 import {
   Server,
   Building2,
@@ -32,8 +33,9 @@ export const PlatformAdminLayout: React.FC<PlatformAdminLayoutProps> = ({
 }) => {
   const location = useLocation();
   const navigate = useNavigate();
+  const { logout } = useAuth();
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
-  const [isLoadingState, setIsLoadingState] = useState(simulateLoading);
+  const [isLoadingState] = useState(simulateLoading);
   const [isErrorState, setIsErrorState] = useState(simulateError);
 
   const currentRole = demoStore.getState().currentRole;
@@ -98,7 +100,7 @@ export const PlatformAdminLayout: React.FC<PlatformAdminLayoutProps> = ({
       {/* Mobile Backdrop */}
       {isSidebarOpen && (
         <div
-          className="fixed inset-0 z-40 bg-black/60 backdrop-blur-xs md:hidden animate-in fade-in duration-200"
+          className="fixed inset-0 z-40 bg-ink/55 backdrop-blur-xs md:hidden dx-fade-in"
           onClick={() => setIsSidebarOpen(false)}
         />
       )}
@@ -229,40 +231,21 @@ export const PlatformAdminLayout: React.FC<PlatformAdminLayoutProps> = ({
             </nav>
           </div>
 
-          {/* Right: State Simulators & Admin Identity */}
-          <div className="flex items-center gap-3">
-            {/* Loading & Error State Toggles for Verification */}
-            <div className="hidden lg:flex items-center gap-2 text-xs">
-              <button
-                type="button"
-                onClick={() => setIsLoadingState((prev) => !prev)}
-                className={`px-2 py-1 rounded border text-[11px] font-medium transition-colors ${
-                  isLoadingState
-                    ? 'bg-amber-100 border-amber-300 text-amber-900 font-semibold'
-                    : 'bg-surface border-border-default text-ink-muted hover:text-ink'
-                }`}
-              >
-                {isLoadingState ? 'Tắt Loading' : 'Giả lập Loading'}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setIsErrorState((prev) => !prev)}
-                className={`px-2 py-1 rounded border text-[11px] font-medium transition-colors ${
-                  isErrorState
-                    ? 'bg-red-100 border-red-300 text-red-900 font-semibold'
-                    : 'bg-surface border-border-default text-ink-muted hover:text-ink'
-                }`}
-              >
-                {isErrorState ? 'Tắt Lỗi' : 'Giả lập Lỗi'}
-              </button>
-            </div>
-
-            {/* Admin Badge */}
-            <div className="flex items-center gap-2 px-2.5 py-1 rounded-full bg-zinc-900 text-white text-xs font-semibold shadow-2xs">
+          {/* Right: Admin Identity & Logout */}
+          <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2 px-2.5 py-1 rounded-full bg-zinc-900 text-white text-xs font-semibold shadow-card">
               <span className="w-2 h-2 rounded-full bg-emerald-400" />
               <span>{currentRole}</span>
             </div>
+
+            <Button
+              variant="ghost"
+              size="sm"
+              leftIcon={<LogOut className="w-3.5 h-3.5" />}
+              onClick={() => logout().then(() => navigate('/login'))}
+            >
+              <span className="hidden sm:inline">Đăng xuất</span>
+            </Button>
           </div>
         </header>
 

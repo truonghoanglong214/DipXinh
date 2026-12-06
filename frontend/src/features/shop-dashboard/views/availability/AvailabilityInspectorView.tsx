@@ -147,7 +147,7 @@ export const AvailabilityInspectorView: React.FC = () => {
             </span>
             <span className="text-xs text-ink-muted">· {shop.name}</span>
           </div>
-          <h1 className="text-2xl font-bold font-serif text-ink tracking-tight">
+          <h1 className="text-2xl font-semibold font-sans text-ink tracking-tight">
             Công Cụ Kiểm Tra Khả Dụng & Trục Thời Gian Thuê (Availability Inspector)
           </h1>
           <p className="text-xs text-ink-muted mt-1">

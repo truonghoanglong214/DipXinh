@@ -123,7 +123,7 @@ export const ShopDashboardLayout: React.FC = () => {
       {/* Mobile Backdrop */}
       {isSidebarOpen && (
         <div
-          className="fixed inset-0 z-40 bg-black/50 backdrop-blur-xs md:hidden animate-in fade-in duration-200"
+          className="fixed inset-0 z-40 bg-ink/45 backdrop-blur-xs md:hidden dx-fade-in"
           onClick={() => setIsSidebarOpen(false)}
         />
       )}

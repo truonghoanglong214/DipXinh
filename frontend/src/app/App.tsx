@@ -1,10 +1,9 @@
-import React, { useState, useEffect } from 'react';
-import { useNavigate, useSearchParams, Navigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { AppHeader } from '@/app/layouts/AppHeader';
 import { MarketingHomePage } from '@/features/marketing/pages/MarketingHomePage';
 import { CreateShopDialog } from '@/features/shop-onboarding/components/CreateShopDialog';
-import { ThemeProvider, ToastProvider } from '@/shared/components/ui';
-import { demoStore } from '@/shared/demo/demo-store';
+import { demoStore } from '@/devtools/demo-store';
 
 export default function App() {
   const [storeState, setStoreState] = useState(() => demoStore.getState());
@@ -37,42 +36,26 @@ export default function App() {
   }
 
   return (
-    <ThemeProvider>
-      <ToastProvider>
-        <div className="min-h-screen bg-[#FCF9F5] flex flex-col font-sans">
-          <AppHeader
-            shops={storeState.shops}
-            currentShop={currentShop}
-            onSelectShop={(shopId) => demoStore.setShop(shopId)}
-            currentRole={storeState.currentRole}
-            onSelectRole={(role) => demoStore.setRole(role)}
-            onOpenCreateShop={() => setIsCreateShopOpen(true)}
-            onResetData={() => {
-              if (confirm('Bạn có chắc muốn đặt lại toàn bộ dữ liệu mẫu ban đầu?')) {
-                demoStore.resetToDefault();
-              }
-            }}
-          />
+    <div className="min-h-screen bg-canvas flex flex-col font-sans">
+      <AppHeader currentShop={currentShop} />
 
-          <main className="flex-1">
-            <MarketingHomePage
-              currentShop={currentShop}
-              onGoToStorefront={() => navigate(`/shop/${currentShop.slug}/catalog`)}
-              onGoToDashboard={() => navigate(`/dashboard/${currentShop.slug}`)}
-              onOpenCreateShop={() => navigate('/register')}
-            />
-          </main>
+      <main className="flex-1">
+        <MarketingHomePage
+          currentShop={currentShop}
+          onGoToStorefront={() => navigate(`/shop/${currentShop.slug}/catalog`)}
+          onGoToDashboard={() => navigate(`/dashboard/${currentShop.slug}`)}
+          onOpenCreateShop={() => navigate('/register')}
+        />
+      </main>
 
-          <CreateShopDialog
-            isOpen={isCreateShopOpen}
-            onClose={() => setIsCreateShopOpen(false)}
-            onCreateShop={(shopData) => {
-              demoStore.createShop(shopData);
-              navigate(`/dashboard/${shopData.slug}`);
-            }}
-          />
-        </div>
-      </ToastProvider>
-    </ThemeProvider>
+      <CreateShopDialog
+        isOpen={isCreateShopOpen}
+        onClose={() => setIsCreateShopOpen(false)}
+        onCreateShop={(shopData) => {
+          demoStore.createShop(shopData);
+          navigate(`/dashboard/${shopData.slug}`);
+        }}
+      />
+    </div>
   );
 }

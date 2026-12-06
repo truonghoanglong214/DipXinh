@@ -1,0 +1,32 @@
+// DịpXinh Flattened UI Primitives (Modern Atelier Precision — 0% domain logic)
+export { cn, type ClassValue } from '@/shared/utils';
+
+export * from './tokens';
+export * from './TenantThemeScope';
+export * from './Button';
+export * from './Label';
+export * from './Input';
+export * from './MoneyInput';
+export * from './Textarea';
+export * from './Checkbox';
+export * from './Switch';
+export * from './FormField';
+export * from './Select';
+export * from './Tabs';
+export * from './SegmentedControl';
+export * from './PopoverMenu';
+export * from './DropdownMenu';
+export * from './Dialog';
+export * from './ConfirmDialog';
+export * from './Drawer';
+export * from './Table';
+export * from './DataTable';
+export * from './Pagination';
+export * from './Badge';
+export * from './Card';
+export * from './Toast';
+export * from './ToastProvider';
+export * from './Skeleton';
+export * from './LoadingState';
+export * from './EmptyState';
+export * from './ErrorState';
