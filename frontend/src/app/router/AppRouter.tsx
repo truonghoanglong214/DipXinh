@@ -1,6 +1,7 @@
 import React, { Suspense, lazy } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { ErrorBoundary } from '@/app/components/ErrorBoundary';
+import { ProtectedRoute } from '@/app/guards/ProtectedRoute';
 import { AccessDeniedPage } from '@/app/pages/AccessDeniedPage';
 import { NotFoundPage } from '@/app/pages/NotFoundPage';
 import { ServerErrorPage } from '@/app/pages/ServerErrorPage';
@@ -24,6 +25,11 @@ const RegisterPage = lazy(() =>
 const ForgotPasswordPage = lazy(() =>
   import('@/features/auth/pages/ForgotPasswordPage').then((m) => ({
     default: m.ForgotPasswordPage,
+  }))
+);
+const AccountSessionsPage = lazy(() =>
+  import('@/features/auth/pages/AccountSessionsPage').then((m) => ({
+    default: m.AccountSessionsPage,
   }))
 );
 const UIShowcasePage = lazy(() =>
@@ -53,6 +59,14 @@ export const AppRouter: React.FC = () => {
           <Route path="/register" element={<RegisterPage />} />
           <Route path="/auth/register" element={<Navigate to="/register" replace />} />
           <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+          <Route
+            path="/account/security"
+            element={
+              <ProtectedRoute>
+                <AccountSessionsPage />
+              </ProtectedRoute>
+            }
+          />
 
           {/* Dev-only Design System Showcase */}
           {IS_DEV_TOOLS_ENABLED && <Route path="/showcase" element={<UIShowcasePage />} />}

@@ -1,13 +1,34 @@
-import { apiClient} from "@/shared/api";
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowRight, LockKeyhole, Mail, User, Store, Phone, CheckCircle2 } from 'lucide-react';
-import { useAuth } from '../context/AuthContext';
-import { demoStore } from '@/shared/demo/demo-store';
+import {
+  ArrowLeft,
+  ArrowRight,
+  CheckCircle2,
+  LockKeyhole,
+  Mail,
+  Phone,
+  Store,
+  User,
+} from 'lucide-react';
+import { authApi, useAuth } from '@/domains/auth';
+import { shopApi } from '@/domains/tenant';
+import { ApiClientError } from '@/shared/http';
+import { demoStore } from '@/devtools/demo-store';
+import { Button, FormField, Input } from '@/shared/ui';
+
+function toSlug(raw: string): string {
+  return raw
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[đĐ]/g, 'd')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
 
 export function RegisterPage() {
   const navigate = useNavigate();
-  const { login } = useAuth();
+  const { login, switchShop, refreshShops } = useAuth();
 
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -18,202 +39,216 @@ export function RegisterPage() {
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
 
-  const slug = shopName
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
+  const slug = toSlug(shopName);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError('');
+    setSuccessMsg('');
 
-    if (!fullName || !email || !password || !shopName) {
+    const trimmedEmail = email.trim().toLowerCase();
+    const trimmedName = fullName.trim();
+    const trimmedShopName = shopName.trim();
+
+    if (!trimmedName || !trimmedEmail || !password || !trimmedShopName) {
       setError('Vui lòng điền đầy đủ các thông tin bắt buộc.');
       return;
     }
 
-    if (password.length < 6) {
-      setError('Mật khẩu phải có độ dài tối thiểu 6 ký tự.');
+    if (password.length < 8) {
+      setError('Mật khẩu cần tối thiểu 8 ký tự để bảo vệ tài khoản cửa hàng.');
+      return;
+    }
+
+    if (!slug) {
+      setError('Tên cửa hàng cần có ít nhất 1 chữ cái hoặc chữ số hợp lệ để tạo đường dẫn.');
       return;
     }
 
     setLoading(true);
 
     try {
-      await apiClient.post(
-        '/v1/auth/register',
-        {
-          email: email.trim().toLowerCase(),
+      // 1. Register user account (fallback gracefully if offline in dev)
+      let offlineMode = false;
+      try {
+        await authApi.register({
+          email: trimmedEmail,
           password,
-          displayName: fullName.trim(),
-        },
-        { skipAuth: true }
-      );
+          displayName: trimmedName,
+        });
+        await login(trimmedEmail, password);
+      } catch (err) {
+        if (err instanceof ApiClientError && err.isNetworkError) {
+          offlineMode = true;
+        } else {
+          throw err;
+        }
+      }
 
-      await login(email.trim().toLowerCase(), password);
+      // 2. Create first shop immediately so the owner never lands on an empty dashboard
+      let targetSlug = slug;
+      if (!offlineMode) {
+        try {
+          const created = await shopApi.createShop({ name: trimmedShopName, slug });
+          demoStore.syncBackendShops([created]);
+          targetSlug = created.slug;
+          await refreshShops().catch(() => {});
+          switchShop(targetSlug);
+        } catch {
+          // If shop slug already exists or fails, send user to ShopSelectorPage to pick/create cleanly
+          setSuccessMsg('Tài khoản đã được tạo! Chuyển sang bước khởi tạo cửa hàng...');
+          window.setTimeout(() => navigate('/dashboard/select-shop', { replace: true }), 500);
+          return;
+        }
+      } else {
+        const localShop = demoStore.createShop({
+          name: trimmedShopName,
+          slug,
+          phone: phone.trim() || '0901 000 000',
+          address: 'TP. Hồ Chí Minh, Việt Nam',
+          description: 'Cửa hàng bán và cho thuê trang phục trên nền tảng DịpXinh.',
+          accentColor: '#713F4B',
+          plan: 'TRIAL',
+          bannerUrl: '/images/demo/hero-fashion-rental.jpg',
+        });
+        targetSlug = localShop.slug;
+      }
 
-      setSuccessMsg('Đăng ký tài khoản thành công! Đang chuyển hướng...');
-
-      setTimeout(() => {
-        navigate(shopName ? `/dashboard/${slug || 'my-boutique'}` : '/', { replace: true });
-      }, 700);
+      setSuccessMsg('Khởi tạo tài khoản & cửa hàng Trial 14 ngày thành công!');
+      window.setTimeout(() => {
+        navigate(`/dashboard/${targetSlug}`, { replace: true });
+      }, 500);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Đã có lỗi xảy ra khi tạo tài khoản.');
+      setError(err instanceof Error ? err.message : 'Không thể hoàn tất đăng ký lúc này.');
     } finally {
       setLoading(false);
     }
   }
 
   return (
-    <main className="min-h-screen bg-[#FCF9F5] flex items-center justify-center px-5 py-12">
+    <main className="min-h-screen bg-canvas text-ink font-sans flex items-center justify-center px-4 py-10 sm:px-6">
       <div className="w-full max-w-lg">
         <Link
           to="/login"
-          className="mb-8 inline-flex items-center gap-1.5 text-xs font-medium text-[#76675F] hover:text-[#49362F] transition-colors"
+          className="mb-6 inline-flex items-center gap-1.5 text-xs font-medium text-ink-muted hover:text-ink transition-colors"
         >
-          ← Đã có tài khoản? Quay lại đăng nhập
+          <ArrowLeft className="w-3.5 h-3.5" />
+          Đã có tài khoản? Quay lại đăng nhập
         </Link>
 
-        <div className="rounded-3xl border border-[#E9DFD7] bg-white px-8 py-9 shadow-sm sm:px-10">
-          <div className="mb-7 text-center">
-            <p className="mb-2 text-xs font-semibold uppercase tracking-[0.3em] text-[#A88A79]">
-              DịpXinh · Khởi Tạo Gian Hàng
+        <div className="rounded-2xl border border-border-default bg-surface p-7 sm:p-9 shadow-popover">
+          <div className="mb-6 space-y-1.5">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-primary">
+              Dùng thử miễn phí 14 ngày
             </p>
-
-            <h1 className="mb-2 font-serif text-3xl text-[#3E302C] tracking-tight">
-              Đăng ký mở Shop Thời Trang
+            <h1 className="text-2xl font-semibold text-ink tracking-tight">
+              Khởi tạo cửa hàng DịpXinh
             </h1>
-
-            <p className="text-xs leading-5 text-[#85756D]">
-              Bắt đầu số hóa kho trang phục, sinh mã QR độc bản và nhận đơn đặt thuê online.
+            <p className="text-xs text-ink-muted leading-relaxed">
+              Tạo tài khoản chủ cửa hàng và không gian quản lý kho QR đầu tiên chỉ trong 1 bước.
             </p>
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-4">
-            <div>
-              <label className="mb-1.5 block text-xs font-medium text-[#51413B]">
-                Họ và tên chủ thương hiệu *
-              </label>
-              <div className="relative">
-                <User size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#A7968B]" />
-                <input
-                  type="text"
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  placeholder="Lê Thu Thảo"
+            <FormField label="Họ và tên chủ cửa hàng" required>
+              <Input
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                placeholder="VD: Lê Thu Thảo"
+                leftIcon={<User className="w-4 h-4" />}
+                required
+              />
+            </FormField>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <FormField label="Email đăng nhập" required>
+                <Input
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="thuthao@atelier.vn"
+                  leftIcon={<Mail className="w-4 h-4" />}
                   required
-                  className="w-full rounded-xl border border-[#E6DCD4] bg-[#FFFCFA] py-2.5 pl-10 pr-4 text-xs outline-none focus:border-[#9B7868] text-ink"
                 />
-              </div>
+              </FormField>
+
+              <FormField label="Mật khẩu" required helperText="Tối thiểu 8 ký tự">
+                <Input
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="••••••••"
+                  leftIcon={<LockKeyhole className="w-4 h-4" />}
+                  required
+                />
+              </FormField>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="mb-1.5 block text-xs font-medium text-[#51413B]">
-                  Email đăng nhập *
-                </label>
-                <div className="relative">
-                  <Mail size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#A7968B]" />
-                  <input
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="thuthao@boutique.vn"
-                    required
-                    className="w-full rounded-xl border border-[#E6DCD4] bg-[#FFFCFA] py-2.5 pl-10 pr-4 text-xs outline-none focus:border-[#9B7868] text-ink"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="mb-1.5 block text-xs font-medium text-[#51413B]">
-                  Mật khẩu bảo mật *
-                </label>
-                <div className="relative">
-                  <LockKeyhole size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#A7968B]" />
-                  <input
-                    type="password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Tối thiểu 6 ký tự"
-                    required
-                    className="w-full rounded-xl border border-[#E6DCD4] bg-[#FFFCFA] py-2.5 pl-10 pr-4 text-xs outline-none focus:border-[#9B7868] text-ink"
-                  />
-                </div>
-              </div>
-            </div>
-
-            <div className="pt-2 border-t border-[#F0E8E2]">
-              <label className="mb-1.5 block text-xs font-medium text-[#51413B]">
-                Tên cửa hàng / Boutique của bạn *
-              </label>
-              <div className="relative">
-                <Store size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#A7968B]" />
-                <input
-                  type="text"
+            <div className="pt-3 border-t border-border-subtle space-y-4">
+              <FormField
+                label="Tên cửa hàng / Showroom"
+                required
+                helperText={
+                  slug ? `Đường dẫn Storefront dự kiến: /shop/${slug}` : 'Tự động sinh đường dẫn công khai'
+                }
+              >
+                <Input
                   value={shopName}
                   onChange={(e) => setShopName(e.target.value)}
-                  placeholder="Tiệm Váy Dạ Hội Ánh Trăng"
+                  placeholder="VD: Áo Dài & Dạ Hội Lụa Vàng"
+                  leftIcon={<Store className="w-4 h-4" />}
                   required
-                  className="w-full rounded-xl border border-[#E6DCD4] bg-[#FFFCFA] py-2.5 pl-10 pr-4 text-xs outline-none focus:border-[#9B7868] text-ink"
                 />
-              </div>
-              {slug && (
-                <p className="mt-1 text-[11px] text-[#A88A79] font-mono">
-                  Đường dẫn Storefront: dipxinh.vn/shop/{slug}
-                </p>
-              )}
-            </div>
+              </FormField>
 
-            <div>
-              <label className="mb-1.5 block text-xs font-medium text-[#51413B]">
-                Số điện thoại liên hệ
-              </label>
-              <div className="relative">
-                <Phone size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#A7968B]" />
-                <input
+              <FormField label="Số điện thoại liên hệ">
+                <Input
                   type="tel"
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
                   placeholder="0901 234 567"
-                  className="w-full rounded-xl border border-[#E6DCD4] bg-[#FFFCFA] py-2.5 pl-10 pr-4 text-xs outline-none focus:border-[#9B7868] text-ink"
+                  leftIcon={<Phone className="w-4 h-4" />}
                 />
-              </div>
+              </FormField>
             </div>
 
             {error && (
-              <p role="alert" className="rounded-lg bg-red-50 border border-red-200/60 p-2.5 text-xs text-red-700">
+              <div
+                role="alert"
+                className="rounded-lg bg-status-danger-soft border border-status-danger-border px-3 py-2.5 text-xs text-status-danger-text"
+              >
                 {error}
-              </p>
+              </div>
             )}
 
             {successMsg && (
-              <p role="status" className="rounded-lg bg-emerald-50 border border-emerald-200/60 p-2.5 text-xs text-emerald-800 flex items-center gap-1.5">
-                <CheckCircle2 size={14} className="shrink-0" />
-                {successMsg}
-              </p>
+              <div
+                role="status"
+                className="rounded-lg bg-status-success-soft border border-status-success-border px-3 py-2.5 text-xs text-status-success-text flex items-center gap-2"
+              >
+                <CheckCircle2 className="w-4 h-4 shrink-0 text-status-success" />
+                <span>{successMsg}</span>
+              </div>
             )}
 
-            <button
+            <Button
               type="submit"
-              disabled={loading}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#755548] px-5 py-3 text-xs font-semibold text-white transition hover:bg-[#604438] disabled:opacity-60 cursor-pointer shadow-xs mt-3"
+              variant="primary"
+              size="lg"
+              isLoading={loading}
+              rightIcon={<ArrowRight className="w-4 h-4" />}
+              className="w-full"
             >
-              {loading ? 'Đang tạo cửa hàng...' : 'Hoàn tất & Khởi tạo Shop'}
-              {!loading && <ArrowRight size={15} />}
-            </button>
+              Hoàn tất &amp; Mở Dashboard
+            </Button>
           </form>
 
-          <div className="mt-5 text-center">
-            <p className="text-xs text-[#85756D]">
-              Đã có tài khoản?{' '}
-              <Link to="/login" className="font-semibold text-primary hover:underline">
-                Đăng nhập ngay
-              </Link>
-            </p>
-          </div>
+          <p className="mt-5 text-center text-xs text-ink-muted">
+            Đã có tài khoản?{' '}
+            <Link to="/login" className="font-semibold text-primary hover:underline">
+              Đăng nhập ngay
+            </Link>
+          </p>
         </div>
       </div>
     </main>

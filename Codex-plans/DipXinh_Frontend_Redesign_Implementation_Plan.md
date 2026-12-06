@@ -2,7 +2,7 @@
 
 > **Mục đích tài liệu:** Đây là bản kế hoạch thực thi chi tiết (Execution Playbook) cho toàn bộ quá trình Redesign và Tái cấu trúc Frontend của **DịpXinh**. Mỗi task `RD-xx` đều liệt kê chính xác file cần tạo/sửa/xóa, chữ ký Interface/Props/API, từng bước làm theo dạng checklist (`- [ ]`) và kịch bản kiểm chứng thủ công — đọc qua là có thể bắt tay vào code ngay mà không phải suy đoán.
 >
-> **Cập nhật lần cuối:** 2026-12-06 | **Trạng thái hiện tại:** Đã xong **`RD-01` → `RD-04`** · Tiếp theo: **`RD-05`** (Giai đoạn 2)
+> **Cập nhật lần cuối:** 2026-12-06 | **Trạng thái hiện tại:** Đã xong **`RD-01` → `RD-05`** · Tiếp theo: **`RD-06`** (khép lại Giai đoạn 2)
 > **Tài liệu nguồn song hành:** [DipXinh_Phased_BE_FE_Implementation_Plan.md](./DipXinh_Phased_BE_FE_Implementation_Plan.md) · [DESIGN_SYSTEM.md](../docs/frontend/DESIGN_SYSTEM.md) · [PROJECT_STATE.md](../.agents/memory/PROJECT_STATE.md)
 
 ---
@@ -55,8 +55,8 @@
 | **`RD-02`** | GĐ 1 — Nền tảng UI | Native `<dialog>`, `Drawer`, `PopoverMenu` top-layer, `AuditConfirmDialog` | Độc lập (làm trước) | **DONE** (2026-12-06) |
 | **`RD-03`** | GĐ 1 — Nền tảng UI | `DataTable` `@container`, `Tabs`, `SegmentedControl`, `MoneyInput`, `Patterns` | Độc lập (làm trước) | **DONE** (2026-12-06) |
 | **`RD-04`** | GĐ 2 — Khung 5 tầng | `shared/http`, cô lập `src/devtools/`, tách Lazy Router theo 4 cổng | Phase 0 / 1 BE | **DONE** (2026-12-06) |
-| **`RD-05`** | GĐ 2 — Khung 5 tầng | `domains/auth` + `domains/tenant`, fix `ROLE_SHOP_MANAGER`, Redesign cụm Auth | Phase 1 / 2 BE | **NEXT** |
-| **`RD-06`** | GĐ 2 — Khung 5 tầng | Redesign `ShopDashboardLayout` (6 nhóm Sidebar + Top Command & QR Bar) | Phase 2 BE | Pending |
+| **`RD-05`** | GĐ 2 — Khung 5 tầng | `domains/auth` + `domains/tenant`, fix `ROLE_SHOP_MANAGER`, Redesign cụm Auth | Phase 1 / 2 BE | **DONE** (2026-12-06) |
+| **`RD-06`** | GĐ 2 — Khung 5 tầng | Redesign `ShopDashboardLayout` (6 nhóm Sidebar + Top Command & QR Bar) | Phase 2 BE | **NEXT** |
 | **`RD-07`** | GĐ 3 — Vận hành Đơn | `domains/rental` + `TodayDeskPage` (Bàn làm việc ca trực thực tế) | Phase 5 BE | Pending |
 | **`RD-08`** | GĐ 3 — Vận hành Đơn | `OrdersPage` + `RentalOrderDetailDrawer` (trọn vòng đời `1A/2A/3A`) | Phase 5 BE | Pending |
 | **`RD-09`** | GĐ 3 — Vận hành Đơn | `QrFulfilmentStation` (Giao/Trả đa đợt `4A/7A`) + `WalkInPosDrawer` (`6A`) | Phase 5 / 6 BE | Pending |
@@ -221,7 +221,7 @@
 
 ---
 
-### `RD-05` — Dựng `domains/auth` + `domains/tenant`, Sửa Role Model (`SHOP_MANAGER`) & Redesign Cụm Auth
+### `RD-05` — Dựng `domains/auth` + `domains/tenant`, Sửa Role Model (`SHOP_MANAGER`) & Redesign Cụm Auth `[DONE — 2026-12-06]`
 
 - **Phụ thuộc:** `RD-02`, `RD-04` | **Song hành BE:** Phase 1 & Phase 2 BE (`B02`, `B03`)
 - **Mục tiêu:** Sửa dứt điểm 3 lỗi nghiêm trọng phát hiện trong Audit (`ROLE_SHOP_MANAGER` bị 403, lệch mật khẩu nút demo trên `LoginPage`, shop mặc định `aurora-boutique` rỗng 0 sản phẩm/đơn) và chuẩn hóa cụm màn hình Đăng nhập / Đăng ký / Quên mật khẩu / Chọn Cửa hàng / Tạo Cửa hàng.
@@ -250,12 +250,12 @@
   - `@/domains/tenant`: `shopApi`, `staffApi`, `ShopSummary`, `ShopSettings`, `SubscriptionQuota`.
 
 **Checklist từng bước:**
-- [ ] **Bước 1:** Dựng `src/domains/auth/*` với đủ 5 role (có `ROLE_SHOP_MANAGER`) và `authApi` chuẩn hợp đồng Phase 1 BE.
-- [ ] **Bước 2:** Dựng `src/domains/tenant/*` bao gồm `shopApi` (kế thừa `src/shared/api/shop.api.ts`) và `staffApi` + kiểu `ShopSettings` đủ trường `1A–8A`.
-- [ ] **Bước 3:** Cập nhật `RoleGuard` cho phép `['ROLE_SHOP_OWNER', 'ROLE_SHOP_MANAGER', 'ROLE_SHOP_STAFF', 'ROLE_PLATFORM_ADMIN']` vào `/dashboard/:shopSlug`.
-- [ ] **Bước 4:** Bổ sung seed mẫu cho `aurora-boutique` trong `src/devtools/demo-store.ts` và đồng bộ bộ tài khoản thử đủ 5 vai trò.
-- [ ] **Bước 5:** Redesign `LoginPage.tsx`, `RegisterPage.tsx`, `ForgotPasswordPage.tsx`, `ShopSelectorPage.tsx` (bỏ toàn bộ HEX `#755548`/`#3E302C`, dùng `font-sans`, căn chỉnh rõ ràng cho mobile & desktop) và tạo `AccountSessionsPage.tsx` (`/account/security`).
-- [ ] **Bước 6:** Nâng cấp `CreateShopDialog.tsx` dùng native `Dialog` và gọi `shopApi.createShop()`.
+- [x] **Bước 1:** Dựng `src/domains/auth/*` với đủ 5 role (có `ROLE_SHOP_MANAGER`) và `authApi` chuẩn hợp đồng Phase 1 BE.
+- [x] **Bước 2:** Dựng `src/domains/tenant/*` bao gồm `shopApi` (kế thừa `src/shared/api/shop.api.ts`) và `staffApi` + kiểu `ShopSettings` đủ trường `1A–8A`.
+- [x] **Bước 3:** Cập nhật `RoleGuard` cho phép `['ROLE_SHOP_OWNER', 'ROLE_SHOP_MANAGER', 'ROLE_SHOP_STAFF', 'ROLE_PLATFORM_ADMIN']` vào `/dashboard/:shopSlug`.
+- [x] **Bước 4:** Bổ sung seed mẫu cho `aurora-boutique` trong `src/devtools/demo-store.ts` và đồng bộ bộ tài khoản thử đủ 5 vai trò.
+- [x] **Bước 5:** Redesign `LoginPage.tsx`, `RegisterPage.tsx`, `ForgotPasswordPage.tsx`, `ShopSelectorPage.tsx` (bỏ toàn bộ HEX `#755548`/`#3E302C`, dùng `font-sans`, căn chỉnh rõ ràng cho mobile & desktop) và tạo `AccountSessionsPage.tsx` (`/account/security`).
+- [x] **Bước 6:** Nâng cấp `CreateShopDialog.tsx` dùng native `Dialog` và gọi `shopApi.createShop()`.
 
 **Cổng kiểm chứng (`Gate RD-05`):**
 - Lệnh: `npm --prefix frontend run typecheck && npm --prefix frontend run build` → 0 lỗi.

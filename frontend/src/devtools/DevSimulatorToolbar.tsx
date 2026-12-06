@@ -10,7 +10,7 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
-import { useAuth } from '@/features/auth/context/AuthContext';
+import { mapDomainRoleToAuthRole, useAuth } from '@/domains/auth';
 import type { UserRole as DomainRole } from '@/shared/model/domain';
 import { ConfirmDialog, Select } from '@/shared/ui';
 import { demoStore } from './demo-store';
@@ -37,15 +37,7 @@ export const DevSimulatorToolbar: React.FC = () => {
 
   const handleRoleChange = (role: DomainRole) => {
     demoStore.setRole(role);
-    const authRole =
-      role === 'PLATFORM_ADMIN'
-        ? 'ROLE_PLATFORM_ADMIN'
-        : role === 'SHOP_STAFF'
-          ? 'ROLE_SHOP_STAFF'
-          : role === 'CUSTOMER'
-            ? 'ROLE_CUSTOMER'
-            : 'ROLE_SHOP_OWNER';
-    setDemoRole(authRole, currentShop.slug);
+    setDemoRole(mapDomainRoleToAuthRole(role), currentShop.slug);
   };
 
   const handleShopChange = (shopId: string) => {

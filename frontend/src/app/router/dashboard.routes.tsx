@@ -53,7 +53,14 @@ export function renderDashboardRoutes(defaultShopSlug: string) {
         path="/dashboard/:shopSlug"
         element={
           <ProtectedRoute>
-            <RoleGuard allowedRoles={['ROLE_SHOP_OWNER', 'ROLE_SHOP_STAFF', 'ROLE_PLATFORM_ADMIN']}>
+            <RoleGuard
+              allowedRoles={[
+                'ROLE_SHOP_OWNER',
+                'ROLE_SHOP_MANAGER',
+                'ROLE_SHOP_STAFF',
+                'ROLE_PLATFORM_ADMIN',
+              ]}
+            >
               <ShopDashboardLayout />
             </RoleGuard>
           </ProtectedRoute>

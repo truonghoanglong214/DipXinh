@@ -1,8 +1,31 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowRight, Eye, EyeOff, LockKeyhole, Mail, Sparkles, CheckCircle2 } from 'lucide-react';
-import { useAuth } from '../context/AuthContext';
-import { Button } from '@/shared/components/ui';
+import {
+  ArrowLeft,
+  ArrowRight,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  LockKeyhole,
+  Mail,
+  QrCode,
+  ShieldCheck,
+  Sparkles,
+  Wallet,
+} from 'lucide-react';
+import { DEMO_ACCOUNTS, useAuth } from '@/domains/auth';
+import { Button, FormField, Input } from '@/shared/ui';
+
+const IS_DEV_TOOLS_ENABLED =
+  import.meta.env.DEV || import.meta.env.VITE_ENABLE_DEV_TOOLS === 'true';
+
+const DEMO_QUICK_ROLES = [
+  { key: 'owner@dipxinh.vn', label: 'Chủ Shop' },
+  { key: 'manager@dipxinh.vn', label: 'Quản Lý' },
+  { key: 'staff@dipxinh.vn', label: 'Nhân Viên' },
+  { key: 'customer@dipxinh.vn', label: 'Khách Hàng' },
+  { key: 'admin@dipxinh.vn', label: 'Admin Sàn' },
+] as const;
 
 export function LoginPage() {
   const navigate = useNavigate();
@@ -32,198 +55,239 @@ export function LoginPage() {
 
     try {
       const user = await login(email, password);
-      setSuccessMsg(`Đăng nhập thành công! Đang chuyển hướng...`);
+      setSuccessMsg('Đăng nhập thành công! Đang mở không gian làm việc...');
 
-      setTimeout(() => {
+      window.setTimeout(() => {
         if (redirectUrl) {
           navigate(redirectUrl, { replace: true });
         } else if (user.role === 'ROLE_PLATFORM_ADMIN') {
           navigate('/platform', { replace: true });
+        } else if (user.role === 'ROLE_CUSTOMER') {
+          navigate(`/shop/${user.currentShopSlug || 'aurora-boutique'}`, { replace: true });
         } else {
           navigate(`/dashboard/${user.currentShopSlug || 'aurora-boutique'}`, { replace: true });
         }
-      }, 500);
+      }, 300);
     } catch (err) {
       setError(
         err instanceof Error
           ? err.message
-          : 'Không thể đăng nhập. Vui lòng kiểm tra lại tài khoản hoặc mật khẩu.'
+          : 'Không thể đăng nhập. Vui lòng kiểm tra lại email hoặc mật khẩu.'
       );
     } finally {
       setLoading(false);
     }
   }
 
-  const fillDemoAccount = (demoEmail: string, demoPass: string) => {
-    setEmail(demoEmail);
-    setPassword(demoPass);
+  const fillDemoAccount = (accountKey: string) => {
+    const account = DEMO_ACCOUNTS[accountKey];
+    if (!account) return;
+    setEmail(account.email);
+    setPassword(account.password);
     setError('');
   };
 
   return (
-    <main className="min-h-screen bg-[#FCF9F5] flex items-center justify-center px-5 py-12">
-      <div className="w-full max-w-md">
-        <Link
-          to="/"
-          className="mb-8 inline-flex items-center gap-1.5 text-xs font-medium text-[#76675F] hover:text-[#49362F] transition-colors"
-        >
-          ← Quay về trang chủ
-        </Link>
+    <main className="min-h-screen bg-canvas text-ink font-sans flex items-center justify-center px-4 py-10 sm:px-6">
+      <div className="w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+        {/* Left Operational Value Panel (Desktop) */}
+        <section className="hidden lg:flex lg:col-span-6 flex-col justify-between pr-6 space-y-8">
+          <div className="space-y-4">
+            <Link
+              to="/"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-muted hover:text-ink transition-colors"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              Quay về trang chủ DịpXinh
+            </Link>
 
-        <div className="rounded-3xl border border-[#E9DFD7] bg-white px-8 py-9 shadow-sm sm:px-10">
-          <div className="mb-7 text-center">
-            <p className="mb-2 text-xs font-semibold uppercase tracking-[0.3em] text-[#A88A79]">
-              DịpXinh · SaaS Thời Trang
-            </p>
+            <div className="flex items-center gap-3 pt-2">
+              <img
+                src="/brand/dipxinh-mark.png"
+                alt="DịpXinh"
+                className="w-10 h-10 object-contain"
+              />
+              <div>
+                <span className="block font-display text-2xl italic font-medium leading-none text-ink">
+                  DịpXinh
+                </span>
+                <span className="block text-[10px] font-semibold uppercase tracking-[0.18em] text-accent mt-1">
+                  Atelier Operations SaaS
+                </span>
+              </div>
+            </div>
 
-            <h1 className="mb-2 font-serif text-3xl text-[#3E302C] tracking-tight">
-              Chào mừng trở lại
+            <h1 className="text-3xl font-semibold tracking-tight text-ink leading-snug pt-2">
+              Vận hành tiệm bán &amp; cho thuê trang phục gọn gàng trên một nền tảng.
             </h1>
-
-            <p className="text-xs leading-5 text-[#85756D]">
-              Đăng nhập để quản trị cửa hàng cho thuê hoặc duyệt đơn đặt thuê.
+            <p className="text-sm text-ink-muted leading-relaxed">
+              Kiểm soát lịch từng mã QR, đối soát chuyển khoản giữ chỗ 2 chặng và khóa an toàn sổ cái tiền cọc theo thời gian thực.
             </p>
           </div>
 
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div>
-              <label
-                htmlFor="login-email"
-                className="mb-1.5 block text-xs font-medium text-[#51413B]"
-              >
-                Email
-              </label>
+          <ul className="space-y-3.5 text-xs text-ink-muted">
+            <li className="flex items-start gap-3 p-3.5 rounded-xl bg-surface border border-border-default shadow-card">
+              <div className="w-8 h-8 rounded-lg bg-primary-soft text-primary flex items-center justify-center shrink-0">
+                <QrCode className="w-4 h-4" />
+              </div>
+              <div>
+                <strong className="text-ink font-semibold block">Định danh từng chiếc váy bằng QR</strong>
+                Chống trùng lịch tuyệt đối với bộ đệm giặt hấp và sửa số đo trước ngày nhận.
+              </div>
+            </li>
+            <li className="flex items-start gap-3 p-3.5 rounded-xl bg-surface border border-border-default shadow-card">
+              <div className="w-8 h-8 rounded-lg bg-primary-soft text-primary flex items-center justify-center shrink-0">
+                <Wallet className="w-4 h-4" />
+              </div>
+              <div>
+                <strong className="text-ink font-semibold block">Tách bạch Doanh thu &amp; Quỹ tiền cọc</strong>
+                Công thức khả hoàn tự động trừ sự cố đang mở, chống hoàn nhầm tiền cọc.
+              </div>
+            </li>
+            <li className="flex items-start gap-3 p-3.5 rounded-xl bg-surface border border-border-default shadow-card">
+              <div className="w-8 h-8 rounded-lg bg-primary-soft text-primary flex items-center justify-center shrink-0">
+                <ShieldCheck className="w-4 h-4" />
+              </div>
+              <div>
+                <strong className="text-ink font-semibold block">Phân quyền chuẩn theo vai trò</strong>
+                Tách rõ đặc quyền Chủ cửa hàng, Quản lý, Nhân viên quầy và Quản trị nền tảng.
+              </div>
+            </li>
+          </ul>
+        </section>
 
-              <div className="relative">
-                <Mail
-                  size={16}
-                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#A7968B]"
-                />
+        {/* Right Focused Login Card */}
+        <section className="lg:col-span-6 w-full max-w-md mx-auto">
+          <Link
+            to="/"
+            className="lg:hidden mb-5 inline-flex items-center gap-1.5 text-xs font-medium text-ink-muted hover:text-ink transition-colors"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            Quay về trang chủ
+          </Link>
 
-                <input
+          <div className="rounded-2xl border border-border-default bg-surface p-7 sm:p-9 shadow-popover">
+            <div className="mb-6 space-y-1.5">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-primary">
+                Đăng nhập hệ thống
+              </p>
+              <h2 className="text-2xl font-semibold text-ink tracking-tight">
+                Chào mừng trở lại
+              </h2>
+              <p className="text-xs text-ink-muted leading-relaxed">
+                Nhập tài khoản nhân sự hoặc khách hàng DịpXinh để tiếp tục.
+              </p>
+            </div>
+
+            <form onSubmit={handleSubmit} className="space-y-4">
+              <FormField label="Email đăng nhập" required>
+                <Input
                   id="login-email"
                   type="email"
                   autoComplete="username"
                   value={email}
-                  onChange={(event) => setEmail(event.target.value)}
+                  onChange={(e) => setEmail(e.target.value)}
                   placeholder="name@dipxinh.vn"
+                  leftIcon={<Mail className="w-4 h-4" />}
                   required
-                  className="w-full rounded-xl border border-[#E6DCD4] bg-[#FFFCFA] py-2.5 pl-10 pr-4 text-xs outline-none transition focus:border-[#9B7868] text-ink"
                 />
+              </FormField>
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <label htmlFor="login-password" className="text-xs font-semibold text-ink">
+                    Mật khẩu <span className="text-status-danger">*</span>
+                  </label>
+                  <Link
+                    to="/forgot-password"
+                    className="text-xs font-medium text-primary hover:underline"
+                  >
+                    Quên mật khẩu?
+                  </Link>
+                </div>
+                <div className="relative">
+                  <Input
+                    id="login-password"
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete="current-password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Nhập mật khẩu"
+                    leftIcon={<LockKeyhole className="w-4 h-4" />}
+                    className="pr-10"
+                    required
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-ink-muted hover:text-ink rounded cursor-pointer"
+                  >
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
               </div>
-            </div>
 
-            <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <label
-                  htmlFor="login-password"
-                  className="block text-xs font-medium text-[#51413B]"
+              {error && (
+                <div
+                  role="alert"
+                  className="rounded-lg bg-status-danger-soft border border-status-danger-border px-3 py-2.5 text-xs text-status-danger-text"
                 >
-                  Mật khẩu
-                </label>
-                <Link
-                  to="/forgot-password"
-                  className="text-[11px] text-[#A88A79] hover:underline"
+                  {error}
+                </div>
+              )}
+
+              {successMsg && (
+                <div
+                  role="status"
+                  className="rounded-lg bg-status-success-soft border border-status-success-border px-3 py-2.5 text-xs text-status-success-text flex items-center gap-2"
                 >
-                  Quên mật khẩu?
-                </Link>
+                  <CheckCircle2 className="w-4 h-4 shrink-0 text-status-success" />
+                  <span>{successMsg}</span>
+                </div>
+              )}
+
+              <Button
+                type="submit"
+                variant="primary"
+                size="lg"
+                isLoading={loading}
+                rightIcon={<ArrowRight className="w-4 h-4" />}
+                className="w-full mt-1"
+              >
+                Đăng nhập
+              </Button>
+            </form>
+
+            {IS_DEV_TOOLS_ENABLED && (
+              <div className="mt-6 pt-5 border-t border-border-subtle space-y-2.5">
+                <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+                  <Sparkles className="w-3.5 h-3.5 text-accent" />
+                  Điền nhanh tài khoản thử (DEV)
+                </div>
+                <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-3 gap-1.5">
+                  {DEMO_QUICK_ROLES.map((item) => (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => fillDemoAccount(item.key)}
+                      className="px-2 py-1.5 rounded-lg border border-border-default bg-surface-subtle hover:bg-surface-hover text-[11px] font-medium text-ink transition-colors cursor-pointer"
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
               </div>
-
-              <div className="relative">
-                <LockKeyhole
-                  size={16}
-                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#A7968B]"
-                />
-
-                <input
-                  id="login-password"
-                  type={showPassword ? 'text' : 'password'}
-                  autoComplete="current-password"
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                  placeholder="••••••••"
-                  required
-                  className="w-full rounded-xl border border-[#E6DCD4] bg-[#FFFCFA] py-2.5 pl-10 pr-10 text-xs outline-none transition focus:border-[#9B7868] text-ink"
-                />
-
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
-                  className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[#A7968B] hover:text-[#51413B]"
-                >
-                  {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-                </button>
-              </div>
-            </div>
-
-            {error && (
-              <p role="alert" className="rounded-lg bg-red-50 border border-red-200/60 p-2.5 text-xs text-red-700">
-                {error}
-              </p>
             )}
 
-            {successMsg && (
-              <p role="status" className="rounded-lg bg-emerald-50 border border-emerald-200/60 p-2.5 text-xs text-emerald-800 flex items-center gap-1.5">
-                <CheckCircle2 size={14} className="shrink-0" />
-                {successMsg}
-              </p>
-            )}
-
-            <button
-              type="submit"
-              disabled={loading}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#755548] px-5 py-3 text-xs font-semibold text-white transition hover:bg-[#604438] disabled:opacity-60 cursor-pointer shadow-xs"
-            >
-              {loading ? 'Đang xác thực...' : 'Đăng nhập vào hệ thống'}
-              {!loading && <ArrowRight size={15} />}
-            </button>
-          </form>
-
-          {/* Quick Demo Credentials */}
-          <div className="mt-6 pt-5 border-t border-[#F0E8E2]">
-            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#8C766C] mb-2.5 uppercase tracking-wider">
-              <Sparkles size={13} className="text-amber-600" />
-              Chọn tài khoản thử nghiệm nhanh:
-            </div>
-            <div className="grid grid-cols-3 gap-2">
-              <button
-                type="button"
-                onClick={() => fillDemoAccount('owner@dipxinh.vn', 'Owner@123456')}
-                className="px-2 py-1.5 rounded-lg border border-[#E6DCD4] bg-[#FAF6F2] hover:bg-[#EFE7E0] text-[11px] font-medium text-[#55433B] text-center transition-colors"
-              >
-                Chủ Shop
-              </button>
-              <button
-                type="button"
-                onClick={() => fillDemoAccount('staff@dipxinh.vn', 'Staff@123456')}
-                className="px-2 py-1.5 rounded-lg border border-[#E6DCD4] bg-[#FAF6F2] hover:bg-[#EFE7E0] text-[11px] font-medium text-[#55433B] text-center transition-colors"
-              >
-                Nhân Viên
-              </button>
-              <button
-                type="button"
-                onClick={() => fillDemoAccount('admin@dipxinh.vn', 'Admin@123456')}
-                className="px-2 py-1.5 rounded-lg border border-[#E6DCD4] bg-[#FAF6F2] hover:bg-[#EFE7E0] text-[11px] font-medium text-[#55433B] text-center transition-colors"
-              >
-                Admin Sàn
-              </button>
-            </div>
-          </div>
-
-          <div className="mt-5 text-center">
-            <p className="text-xs text-[#85756D]">
-              Chưa có tài khoản kinh doanh?{' '}
+            <p className="mt-6 text-center text-xs text-ink-muted">
+              Chưa có tài khoản cửa hàng?{' '}
               <Link to="/register" className="font-semibold text-primary hover:underline">
-                Đăng ký mở Shop ngay
+                Đăng ký dùng thử 14 ngày
               </Link>
             </p>
           </div>
-        </div>
-
-        <p className="mt-6 text-center text-[11px] text-[#9A8980]">
-          DịpXinh · Nền tảng quản lý thời trang đa khách thuê chuẩn bảo mật
-        </p>
+        </section>
       </div>
     </main>
   );

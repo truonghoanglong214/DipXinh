@@ -86,6 +86,38 @@ const defaultShops: Shop[] = [
 
 const defaultProducts: Product[] = [
   {
+    id: 'prod-aur-1',
+    shopId: 'aurora-boutique',
+    title: 'Đầm Dạ Hội Lụa Champagne Aurora',
+    category: 'Váy Dạ Hội',
+    description: 'Đầm dạ hội lụa satin ánh champagne dáng ôm đuôi cá thanh lịch, kèm khăn choàng voan đồng bộ cho tiệc tối và sự kiện doanh nghiệp.',
+    images: ['/images/demo/product-emerald-gown.jpg'],
+    rentalPrice: 950000,
+    salePrice: 4600000,
+    depositPrice: 1800000,
+    featured: true,
+    variants: [
+      { id: 'var-aur-1-s', size: 'S', color: 'Champagne', saleStock: 2 },
+      { id: 'var-aur-1-m', size: 'M', color: 'Champagne', saleStock: 3 },
+    ],
+  },
+  {
+    id: 'prod-aur-2',
+    shopId: 'aurora-boutique',
+    title: 'Áo Dài Lụa Ngọc Lan Cách Tân',
+    category: 'Áo Dài Thiết Kế',
+    description: 'Áo dài lụa tơ tằm đính ngọc trai thủ công phần cổ và tay áo, đi kèm quần lụa ống rộng và mấn đội đầu.',
+    images: ['/images/demo/product-silk-aodai.jpg'],
+    rentalPrice: 720000,
+    salePrice: 3800000,
+    depositPrice: 1400000,
+    featured: true,
+    variants: [
+      { id: 'var-aur-2-s', size: 'S', color: 'Trắng ngà', saleStock: 2 },
+      { id: 'var-aur-2-m', size: 'M', color: 'Trắng ngà', saleStock: 2 },
+    ],
+  },
+  {
     id: 'prod-1',
     shopId: 'shop-1',
     title: 'Đầm Dạ Hội Lụa Emerald Silk',
@@ -137,6 +169,41 @@ const defaultProducts: Product[] = [
 ];
 
 const defaultRentalUnits: RentalUnit[] = [
+  // Aurora Boutique units
+  {
+    id: 'unit-aur-01',
+    productId: 'prod-aur-1',
+    variantId: 'var-aur-1-s',
+    qrCode: 'DX-AUR-01',
+    size: 'S',
+    color: 'Champagne',
+    condition: 'EXCELLENT',
+    physicalStatus: 'READY',
+    lastInspectedAt: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString(),
+  },
+  {
+    id: 'unit-aur-02',
+    productId: 'prod-aur-1',
+    variantId: 'var-aur-1-m',
+    qrCode: 'DX-AUR-02',
+    size: 'M',
+    color: 'Champagne',
+    condition: 'EXCELLENT',
+    physicalStatus: 'RENTED',
+    currentOrderId: 'ord-aur-2',
+    lastInspectedAt: new Date(Date.now() - 18 * 60 * 60 * 1000).toISOString(),
+  },
+  {
+    id: 'unit-aur-03',
+    productId: 'prod-aur-2',
+    variantId: 'var-aur-2-m',
+    qrCode: 'DX-AUR-03',
+    size: 'M',
+    color: 'Trắng ngà',
+    condition: 'EXCELLENT',
+    physicalStatus: 'WASHING',
+    lastInspectedAt: new Date(Date.now() - 6 * 60 * 60 * 1000).toISOString(),
+  },
   // Product 1
   {
     id: 'unit-em-01',
@@ -230,6 +297,94 @@ const defaultRentalUnits: RentalUnit[] = [
 ];
 
 const defaultOrders: RentalOrder[] = [
+  {
+    id: 'ord-aur-1',
+    code: 'ORD-8801',
+    shopId: 'aurora-boutique',
+    customer: {
+      name: 'Phạm Khánh Vy',
+      phone: '0909 456 789',
+      email: 'customer@dipxinh.vn',
+      address: '12 Lê Thánh Tôn, Quận 1, TP.HCM',
+    },
+    items: [
+      {
+        id: 'item-aur-1',
+        productId: 'prod-aur-1',
+        variantId: 'var-aur-1-s',
+        productTitle: 'Đầm Dạ Hội Lụa Champagne Aurora',
+        productImage: '/images/demo/product-emerald-gown.jpg',
+        size: 'S',
+        color: 'Champagne',
+        rentalPrice: 950000,
+        depositPrice: 1800000,
+      },
+    ],
+    pickupDate: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+    returnDueDate: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString(),
+    eventDate: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString(),
+    deliveryMethod: 'STORE_PICKUP',
+    returnMethod: 'STORE_RETURN',
+    status: 'PENDING_REVIEW',
+    rentalTotal: 950000,
+    advanceRequired: 285000,
+    advancePaid: 0,
+    balanceDue: 665000,
+    balancePaid: 0,
+    depositRequired: 1800000,
+    depositPaid: 0,
+    proposedIncidentsTotal: 0,
+    finalizedIncidentsTotal: 0,
+    refundReserved: 0,
+    refundVerified: 0,
+    notes: 'Khách đã báo chuyển khoản đặt trước 30%, chờ đối soát sao kê.',
+    createdAt: new Date(Date.now() - 45 * 60 * 1000).toISOString(),
+  },
+  {
+    id: 'ord-aur-2',
+    code: 'ORD-8802',
+    shopId: 'aurora-boutique',
+    customer: {
+      name: 'Đỗ Minh Anh',
+      phone: '0918 222 333',
+      email: 'minhanh.do@example.com',
+      address: '65 Nguyễn Huệ, Quận 1, TP.HCM',
+    },
+    items: [
+      {
+        id: 'item-aur-2',
+        productId: 'prod-aur-1',
+        variantId: 'var-aur-1-m',
+        assignedUnitId: 'unit-aur-02',
+        assignedQrCode: 'DX-AUR-02',
+        productTitle: 'Đầm Dạ Hội Lụa Champagne Aurora',
+        productImage: '/images/demo/product-emerald-gown.jpg',
+        size: 'M',
+        color: 'Champagne',
+        rentalPrice: 950000,
+        depositPrice: 1800000,
+      },
+    ],
+    pickupDate: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString(),
+    returnDueDate: new Date(Date.now() + 5 * 60 * 60 * 1000).toISOString(),
+    eventDate: new Date().toISOString(),
+    deliveryMethod: 'STORE_PICKUP',
+    returnMethod: 'STORE_RETURN',
+    status: 'ACTIVE',
+    rentalTotal: 950000,
+    advanceRequired: 285000,
+    advancePaid: 285000,
+    balanceDue: 665000,
+    balancePaid: 665000,
+    depositRequired: 1800000,
+    depositPaid: 1800000,
+    proposedIncidentsTotal: 0,
+    finalizedIncidentsTotal: 0,
+    refundReserved: 0,
+    refundVerified: 0,
+    notes: 'Đã bàn giao đủ kèm khăn choàng voan và túi bọc.',
+    createdAt: new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString(),
+  },
   {
     id: 'ord-1',
     code: 'ORD-9821',
@@ -389,6 +544,18 @@ const defaultDepositTransactions: DepositTransaction[] = [
 
 const defaultFittings: FittingAppointment[] = [
   {
+    id: 'fit-aur-1',
+    shopId: 'aurora-boutique',
+    customerName: 'Nguyễn Thảo My',
+    customerPhone: '0903 777 888',
+    date: new Date().toISOString().slice(0, 10),
+    timeSlot: '15:00 - 15:30',
+    status: 'SCHEDULED',
+    desiredProductTitle: 'Đầm Dạ Hội Lụa Champagne Aurora',
+    notes: 'Khách hẹn thử 2 mẫu size S và M.',
+    createdAt: new Date().toISOString(),
+  },
+  {
     id: 'fit-1',
     shopId: 'shop-1',
     customerName: 'Nguyễn Bích Ngọc',
@@ -415,6 +582,36 @@ const defaultFittings: FittingAppointment[] = [
 ];
 
 const defaultStaffMembers: StaffMember[] = [
+  {
+    id: 'staff-aur-1',
+    shopId: 'aurora-boutique',
+    name: 'Lê Thu Thảo',
+    email: 'owner@dipxinh.vn',
+    phone: '0901 234 567',
+    role: 'SHOP_OWNER',
+    active: true,
+    permissions: ['ALL_PERMISSIONS', 'MANAGE_STAFF', 'APPROVE_REFUNDS', 'CONFIG_POLICIES'],
+  },
+  {
+    id: 'staff-aur-2',
+    shopId: 'aurora-boutique',
+    name: 'Trần Hoàng Nam',
+    email: 'manager@dipxinh.vn',
+    phone: '0902 345 678',
+    role: 'SHOP_MANAGER',
+    active: true,
+    permissions: ['VIEW_FINANCE', 'APPROVE_ORDERS', 'VERIFY_PAYMENTS', 'MANAGE_UNITS'],
+  },
+  {
+    id: 'staff-aur-3',
+    shopId: 'aurora-boutique',
+    name: 'Nguyễn Thùy Linh',
+    email: 'staff@dipxinh.vn',
+    phone: '0903 456 789',
+    role: 'SHOP_STAFF',
+    active: true,
+    permissions: ['SCAN_QR', 'HANDOVER_ORDERS', 'RECEIVE_RETURNS', 'RECORD_PAYMENTS'],
+  },
   {
     id: 'staff-1',
     shopId: 'shop-1',
@@ -448,6 +645,20 @@ const defaultStaffMembers: StaffMember[] = [
 ];
 
 const defaultCustomers: CustomerProfile[] = [
+  {
+    id: 'cust-aur-1',
+    shopId: 'aurora-boutique',
+    name: 'Phạm Khánh Vy',
+    phone: '0909 456 789',
+    email: 'customer@dipxinh.vn',
+    height: 164,
+    weight: 48,
+    bust: 83,
+    waist: 62,
+    hip: 89,
+    totalRentals: 4,
+    notes: 'Khách VIP ưa thích tông màu pastel & champagne, mặc vừa size S.',
+  },
   {
     id: 'cust-1',
     shopId: 'shop-1',

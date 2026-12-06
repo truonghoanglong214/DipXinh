@@ -1,8 +1,7 @@
 import React from 'react';
 import { Outlet } from 'react-router-dom';
-import { useAuth } from '@/features/auth/context/AuthContext';
+import { useAuth, type UserRole } from '@/domains/auth';
 import { AccessDeniedPage } from '../pages/AccessDeniedPage';
-import type { UserRole } from '@/features/auth/types/auth.types';
 
 interface RoleGuardProps {
   allowedRoles: UserRole[];
