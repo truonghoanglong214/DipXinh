@@ -4,7 +4,7 @@ import gsap from 'gsap';
 import { useGSAP } from '@gsap/react';
 import { demoStore } from '@/shared/demo/demo-store';
 import { Shop } from '@/shared/model/domain';
-import { ThemeProvider, Button, Badge, Input, useToast } from '@/shared/components/ui';
+import { TenantThemeScope, Button, Badge, Input, useToast } from '@/shared/ui';
 import { shopApi } from '@/shared/api';
 import {
   ShoppingBag,
@@ -267,16 +267,8 @@ export const StorefrontLayout: React.FC = () => {
     };
   }, [isCartDrawerOpen, isMobileMenuOpen]);
 
-  // If slug in URL does not match found shop (e.g. visited /shop/unknown), we can show not found or fallback
-  const shopBrandTheme = {
-    id: shop.id,
-    name: shop.name,
-    description: shop.description,
-    primary: shop.accentColor || '#713F4B',
-    primaryHover: shop.accentColor || '#5C303B',
-    primarySoft: `${shop.accentColor || '#713F4B'}18`,
-    primaryForeground: '#FFFFFF',
-  };
+  // Derive isolated tenant theme variables without mutating global :root
+  const shopAccentColor = shop.accentColor || '#713F4B';
 
   const navCategories = [
     { id: 'all', label: 'Tất cả trang phục', path: `/shop/${shop.slug}` },
@@ -291,7 +283,7 @@ export const StorefrontLayout: React.FC = () => {
     location.pathname === `/shop/${shop.slug}/`;
 
   return (
-    <ThemeProvider initialTheme={shopBrandTheme}>
+    <TenantThemeScope accentColor={shopAccentColor}>
       <div className="min-h-screen bg-canvas text-ink flex flex-col font-sans selection:bg-primary-soft selection:text-primary w-full overflow-x-hidden">
         {/* ── TOP UTILITY ANNOUNCEMENT BAR ── */}
         <aside aria-label="Thông báo cửa hàng" className="border-b border-border-default bg-surface text-[11px] text-ink-muted overflow-hidden">
@@ -873,6 +865,6 @@ export const StorefrontLayout: React.FC = () => {
           </div>
         )}
       </div>
-    </ThemeProvider>
+    </TenantThemeScope>
   );
 };

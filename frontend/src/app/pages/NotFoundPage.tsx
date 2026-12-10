@@ -1,6 +1,6 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Button } from '@/shared/components/ui';
+import { Button } from '@/shared/ui';
 import { HelpCircle, ArrowLeft, Home } from 'lucide-react';
 import { demoStore } from '@/shared/demo/demo-store';
 

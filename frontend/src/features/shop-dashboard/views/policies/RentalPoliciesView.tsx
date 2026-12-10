@@ -70,7 +70,7 @@ export const RentalPoliciesView: React.FC = () => {
             </span>
             <span className="text-xs text-ink-muted">· {shop.name}</span>
           </div>
-          <h1 className="text-2xl font-bold font-serif text-ink tracking-tight">
+          <h1 className="text-2xl font-semibold font-sans text-ink tracking-tight">
             Chính Sách Cho Thuê, Ký Quỹ & Phục Hồi Trang Phục
           </h1>
           <p className="text-xs text-ink-muted mt-1">
@@ -80,8 +80,8 @@ export const RentalPoliciesView: React.FC = () => {
 
         <div className="flex items-center gap-2">
           {isSaved && (
-            <span className="text-xs text-emerald-800 bg-emerald-50 px-3 py-1.5 rounded-lg border border-emerald-200 flex items-center gap-1.5 animate-in fade-in">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600" /> Đã lưu chính sách thành công!
+            <span className="text-xs text-status-success-text bg-status-success-soft px-3 py-1.5 rounded-lg border border-status-success-border flex items-center gap-1.5 dx-fade-in">
+              <CheckCircle2 className="w-4 h-4 text-status-success" /> Đã lưu chính sách thành công!
             </span>
           )}
           <Button
@@ -293,7 +293,7 @@ export const RentalPoliciesView: React.FC = () => {
                 <span className="text-[10px] font-bold uppercase tracking-widest text-primary-soft block">
                   Bản Xem Trước Hợp Đồng Khách Xem
                 </span>
-                <h4 className="text-base font-bold font-serif mt-0.5">
+                <h4 className="text-base font-semibold font-sans mt-0.5">
                   Chính Sách Thuê Đồ Tại {shop.name}
                 </h4>
               </div>

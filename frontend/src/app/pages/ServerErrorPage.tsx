@@ -1,6 +1,6 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Button } from '@/shared/components/ui';
+import { Button } from '@/shared/ui';
 import { ServerCrash, RefreshCw, Home } from 'lucide-react';
 import { demoStore } from '@/shared/demo/demo-store';
 
@@ -24,19 +24,19 @@ export const ServerErrorPage: React.FC<ServerErrorPageProps> = ({ error, resetEr
   return (
     <div className="min-h-screen bg-canvas flex items-center justify-center p-4">
       <div className="w-full max-w-md bg-surface rounded-2xl border border-border-default shadow-lg p-8 text-center space-y-5">
-        <div className="w-14 h-14 rounded-2xl bg-danger-subtle border border-danger/20 text-danger mx-auto flex items-center justify-center">
+        <div className="w-14 h-14 rounded-2xl bg-status-danger-soft border border-status-danger-border text-status-danger mx-auto flex items-center justify-center">
           <ServerCrash className="w-7 h-7 stroke-[1.5]" />
         </div>
         <div>
-          <span className="text-xs font-semibold text-danger uppercase tracking-wider block mb-1">
+          <span className="text-xs font-semibold text-status-danger-text uppercase tracking-wider block mb-1">
             Lỗi 500 · Máy Chủ Gián Đoạn
           </span>
           <h1 className="text-xl font-bold text-ink">Hệ thống gặp sự cố ngoài ý muốn</h1>
           <p className="text-xs text-ink-muted mt-2 leading-relaxed">
-            Đội ngũ kỹ thuật Dịp Xinh đã ghi nhận sự cố và đang tiến hành khắc phục. Quý khách vui lòng tải lại trang hoặc thử lại sau ít phút.
+            Đội ngũ kỹ thuật DịpXinh đã ghi nhận sự cố và đang tiến hành khắc phục. Quý khách vui lòng tải lại trang hoặc thử lại sau ít phút.
           </p>
           {error && import.meta.env.DEV && (
-            <div className="mt-4 p-3 bg-surface-subtle rounded-lg border border-border-default text-left overflow-x-auto text-[11px] font-mono text-danger">
+            <div className="mt-4 p-3 bg-surface-subtle rounded-lg border border-border-default text-left overflow-x-auto text-[11px] font-mono text-status-danger-text">
               <p className="font-semibold">{error.name}: {error.message}</p>
             </div>
           )}
