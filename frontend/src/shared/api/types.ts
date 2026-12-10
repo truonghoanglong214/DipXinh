@@ -1,14 +1,19 @@
 /**
  * Định nghĩa kiểu dữ liệu cho tầng API Client của Dịp Xinh
- * Ánh xạ chuẩn Spring Boot RFC-7807 ErrorResponse DTO
+ * Ánh xạ chuẩn Spring Boot RFC-9457 ProblemDetail
  */
 
 export interface ApiErrorResponse {
-  timestamp: string;
+  timestamp?: string;
   status: number;
-  error: string;
-  message: string;
-  path: string;
+  title?: string;
+  detail?: string;
+  instance?: string;
+  code?: string;
+  traceId?: string;
+  error?: string;
+  message?: string;
+  path?: string;
   fieldErrors?: Record<string, string>;
 }
 

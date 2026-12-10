@@ -134,10 +134,13 @@ async function rawRequest<T>(endpoint: string, options: RequestOptions = {}): Pr
     }
 
     throw new ApiClientError({
-      message: errorData?.message || `Yêu cầu thất bại với mã lỗi HTTP ${response.status}`,
+      message:
+        errorData?.detail ||
+        errorData?.message ||
+        `Yêu cầu thất bại với mã lỗi HTTP ${response.status}`,
       status: response.status,
-      error: errorData?.error,
-      path: errorData?.path,
+      error: errorData?.code || errorData?.title || errorData?.error,
+      path: errorData?.instance || errorData?.path,
       fieldErrors: errorData?.fieldErrors,
     });
   }

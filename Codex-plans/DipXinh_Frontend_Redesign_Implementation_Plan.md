@@ -1,72 +1,100 @@
-# DịpXinh — Kế Hoạch Triển Khai Chi Tiết Redesign Frontend (`RD-01` → `RD-16`)
+# DịpXinh — Kế Hoạch Triển Khai Redesign Frontend Tinh Gọn (`RD-01` → `RD-12`, Lean No-QR)
 
-> **Mục đích tài liệu:** Đây là bản kế hoạch thực thi chi tiết (Execution Playbook) cho toàn bộ quá trình Redesign và Tái cấu trúc Frontend của **DịpXinh**. Mỗi task `RD-xx` đều liệt kê chính xác file cần tạo/sửa/xóa, chữ ký Interface/Props/API, từng bước làm theo dạng checklist (`- [ ]`) và kịch bản kiểm chứng thủ công — đọc qua là có thể bắt tay vào code ngay mà không phải suy đoán.
+> **Mục đích tài liệu:** Bản kế hoạch thực thi chi tiết (Execution Playbook) cho toàn bộ quá trình Redesign và Tái cấu trúc Frontend của **DịpXinh** theo phạm vi **Lean MVP chốt ngày `06/12/2026`**:
+> - **Bỏ hoàn toàn mã QR từng chiếc (`RentalUnit`)**, chuyển sang quản lý tồn kho thuê theo **Số lượng Biến thể (`rental_stock`: `quantity_total`, `quantity_maintenance`, `usable_qty`) × Khoảng ngày (+ đệm giặt 24h)**.
+> - **Định giá trực tiếp trên biến thể** (`rental_base_price`, `rental_base_days`, `rental_extra_day_price`, `security_deposit_amount`, `sale_price`).
+> - **Tất toán tiền cọc 1 bước ngay lúc nhận trả đồ** (`Hoàn cọc = max(0, Cọc − Phí trễ − Phí hỏng)`; hiện rõ tiền khách đóng bù nếu phí > cọc).
+> - **Giữ Lịch hẹn thử đồ (`Fitting`) hiển thị trực quan các khung giờ trống theo sức chứa** để khách chọn giờ trên Storefront không cần đăng nhập.
+> - **Giữ Bán hàng cơ bản (`Sales`)** (giỏ hàng tách theo `:slug` + bán tại quầy POS) và **3 Role cố định (`OWNER`, `MANAGER`, `STAFF`)**.
 >
-> **Cập nhật lần cuối:** 2026-12-06 | **Trạng thái hiện tại:** **Xong trọn Giai đoạn 1 & 2 (`RD-01` → `RD-06`)** · Đạt mốc bàn giao Phương án A (từ **`RD-07`** trở đi triển khai song hành với từng Phase Backend)
-> **Tài liệu nguồn song hành:** [DipXinh_Phased_BE_FE_Implementation_Plan.md](./DipXinh_Phased_BE_FE_Implementation_Plan.md) · [DESIGN_SYSTEM.md](../docs/frontend/DESIGN_SYSTEM.md) · [PROJECT_STATE.md](../.agents/memory/PROJECT_STATE.md)
+> **Cập nhật lần cuối:** 2026-12-06 | **Trạng thái hiện tại:** **Xong trọn Giai đoạn 1 & 2 (`RD-01` → `RD-06`)** trên nhánh `LongTH_FE` · Tiếp theo: **`RD-07` → `RD-12`** (song hành 1–1 với 8 Phase Backend).
+> **Tài liệu nguồn đối chiếu:** [DipXinh_Phased_BE_FE_Implementation_Plan.md](./DipXinh_Phased_BE_FE_Implementation_Plan.md) · [DESIGN_SYSTEM.md](../docs/frontend/DESIGN_SYSTEM.md) · [PROJECT_STATE.md](../.agents/memory/PROJECT_STATE.md)
 
 ---
 
-## 1. Mục Tiêu, Kiến Trúc & Chiến Lược Đã Chốt
+## 1. Mục Tiêu, Kiến Trúc 5 Tầng & Chiến Lược Thực Thi
 
-- **Goal:** Chuẩn hóa toàn bộ Frontend DịpXinh theo phong cách **"Modern Atelier Precision"** và chuyển đổi cuốn chiếu sang **kiến trúc 5 tầng (`app / domains / features / shared / devtools`)** đồng bộ 1–1 với Backend Spring Modulith, tối ưu hóa thao tác tại quầy (Dashboard) và trải nghiệm đặt thuê/mua trên điện thoại (Storefront).
-- **Tech Stack hiện hữu (KHÔNG cài thêm package mới):** React 19, TypeScript (strict), Vite 8, Tailwind CSS v4 (`@tailwindcss/vite`), `react-router-dom` v7, `gsap` + `@gsap/react`, `lucide-react`.
-- **Chiến lược thực thi (Phương án A — Đã chốt):**
-  1. **Làm dứt điểm trước Giai đoạn 1 & 2 (`RD-01 → RD-06`):** Dựng xong 100% Design System, bộ UI Primitives chuẩn web hiện đại, `domains/auth + tenant`, cô lập `devtools/`, tách Lazy Router và khung `ShopDashboardLayout` 6 nhóm.
-  2. **Từ Giai đoạn 3 trở đi (`RD-07 → RD-16`):** Triển khai **cuốn chiếu song hành với từng Phase Backend** trong [DipXinh_Phased_BE_FE_Implementation_Plan.md](./DipXinh_Phased_BE_FE_Implementation_Plan.md) qua tầng `domains/*` (dùng fallback `devtools/demo-store.ts` cho endpoint nào BE chưa mở, bật cờ tắt dần tới Phase 10).
+- **Goal:** Chuẩn hóa toàn bộ Frontend DịpXinh theo phong cách **"Modern Atelier Precision"** trên **kiến trúc 5 tầng (`app / domains / features / shared / devtools`)**, tối ưu thao tác tại quầy không cần quét QR (Dashboard) và trải nghiệm xem tồn trống / đặt thuê / chọn khung giờ thử đồ / đặt mua trên di động (Storefront).
+- **Tech Stack hiện hữu (Zero Extra Dependencies — KHÔNG cài thêm package npm mới):** React 19, TypeScript (strict), Vite 8, Tailwind CSS v4 (`@tailwindcss/vite`), `react-router-dom` v7, `gsap` + `@gsap/react`, `lucide-react`.
+- **Chiến lược thực thi (Phương án A — Song hành BE & FE):**
+  1. **Giai đoạn 1 & 2 (`RD-01 → RD-06` — ĐÃ XONG & PUSH `LongTH_FE`):** Hoàn thiện Design System, UI/Patterns Kit, `shared/http`, cô lập `devtools/`, Lazy Router 4 cổng, `domains/auth + tenant`, cụm Auth và `ShopDashboardLayout` 6 nhóm.
+  2. **Giai đoạn 3 → 6 Tinh gọn (`RD-07 → RD-12`):** Triển khai cuốn chiếu song hành với từng Phase Backend trong [DipXinh_Phased_BE_FE_Implementation_Plan.md](./DipXinh_Phased_BE_FE_Implementation_Plan.md) qua tầng `domains/*` (giữ fallback `devtools/demo-store.ts` cho endpoint BE chưa mở, tắt hoàn toàn ở Phase 7).
+
+### Bản Đồ Ánh Xạ `domains/*` ↔ Backend Lean MVP (`V1–V13`)
+
+| Module `frontend/src/domains/` | Backend Phase & Bảng chính | Hợp đồng API trọng tâm |
+|---|---|---|
+| `domains/auth/` | Phase 1 (`V2`: `app_users`, `auth_sessions`, `auth_refresh_tokens`) | `/v1/auth/{login,register,refresh,logout,logout-all,sessions,change-password,forgot-password}` |
+| `domains/tenant/` | Phase 2 (`V3`, `V8`, `V10`: `shops`, `shop_memberships`, `shop_invitations`, `shop_settings`, `fitting_policies`) | `/v1/me/shops`, `/v1/shops`, `/v1/shops/{id}/{settings,members,invitations}`, `/v1/platform/shops` |
+| `domains/catalog/` | Phase 3 (`V4`, `V11`: `categories`, `products`, `product_variants`, `rental_stock`, `sale_stock`, `inventory_movements`) | `/v1/shops/{id}/{categories,products,inventory,media/upload}`, `/v1/shops/{id}/variants/{vid}/{rental-stock,sale-stock}/adjust`, `/v1/storefront/shops/{slug}/products/{id}/rental-availability` |
+| `domains/rental/` | Phase 4 & 5 (`V5`, `V6`, `V12`: `rental_orders`, `rental_order_items`, `fitting_appointments`, `fitting_items`) | `/v1/storefront/shops/{slug}/rental-orders`, `/v1/me/rental-orders/{id}/report-transfer`, `/v1/shops/{id}/rental-orders/{walk-in,confirm-advance,handover,return-and-settle,release-buffer-early,cancel}`, `/v1/storefront/shops/{slug}/fitting-slots`, `/v1/shops/{id}/fitting-appointments` |
+| `domains/sales/` | Phase 6 (`V13`: `sale_carts`, `sale_orders`, `sale_order_items`) | `/v1/storefront/shops/{slug}/sale-orders/checkout`, `/v1/shops/{id}/sale-orders/{pos,confirm-payment,complete,cancel}` |
+| `domains/reporting/` *(hoặc gộp `finance`)* | Phase 6 (`V7`, `V9`: `payment_transactions`, `notifications`) | `/v1/shops/{id}/reports/summary`, `/v1/shops/{id}/notifications` |
 
 ---
 
 ## 2. Ràng Buộc Toàn Cục (Global Constraints — Áp Dụng Mọi Task)
 
-1. **Zero Extra Dependencies:** Không cài thêm bất kỳ thư viện npm nào (không MUI/AntD/Chakra/Radix, chưa cài `qrcode.react`).
+1. **Zero Extra Dependencies:** Không cài thêm bất kỳ thư viện npm nào (giữ nguyên `frontend/package.json`).
 2. **Luật phụ thuộc 1 chiều (5 tầng):**
    - `app/*` → được import `features/*`, `domains/*`, `shared/*` (và `devtools/*` có điều kiện `import.meta.env.DEV`).
-   - `features/*` → chỉ được import `domains/*` và `shared/*`. **Cấm import ngang** giữa `features/storefront`, `features/dashboard`, `features/platform`. **Cấm `features/*` import trực tiếp `devtools/demo-store.ts`** (sau khi domain tương ứng đã dựng ở `domains/*`).
-   - `domains/*` → chỉ chứa TypeScript thuần (API, types, mappers, status config), được import `shared/http`, `shared/utils` (và tạm fallback `devtools/demo-store` khi `VITE_ENABLE_DEMO_FALLBACK !== 'false'`).
+   - `features/*` → chỉ được import `domains/*` và `shared/*`. **Cấm import ngang** giữa `features/storefront`, `features/dashboard`, `features/platform`. **Cấm `features/*` import trực tiếp `devtools/demo-store.ts`** sau khi domain tương ứng đã dựng ở `domains/*`.
+   - `domains/*` → TypeScript thuần (API, types, mappers, calculators), được import `shared/http`, `shared/utils` (và tạm fallback `devtools/demo-store` khi `VITE_ENABLE_DEMO_FALLBACK !== 'false'`).
    - `shared/*` → **0% nghiệp vụ DịpXinh**, không import `domains/*`, `features/*`, `devtools/*`.
 3. **Quy chuẩn Style & Naming:**
-   - **Cấm viết mã màu HEX thô trong JSX** (`bg-[#...]`, `text-[#...]`). Bắt buộc dùng semantic token trong `src/styles/globals.css`.
-   - **Typography:** 100% `font-sans` (`Be Vietnam Pro`) + `font-mono` (`JetBrains Mono`) cho Dashboard, Auth, Platform Admin. Chỉ dùng `font-display` (`Playfair Display`) cho tiêu đề lớn của Storefront và Marketing.
-   - **Hậu tố file:** Route entry dùng `*Page.tsx` (bỏ hẳn `*View.tsx`), ngăn kéo trượt cạnh dùng `*Drawer.tsx`, hộp thoại dùng `*Modal.tsx` / `*Dialog.tsx`. Mỗi file cố gắng giữ `< 350 dòng`.
-4. **Bất biến nghiệp vụ (`1A–8A`) & Chính sách Test Phase 0–10:**
-   - Giữ nguyên 100% 8 quy tắc vận hành `1A–8A` (không giản lược hay thay đổi contract vì giao diện).
-   - **Không viết automated test mới ở Phase 0–10** (tập trung ở Phase 11); mỗi task đóng bằng `npm --prefix frontend run typecheck && npm --prefix frontend run build` + checklist kiểm chứng thủ công + **bắt buộc cập nhật `.agents/memory/PROJECT_STATE.md`**.
-5. **An toàn cho thay đổi đang mở (`Git Hygiene`):**
-   - Không ghi đè logic đã sửa dở ở `frontend/src/shared/api/client.ts` và `frontend/src/shared/api/types.ts` cho tới khi bạn commit hoặc di chuyển nguyên vẹn ở `RD-04`.
+   - **Cấm viết mã màu HEX thô trong JSX** (`bg-[#...]`, `text-[#...]`). Dùng 100% semantic token trong `src/styles/globals.css`.
+   - **Typography:** 100% `font-sans` (`Be Vietnam Pro`) + `font-mono` (`JetBrains Mono`) cho Dashboard, Auth, Platform Admin. Chỉ dùng `font-display` (`Playfair Display`) cho tiêu đề lớn của Storefront & Marketing.
+   - **Hậu tố file:** Route entry dùng `*Page.tsx` (xóa dần `*View.tsx`), ngăn kéo trượt cạnh dùng `*Drawer.tsx`, hộp thoại dùng `*Modal.tsx` / `*Dialog.tsx`. Giữ mỗi file `< 350 dòng`.
+4. **Quy tắc Nghiệp vụ Lean No-QR MVP (`06/12/2026` — Khóa cứng):**
+   - **Không xây bất kỳ màn hình sinh/in/quét/đổi mã QR nào.** Mọi khái niệm tồn thuê hiển thị theo Biến thể (`Size / Màu`) gồm `quantity_total`, `quantity_maintenance`, `usable_qty = quantity_total - quantity_maintenance`.
+   - **3 Role cố định (`OWNER`, `MANAGER`, `STAFF`)** — không có ma trận bật/tắt từng permission lẻ, không có chuyển nhượng Owner 2 bước, không có đổi slug kèm bảng alias.
+   - **Định giá trực tiếp trên biến thể** (`rental_base_price` cho `rental_base_days`, `rental_extra_day_price`, `security_deposit_amount`, `sale_price`) — bỏ policy JSONB, bỏ mùa cao điểm tự động, bỏ Combo động (`GarmentBundle`), bỏ CSV import.
+   - **Đặt thuê & Giữ chỗ gọn:** Không có `PENDING_REVIEW`, không có `STAFF_REVIEW_HOLD`, không có nút gia hạn hold `+15p`, không có `Waitlist`. Khách đặt online (bắt buộc login) giữ chỗ `15 phút` (`AWAITING_TRANSFER`) để chuyển khoản 30% và bấm *"Tôi đã chuyển khoản"* → `AWAITING_VERIFICATION` → nhân viên xác nhận sang `CONFIRMED`.
+   - **Giao đồ & Tất toán cọc 1 bước:** Giao (`CONFIRMED → IN_PROGRESS`) yêu cầu thu đủ `70%` tiền thuê còn lại + `100%` tiền cọc thế chân + tick checklist phụ kiện. Trả đồ (`IN_PROGRESS → COMPLETED`) tất toán 1 bước: `Hoàn cọc = max(0, Cọc − Phí trễ − Phí hỏng)` (nếu `Phí trễ + Phí hỏng > Cọc` thì hiện rõ `Khách cần đóng bù`), miễn phí trễ trong `60 phút` ân hạn, giữ đệm giặt `+24h` (có nút *Đã giặt xong — Mở kho sớm*). Bỏ `ReturnBatch` nhiều đợt, `DISPUTED` nhiều vòng, `Alteration` riêng và `DeliveryTask`.
+   - **Lịch thử đồ (`Fitting`):** Khách chọn ngày → xem lưới **khung giờ trống theo `capacity`** → đặt không cần login (Tên + SĐT + Mẫu muốn thử + Ghi chú), **không khóa `rental_stock`**.
+   - **Chính sách kiểm thử Phase 0–6:** Không viết automated test mới trước Phase 7; đóng mỗi task bằng `npm --prefix frontend run typecheck && npm --prefix frontend run build` + demo tay + **cập nhật `.agents/memory/PROJECT_STATE.md`** + commit/push lên `origin/LongTH_FE`.
 
 ---
 
-## 3. Review Focus — 5 Nhóm Rủi Ro Dễ Bỏ Sót Nhất (Phải Kiểm Chặn Từng Task)
+## 3. Review Focus — 5 Điểm Dễ Lệch Giữa Code Cũ (`RD-01..06`) & Lean MVP Cần Chốt Chặn
 
-1. **Top-layer & Bàn phím (`RD-02`, `RD-03`):** Menu tác vụ trong bảng `overflow-x-auto` bị cắt mép nếu dùng `position: absolute`; Modal/Drawer không khóa focus và không trả focus về nút kích hoạt khi đóng bằng `Esc`. → *Chặn tại `RD-02` bằng `<dialog>.showModal()` và `popover="auto"`.*
-2. **Rò rỉ ngữ cảnh Tenant & Phân quyền (`RD-01`, `RD-05`, `RD-06`):** Đổi `:slug` shop giữ lại màu hoặc dữ liệu shop cũ; `ROLE_SHOP_MANAGER` bị 403; tài khoản `Staff` thấy nhầm doanh thu tổng hoặc nút duyệt hoàn cọc. → *Chặn tại `RD-01` (`<TenantThemeScope>`), `RD-05` (`ShopRoleGuard`), `RD-06` (menu theo role).*
-3. **Chặng Hold 2 bước (`1A`) & Bảo vệ Sổ cái Cọc (`5A`) (`RD-08`, `RD-12`, `RD-15`):** Khách chuyển khoản ngoài giờ bị hủy đơn nhầm; nhân viên duyệt hoàn cọc vượt quá `refundable = verifiedDeposits - appliedCharges - verifiedRefunds - pendingRefundRequests - openIncidentExposure`. → *Chặn bằng UI hiển thị tường minh 2 chặng Hold và khóa cứng nút Hoàn cọc kèm công thức giải trình.*
-4. **Tách biệt tuyệt đối Giỏ Mua vs Đặt Thuê & Lỗi lộ đơn (`RD-14`, `RD-16`):** Hiện `StorefrontLayout` đang hiển thị toàn bộ đơn thuê của mọi khách trong "Túi đồ thuê". → *Chặn tại `RD-14` bằng cách xóa đọc `storeState.orders` trên Header và cách ly giỏ hàng theo `shopSlug` + khách hiện tại.*
-5. **Phình bundle & Đóng gói Demo lẫn Production (`RD-04`):** Bundle hiện `715 kB` đơn mảnh; thanh giả lập Role đang dính vào `AppHeader` production. → *Chặn tại `RD-04` bằng `React.lazy()` theo 4 cổng và cô lập toàn bộ công cụ giả lập vào `src/devtools/`.*
+1. **Dọn tàn dư QR & lệch đường dẫn Auth từ `RD-05`/`RD-06` (Xử lý ngay đầu `RD-07`):**
+   - `src/domains/auth/auth.api.ts` đang gọi `/v1/me/sessions` & `/v1/me/sessions/revoke-others`, trong khi BE Phase 1 chuẩn là **`GET /v1/auth/sessions`**, **`DELETE /v1/auth/sessions/{id}`**, **`POST /v1/auth/logout-all`**, **`POST /v1/auth/change-password`** → phải đồng bộ ngay.
+   - `DashboardSidebar.tsx`, `DashboardTopBar.tsx`, `QuickLookupDialog.tsx` và `domains/tenant/shop.api.ts` đang hiển thị nhãn **"Kho QR"**, nút icon QR mobile, ô tìm kiếm mã QR và hạn mức `QR: x/50` → chuyển toàn bộ sang **"Sản phẩm & Tồn kho"**, tìm kiếm theo **Mã đơn / Tên sản phẩm / SĐT khách**, và hạn mức **`Sản phẩm (productLimit)` + `Nhân viên (staffLimit)`**.
+2. **Cách ly Tenant & 3 Role Cố định (`OWNER`, `MANAGER`, `STAFF`):** Đổi `:slug` xóa sạch state/màu shop cũ; `STAFF` bị ẩn hoàn toàn tổng doanh thu trên `TodayDeskPage`/`FinancePage`, tab Nhân sự và trang `ShopSettingsPage`.
+3. **Tách biệt Giỏ Mua vs Đặt Thuê & Xóa lỗ hổng lộ đơn (`RD-10`, `RD-12`):** Xóa đoạn đọc `storeState.orders` của khách khác trên Header `StorefrontLayout`; giỏ mua tách theo `shopSlug` trong `saleCart.store.ts` (không giữ tồn kho tại giỏ).
+4. **Biên tính tiền & Tất toán cọc 1 bước (`RD-07`, `RD-10`, `RD-11`):**
+   - Phí trễ trong khung ân hạn `<= 60 phút` luôn gợi ý `0 ₫`.
+   - Khi `lateFee + damageFee > depositCollected`: UI phải hiển thị rõ **`Khách cần đóng bù: X ₫`** (thay vì chỉ hiện `Hoàn cọc: 0 ₫`) và bắt buộc ghi `settlementNote` khi có phạt hoặc miễn phí.
+   - Gửi kèm `Idempotency-Key` (UUID tạo sẵn theo hành động) cho các nút bấm tài chính quan trọng (`confirm-advance`, `handover`, `return-and-settle`, `checkout`) để tránh click đúp.
+5. **Tranh chấp chỗ cuối Lịch thử đồ (`409 FITTING_SLOT_FULL`) & Tồn thuê (`409 INSUFFICIENT_RENTAL_STOCK`) (`RD-10`, `RD-11`):** Khi nhận `409`, UI không được xóa form khách đã nhập — tự động gọi lại API lấy slot/tồn mới nhất và báo rõ số chỗ/số chiếc còn lại.
 
 ---
 
-## 4. Bản Đồ Tiến Độ Tổng Quan (`RD-01` → `RD-16`)
+## 4. Bản Đồ Tiến Độ Tinh Gọn (`RD-01` → `RD-12`)
 
 | Task | Giai đoạn | Tên ngắn gọn | Song hành BE Phase | Trạng thái |
 |---|---|---|---|---|
-| **`RD-01`** | GĐ 1 — Nền tảng UI | Design Tokens, Typography, `shared/ui`, `shared/utils`, `<TenantThemeScope>` | Độc lập (làm trước) | **DONE** (2026-12-06) |
-| **`RD-02`** | GĐ 1 — Nền tảng UI | Native `<dialog>`, `Drawer`, `PopoverMenu` top-layer, `AuditConfirmDialog` | Độc lập (làm trước) | **DONE** (2026-12-06) |
-| **`RD-03`** | GĐ 1 — Nền tảng UI | `DataTable` `@container`, `Tabs`, `SegmentedControl`, `MoneyInput`, `Patterns` | Độc lập (làm trước) | **DONE** (2026-12-06) |
-| **`RD-04`** | GĐ 2 — Khung 5 tầng | `shared/http`, cô lập `src/devtools/`, tách Lazy Router theo 4 cổng | Phase 0 / 1 BE | **DONE** (2026-12-06) |
-| **`RD-05`** | GĐ 2 — Khung 5 tầng | `domains/auth` + `domains/tenant`, fix `ROLE_SHOP_MANAGER`, Redesign cụm Auth | Phase 1 / 2 BE | **DONE** (2026-12-06) |
-| **`RD-06`** | GĐ 2 — Khung 5 tầng | Redesign `ShopDashboardLayout` (6 nhóm Sidebar + Top Command & QR Bar) | Phase 2 BE | **DONE** (2026-12-06) |
-| **`RD-07`** | GĐ 3 — Vận hành Đơn | `domains/rental` + `TodayDeskPage` (Bàn làm việc ca trực thực tế) | Phase 5 BE | **NEXT (Phương án A)** |
-| **`RD-08`** | GĐ 3 — Vận hành Đơn | `OrdersPage` + `RentalOrderDetailDrawer` (trọn vòng đời `1A/2A/3A`) | Phase 5 BE | Pending |
-| **`RD-09`** | GĐ 3 — Vận hành Đơn | `QrFulfilmentStation` (Giao/Trả đa đợt `4A/7A`) + `WalkInPosDrawer` (`6A`) | Phase 5 / 6 BE | Pending |
-| **`RD-10`** | GĐ 4 — Kho & Tài chính | `domains/catalog` + `InventoryPage` (Phụ kiện `7A`, in tem QR, `SaleStock`, `ReadinessBoard` `8A`) | Phase 3 BE | Pending |
-| **`RD-11`** | GĐ 4 — Kho & Tài chính | `SchedulePage` (`QrTimelineMatrix` `8A` + `FittingCalendarTab` `6A`) | Phase 4 / 6 BE | Pending |
-| **`RD-12`** | GĐ 4 — Kho & Tài chính | `domains/finance` + `FinancePage` (Sổ cái cọc, `DISPUTED` `5A`, hoàn cọc 2 bước) | Phase 7 BE | Pending |
-| **`RD-13`** | GĐ 4 — Kho & Tài chính | `CustomersPage`, `StaffRolesPage`, `ShopSettingsPage` (`1A–8A`) + xóa `shop-dashboard/` cũ | Phase 2 / 7 BE | Pending |
-| **`RD-14`** | GĐ 5 — Storefront | `StorefrontHomePage`, `ProductListPage`, `ProductDetailPage` (`Thuê`/`Mua`) + fix lộ đơn | Phase 3 / 4 BE | Pending |
-| **`RD-15`** | GĐ 5 — Storefront | `RentCheckoutPage` (Hold 2 chặng `1A`), `FittingBookingPage` (`6A`), `CustomerOrdersPage` | Phase 5 / 6 / 7 BE | Pending |
-| **`RD-16`** | GĐ 6 — Bán & SaaS | `domains/sales`, `SaleCartDrawer`, Đổi size giữ giá (`6A`), Redesign `Marketing` & `Platform` | Phase 2 / 8 / 9 BE | Pending |
+| **`RD-01`** | GĐ 1 — Nền tảng UI | Design Tokens, Typography, `shared/ui`, `shared/utils`, `<TenantThemeScope>` | Độc lập | **DONE** (`3cab911`) |
+| **`RD-02`** | GĐ 1 — Nền tảng UI | Native `<dialog>`, `Drawer`, `PopoverMenu` top-layer, `AuditConfirmDialog` | Độc lập | **DONE** (`3cab911`) |
+| **`RD-03`** | GĐ 1 — Nền tảng UI | `DataTable` `@container`, `Tabs`, `SegmentedControl`, `MoneyInput`, `Patterns` | Độc lập | **DONE** (`3cab911`) |
+| **`RD-04`** | GĐ 2 — Khung 5 tầng | `shared/http`, cô lập `src/devtools/`, tách Lazy Router theo 4 cổng | Phase 0 / 1 BE | **DONE** (`3cab911`) |
+| **`RD-05`** | GĐ 2 — Khung 5 tầng | `domains/auth` + `domains/tenant`, fix `ROLE_SHOP_MANAGER`, Redesign cụm Auth | Phase 1 / 2 BE | **DONE** (`4fc2b14`) |
+| **`RD-06`** | GĐ 2 — Khung 5 tầng | Redesign `ShopDashboardLayout` (Sidebar 6 nhóm + Top Lookup Bar `⌘K`) | Phase 2 BE | **DONE** (`45bf395`) |
+| **`RD-07`** | GĐ 3 — Vận hành Đơn | Đồng bộ Lean No-QR (`auth/sidebar`) + `domains/rental` + `TodayDeskPage`, `OrdersPage`, `RentalOrderDetailDrawer` (Tất toán 1 bước) & `WalkInPosDrawer` | Phase 1 & Phase 4 BE | **NEXT** |
+| **`RD-08`** | GĐ 3 — Sản phẩm & Kho | `domains/catalog` + `InventoryPage` 3 tab (Sản phẩm & Giá trực tiếp · Tồn Thuê · Tồn Bán — không QR) | Phase 3 BE | Pending |
+| **`RD-09`** | GĐ 4 — Lịch, Thu chi & Cài đặt | `SchedulePage` (Lịch tồn trống theo Size + `FittingCalendarTab`), `FinancePage` gọn, `CustomersStaffPage` (3 Role) & `ShopSettingsPage` (`V10`) + xóa `shop-dashboard/` cũ | Phase 2 / 4 / 5 / 6 BE | Pending |
+| **`RD-10`** | GĐ 5 — Storefront Catalog | `StorefrontHomePage`, `ProductListPage`, `ProductDetailPage` (chọn Size + Ngày xem số lượng trống & giá) + sửa lộ đơn Header | Phase 3 BE | Pending |
+| **`RD-11`** | GĐ 5 — Đặt Thuê & Thử Đồ | `RentCheckoutPage` (Hold 15p + báo CK), **`FittingBookingPage` (chọn khung giờ trống)** & `CustomerOrdersPage` | Phase 4 / 5 BE | Pending |
+| **`RD-12`** | GĐ 6 — Bán Hàng & Admin | `domains/sales` (`SaleCartDrawer`, `SaleCheckoutPage`, `SaleOrdersTab`), Chuông thông báo `notifications`, `MarketingHomePage` & `PlatformAdmin` gọn + dọn shim | Phase 2 / 6 BE | Pending |
+
+> **Gợi ý thứ tự chạy khi làm song hành từng Phase Backend (Phương án A):**
+> - **Khi đang mở BE Phase 1–2:** Làm phần đồng bộ Auth/Sidebar trong `RD-07` + Nhân sự/Cài đặt (`RD-09`).
+> - **Khi mở BE Phase 3 (`V11`):** Làm **`RD-08`** (Dashboard Kho 3 tab) + **`RD-10`** (Storefront Catalog & PDP).
+> - **Khi mở BE Phase 4 (`V12`):** Làm **`RD-07`** (Dashboard Đơn thuê & Tất toán 1 bước) + phần Đặt thuê của **`RD-11`**.
+> - **Khi mở BE Phase 5 (`Fitting`):** Làm **`FittingBookingPage`** (`RD-11`) + **`SchedulePage`** (`RD-09`).
+> - **Khi mở BE Phase 6 (`V13` Sales + Reports + Notifications):** Làm **`RD-12`** + **`FinancePage`** (`RD-09`).
+> - **Nếu muốn dựng FE trước trên demo fallback rồi nối BE sau:** Cứ chạy thẳng tuần tự **`RD-07 → RD-08 → RD-09 → RD-10 → RD-11 → RD-12`**!
 
 ---
 
@@ -74,545 +102,290 @@
 
 ---
 
-### `RD-01` — Design Tokens, Typography, Làm phẳng `shared/ui` & `<TenantThemeScope>` `[DONE — 2026-12-06]`
+### `RD-01` → `RD-06` — Nền Tảng Design System, Kiến Trúc 5 Tầng, Auth & App Shell `[DONE — 2026-12-06]`
 
-- **Đã hoàn thành:**
-  - Chuẩn hóa `frontend/index.html` (+`JetBrains Mono`), `frontend/src/styles/globals.css` (bộ màu **Modern Atelier Precision**, 3 mức bóng đổ, `dx-*` animations, bỏ `.dashboard-shell .shadow-*`).
-  - Tạo `frontend/src/shared/utils/{cn,contrast,currency,datetime,index}.ts` và `frontend/src/shared/ui/*` (19 primitives + `TenantThemeScope.tsx` không mutating `:root`), giữ shim re-export `frontend/src/shared/components/ui/index.ts`.
-  - Gắn `<TenantThemeScope>` tại `StorefrontLayout.tsx` & `main.tsx`, bỏ wrapper trùng tại `App.tsx`, sửa token lỗi ở `ServerErrorPage.tsx` / `AccessDeniedPage.tsx` / `AppHeader.tsx`, bỏ `font-serif` trên các view Dashboard.
-- **Kết quả kiểm chứng:** `npm --prefix frontend run typecheck && npm --prefix frontend run build` pass (0 lỗi, 545ms).
+- **`RD-01` (`3cab911`):** `globals.css` + `index.html` (`Be Vietnam Pro`, `Playfair Display`, `JetBrains Mono`), `src/shared/utils/*`, `src/shared/ui/*`, `<TenantThemeScope>` cô lập không sửa `:root`, sửa token lỗi & xóa `font-serif` trên Dashboard.
+- **`RD-02` (`3cab911`):** Native `<dialog>` (`Dialog.tsx`, `ConfirmDialog.tsx`, `Drawer.tsx`), `PopoverMenu.tsx` (`popover="auto"` top-layer, thay `DropdownMenu`), `src/shared/patterns/AuditConfirmDialog.tsx`.
+- **`RD-03` (`3cab911`):** `DataTable.tsx` (`@container (width>=640px)` sticky header + Card-Row mobile), `Tabs.tsx`, `SegmentedControl.tsx`, `MoneyInput.tsx`, `Checkbox.tsx`, `Switch.tsx`, `PageHeader.tsx`, `FilterToolbar.tsx`, `MoneySummaryList.tsx`.
+- **`RD-04` (`3cab911`):** `src/shared/http/*` (giữ nguyên uncommitted `shared/api/client.ts` & `types.ts`), cô lập `src/devtools/` (`demo-store.ts`, `UIShowcasePage.tsx`, `DevSimulatorToolbar.tsx`), tách Lazy Router 4 cổng (`storefront/dashboard/platform.routes.tsx`, giảm main bundle xuống `< 300 kB`).
+- **`RD-05` (`4fc2b14`):** `src/domains/auth/*`, `src/domains/tenant/*`, mở `ROLE_SHOP_MANAGER` trên `RoleGuard`, seed mẫu cho `aurora-boutique`, redesign `LoginPage`, `RegisterPage`, `ForgotPasswordPage`, `ShopSelectorPage`, `CreateShopDialog` (native `<Dialog>`), thêm `AccountSessionsPage` (`/account/security`).
+- **`RD-06` (`45bf395`):** `ShopDashboardLayout.tsx` + `DashboardSidebar.tsx` (6 nhóm + nút thu gọn `localStorage`), `DashboardTopBar.tsx`, `QuickLookupDialog.tsx` (`⌘K`), mobile `<Drawer side="left">`, chuẩn hóa `dashboard.routes.tsx`.
 
 ---
 
-### `RD-02` — Nâng Cấp Overlay Primitives (`Dialog`, `ConfirmDialog`, `Drawer`, `PopoverMenu`, `AuditConfirmDialog`) `[DONE — 2026-12-06]`
+### `RD-07` — Đồng Bộ Lean No-QR + `domains/rental` + `TodayDeskPage`, `OrdersPage`, `RentalOrderDetailDrawer` (Tất Toán 1 Bước) & `WalkInPosDrawer`
 
-- **Phụ thuộc:** `RD-01` | **Song hành BE:** Độc lập (GĐ 1 — làm ngay)
-- **Mục tiêu:** Thay toàn bộ overlay giả bằng chuẩn HTML hiện đại (`<dialog>` native + `showModal()`, `popover="auto"` top-layer), bổ sung `Drawer` trượt cạnh/đáy cho trung tâm xử lý đơn, và `AuditConfirmDialog` bắt buộc nhập lý do cho mọi thao tác nhạy cảm (`CANCEL_NO_SHOW`, `WAIVE`, `DEPOSIT_OVERRIDE`, điều chỉnh tồn kho).
+- **Phụ thuộc:** `RD-02`, `RD-03`, `RD-06` | **Song hành BE:** Phase 1 & Phase 4 BE (`V12`)
+- **Mục tiêu:**
+  1. Dọn sạch tàn dư QR & lệch đường dẫn Auth từ `RD-05`/`RD-06` cho khớp 100% Lean No-QR MVP.
+  2. Dựng tầng `src/domains/rental/` cho vòng đời đơn thuê số lượng không QR (`PENDING_PAYMENT → CONFIRMED → IN_PROGRESS → COMPLETED | CANCELLED | EXPIRED`).
+  3. Thay `ShopDashboardHomeView` và Placeholder `/orders` bằng `TodayDeskPage`, `OrdersPage`, `RentalOrderDetailDrawer` (xử lý trọn **Xác nhận cọc 30% → Giao đồ thu 70%+cọc → Trả đồ & Tất toán 1 bước**) và `WalkInPosDrawer` (tạo đơn tại quầy/Zalo chỉ cần Tên + SĐT).
 
 **Files:**
-- Sửa:
-  - `frontend/src/shared/ui/Dialog.tsx` — nâng cấp lên `<dialog>` native với `showModal()` / `close()`.
-  - `frontend/src/shared/ui/ConfirmDialog.tsx` — nối với `Dialog` native, thêm quản lý focus mặc định an toàn (focus nút Hủy với `variant="danger"`).
-  - `frontend/src/shared/ui/DropdownMenu.tsx` — chuyển sang gọi/bọc `PopoverMenu` top-layer (xóa lỗi a11y lồng `<Button>` bên trong `<div role="button">`).
-  - `frontend/src/shared/ui/index.ts` — export `Drawer`, `PopoverMenu` và toàn bộ types mới.
-  - `frontend/src/styles/globals.css` — bổ sung style gọn cho `dialog.dx-dialog`, `dialog.dx-drawer`, và `[popover].dx-popover`.
-- Tạo mới:
-  - `frontend/src/shared/ui/Drawer.tsx` — ngăn kéo trượt dùng `<dialog>.showModal()` (desktop trượt cạnh phải/trái, mobile tự chuyển bottom-sheet hoặc full-height theo prop `mobilePlacement`).
-  - `frontend/src/shared/ui/PopoverMenu.tsx` — menu tác vụ dùng HTML Popover API (`popover="auto"`) + tính tọa độ viewport (`getBoundingClientRect` tự lật lên trên / sang trái nếu sát mép, không bao giờ bị cắt bởi `overflow-x-auto` của bảng).
-  - `frontend/src/shared/patterns/AuditConfirmDialog.tsx` — hộp thoại xác nhận hành động có kiểm toán (bắt buộc nhập `reason` tối thiểu `minLength` ký tự, hỗ trợ chọn nhanh chip lý do gợi ý, tùy chọn ô checkbox xác nhận thêm).
-  - `frontend/src/shared/patterns/index.ts` — barrel export tầng `shared/patterns`.
-
-**Interfaces:**
-- **Consumes:** `Button`, `Textarea`, `Label`, `FormField` từ `@/shared/ui`; `cn` từ `@/shared/utils`.
-- **Produces:**
-  - `DialogProps`: giữ 100% props cũ (`isOpen`, `onClose`, `title`, `description`, `children`, `footer`, `maxWidth`, `className`) + thêm `closeOnBackdropClick?: boolean` (default `true`), `initialFocusRef?: React.RefObject<HTMLElement | null>`.
-  - `DrawerProps`: `{ isOpen: boolean; onClose: () => void; title?: React.ReactNode; description?: React.ReactNode; headerExtra?: React.ReactNode; children: React.ReactNode; footer?: React.ReactNode; side?: 'right' | 'left'; size?: 'sm' | 'md' | 'lg' | 'xl'; mobileSheet?: boolean; className?: string; }` (kích thước `sm: 380px`, `md: 480px`, `lg: 580px`, `xl: 720px`).
-  - `PopoverMenuProps`: `{ trigger: React.ReactElement | ((props: { open: boolean; toggle: () => void; ref: React.Ref<HTMLButtonElement> }) => React.ReactNode); items: DropdownMenuItem[]; align?: 'left' | 'right'; label?: string; className?: string; }`.
-  - `AuditConfirmDialogProps`: `{ isOpen: boolean; onClose: () => void; onConfirm: (payload: { reason: string }) => void | Promise<void>; title: string; description: string; reasonLabel?: string; reasonPlaceholder?: string; presetReasons?: string[]; minReasonLength?: number; confirmLabel?: string; variant?: 'danger' | 'warning' | 'primary'; isLoading?: boolean; }`.
-
-**Checklist từng bước:**
-- [x] **Bước 1:** Cập nhật `frontend/src/styles/globals.css`: thêm class `.dx-dialog`, `.dx-drawer`, `.dx-popover` (reset `margin: 0; border: 0; padding: 0; background: transparent; max-width: none; max-height: none;` cho `<dialog>` và `::backdrop`).
-- [x] **Bước 2:** Viết lại `frontend/src/shared/ui/Dialog.tsx` bằng `<dialog ref={dialogRef}>`:
-  - Đồng bộ `isOpen` với `showModal()` / `close()` trong `useEffect`, lưu `previouslyFocused = document.activeElement` trước khi mở và `.focus()` lại khi đóng.
-  - Lắng nghe sự kiện `cancel` của native `<dialog>` để gọi `e.preventDefault(); onClose();` (giữ React state là nguồn chân lý duy nhất).
-  - Bấm vào backdrop (`e.target === dialogRef.current`) sẽ gọi `onClose()` khi `closeOnBackdropClick = true`.
-- [x] **Bước 3:** Cập nhật `frontend/src/shared/ui/ConfirmDialog.tsx`: dùng `Dialog` native mới; với `variant === 'danger'` tự đặt `initialFocusRef` vào nút **Hủy bỏ** để tránh bấm nhầm `Enter` xóa dữ liệu.
-- [x] **Bước 4:** Tạo `frontend/src/shared/ui/Drawer.tsx` dùng `<dialog>.showModal()`:
-  - Header cố định đỉnh (`shrink-0`), body cuộn độc lập (`flex-1 overflow-y-auto`), footer cố định đáy (`shrink-0 bg-surface border-t`).
-  - Ở `< 640px`, nếu `mobileSheet = true` thì neo đáy (`rounded-t-2xl max-h-[90dvh]`), ngược lại trượt full width.
-- [x] **Bước 5:** Tạo `frontend/src/shared/ui/PopoverMenu.tsx`:
-  - Dùng `popover="auto"` trên menu panel + `togglePopover()` / `hidePopover()` (có fallback sạch nếu trình duyệt cũ không hỗ trợ `showPopover`).
-  - Khi mở, đo `triggerRect` và `menuRect` bằng `getBoundingClientRect()` để đặt `position: fixed; top/left`, tự lật lên trên nếu khoảng trống dưới `< menuHeight + 16px`, và đóng tự động khi cuộn trang hoặc bấm `Esc`.
-  - Hỗ trợ điều hướng phím `ArrowDown` / `ArrowUp` / `Home` / `End` giữa các `role="menuitem"`.
-  - Cập nhật `DropdownMenu.tsx` sử dụng `PopoverMenu` bên trong và không còn lồng `<div role="button">` bọc `<Button>`.
-- [x] **Bước 6:** Tạo `frontend/src/shared/patterns/AuditConfirmDialog.tsx` & `src/shared/patterns/index.ts`:
-  - Hiển thị mô tả hậu quả hành động, danh sách chip `presetReasons` bấm vào điền nhanh vào `Textarea`, nút Confirm bị disable cho đến khi `reason.trim().length >= minReasonLength` (mặc định `8`), reset `reason` mỗi khi đóng/mở lại.
-- [x] **Bước 7:** Export đầy đủ từ `src/shared/ui/index.ts` và thêm mục thử nghiệm `Drawer`, `PopoverMenu` (đặt trong 1 bảng có `overflow-x-auto`), `AuditConfirmDialog` vào `UIShowcasePage.tsx` để test trực quan.
-
-**Cổng kiểm chứng (`Gate RD-02`):**
-- Lệnh: `npm --prefix frontend run typecheck && npm --prefix frontend run build` → 0 lỗi.
-- Demo tay tại `/showcase`:
-  1. Mở `Dialog` và `Drawer`, bấm `Tab` liên tục xác nhận focus bị giữ bên trong, bấm `Esc` đóng và focus quay đúng về nút vừa bấm.
-  2. Mở `PopoverMenu` ở cột cuối của bảng có cuộn ngang → menu nổi lên trên top-layer, không bị cắt mép.
-  3. Mở `AuditConfirmDialog` → nút xác nhận bị khóa khi chưa nhập đủ lý do; bấm chip gợi ý → nút sáng lên và trả đúng `{ reason }`.
-
----
-
-### `RD-03` — `DataTable` Responsive (`@container`), `Tabs`, `SegmentedControl`, `MoneyInput` & Shared Patterns `[DONE — 2026-12-06]`
-
-- **Phụ thuộc:** `RD-01` | **Song hành BE:** Độc lập (GĐ 1 — làm ngay)
-- **Mục tiêu:** Xây bộ linh kiện nghiệp vụ tốc độ cao mà mọi màn hình Dashboard & Storefront đều dùng chung, bảo đảm bảng dữ liệu hiển thị đẹp trên cả màn hình `1440px`, khi mở kèm `Drawer 580px`, và trên điện thoại `375px`.
-
-**Files:**
-- Tạo mới trong `frontend/src/shared/ui/`:
-  - `Tabs.tsx` — thanh tab ngang có badge đếm số lượng (`count`) và mũi tên phím `ArrowLeft`/`ArrowRight`.
-  - `SegmentedControl.tsx` — công tắc chọn chế độ (`Thuê` / `Mua`, `Đơn thuê` / `Trạm QR` / `Đơn bán`).
-  - `MoneyInput.tsx` — ô nhập tiền VND tự động phân tách dấu chấm nghìn (`1.250.000`), hậu tố `₫`, xuất giá trị `number`, font `tabular-nums`, chặn ký tự chữ cái.
-  - `Checkbox.tsx` & `Switch.tsx` — dùng cho Checklist phụ kiện (`7A`), ma trận quyền RBAC, bật/tắt Publish sản phẩm.
-  - `DataTable.tsx` — bảng dữ liệu cấp độ SaaS có `sticky thead`, trạng thái `isLoading` (skeleton rows), `emptyState`, sắp xếp cột cơ bản, và **`@container` tự chuyển sang Mobile Card-Row khi chiều rộng container `< 640px`**.
-- Tạo mới trong `frontend/src/shared/patterns/`:
-  - `PageHeader.tsx` — tiêu đề trang chuẩn (`title`, `subtitle`, `badge`, `actions` phải) không còn tag `Task F02-xx`.
-  - `FilterToolbar.tsx` — thanh tìm kiếm + nhóm Filter Chips (có số đếm) + bộ lọc phụ + nút Xóa lọc.
-  - `QrScannerInput.tsx` — ô nhập/quét mã QR (auto-focus, nhận trực tiếp chuỗi Enter từ máy bắn mã vạch USB, nút mở camera nếu thiết bị hỗ trợ `BarcodeDetector` hoặc fallback hướng dẫn gõ tay rõ ràng).
-  - `MoneySummaryList.tsx` — khối bảng kê dòng tiền (`label`, `amount`, `tone`, `isTotal`, `helperText`) căn phải `tabular-nums font-mono` (dùng cho báo giá thuê, sổ cái cọc, tổng đơn bán).
-- Sửa:
-  - `frontend/src/shared/ui/index.ts` và `frontend/src/shared/patterns/index.ts`.
-  - `frontend/src/features/showcase/pages/UIShowcasePage.tsx` (bổ sung ví dụ chạy thử các component mới).
-
-**Interfaces:**
-- `DataTableColumn<T>`: `{ id: string; header: React.ReactNode; cell: (row: T) => React.ReactNode; align?: 'left' | 'right' | 'center'; hideOnMobile?: boolean; mobileLabel?: string; isMobilePrimary?: boolean; widthClass?: string; }`
-- `DataTableProps<T>`: `{ data: T[]; columns: DataTableColumn<T>[]; getRowKey: (row: T) => string; onRowClick?: (row: T) => void; isLoading?: boolean; skeletonRows?: number; emptyState?: React.ReactNode; stickyHeader?: boolean; pagination?: PaginationProps; className?: string; }`
-- `MoneyInputProps`: `{ value: number; onChange: (value: number) => void; min?: number; max?: number; isError?: boolean; sizeVariant?: 'sm' | 'md' | 'lg'; placeholder?: string; disabled?: boolean; id?: string; }`
-- `TabsProps`: `{ items: { id: string; label: string; count?: number; icon?: React.ReactNode; disabled?: boolean }[]; activeId: string; onChange: (id: string) => void; className?: string; }`
-- `QrScannerInputProps`: `{ onScan: (code: string) => void; placeholder?: string; autoFocus?: boolean; isLoading?: boolean; className?: string; }`
-
-**Checklist từng bước:**
-- [x] **Bước 1:** Tạo `Checkbox.tsx`, `Switch.tsx`, `Tabs.tsx`, `SegmentedControl.tsx` trong `src/shared/ui/` (dùng 100% token semantic, tối thiểu vùng chạm `44px` trên mobile hoặc hit-area đầy đủ).
-- [x] **Bước 2:** Tạo `MoneyInput.tsx` dùng `formatVnd(..., { showSymbol: false })` và `parseVndInput` từ `@/shared/utils/currency`, đảm bảo `inputMode="numeric"` để mobile bật bàn phím số.
-- [x] **Bước 3:** Tạo `DataTable.tsx` bọc trong wrapper `@container`:
-  - `>= @xl` (`640px` container): render `<table>` với `thead sticky top-0 z-10 bg-surface-subtle`.
-  - `< @xl` (`< 640px` container): tự động chuyển sang danh sách Card-Row gọn, lấy cột `isMobilePrimary` làm tiêu đề card và các cột còn lại (không gắn `hideOnMobile`) dạng cặp `mobileLabel : value`.
-- [x] **Bước 4:** Tạo `PageHeader.tsx`, `FilterToolbar.tsx`, `QrScannerInput.tsx`, `MoneySummaryList.tsx` trong `src/shared/patterns/`.
-- [x] **Bước 5:** Export toàn bộ qua barrel và cập nhật demo tương tác trên `UIShowcasePage.tsx`.
-
-**Cổng kiểm chứng (`Gate RD-03`):**
-- Lệnh: `npm --prefix frontend run typecheck && npm --prefix frontend run build` → 0 lỗi.
-- Demo tay tại `/showcase`:
-  1. Thu hẹp cửa sổ trình duyệt xuống `375px` → `DataTable` tự chuyển mượt sang Card-Row không tràn ngang.
-  2. Gõ `1500000` vào `MoneyInput` → tự định dạng `1.500.000`, gõ chữ cái không ăn.
-  3. Gõ `DX-EM-01` + `Enter` trong `QrScannerInput` → bắn callback `onScan('DX-EM-01')` và tự xóa ô sẵn sàng cho mã tiếp theo.
-
----
-
-### `RD-04` — Chuẩn Hóa `shared/http`, Cô Lập `src/devtools/` & Tách Lazy Bundles trên Router `[DONE — 2026-12-06]`
-
-- **Phụ thuộc:** `RD-01` | **Song hành BE:** Phase 0 / 1 BE
-- **Mục tiêu:** Hoàn thiện hạ tầng tầng 4 (`shared/http`) và tầng 5 (`devtools/`), gỡ toàn bộ nút giả lập dev ra khỏi giao diện Production, và tách nhỏ `AppRouter.tsx` theo từng cổng bằng `React.lazy()` để loại bỏ hoàn toàn cảnh báo bundle `> 500 kB`.
-
-**Files:**
-- Tạo mới:
-  - `frontend/src/shared/http/client.ts`, `frontend/src/shared/http/types.ts`, `frontend/src/shared/http/token-manager.ts`, `frontend/src/shared/http/index.ts` *(Lưu ý: di chuyển/giữ nguyên 100% logic đã cập nhật trong `src/shared/api/{client,types,token-manager}.ts`, để lại re-export mỏng tại `src/shared/api/index.ts` để không gãy code cũ)*.
-  - `frontend/src/devtools/demo-store.ts` (di chuyển từ `src/shared/demo/demo-store.ts`, giữ shim re-export tạm tại `src/shared/demo/demo-store.ts` cho các view cũ chưa chuyển).
-  - `frontend/src/devtools/DevSimulatorToolbar.tsx` — thanh nổi nhỏ thu gọn được ở góc dưới trái (chỉ render khi `import.meta.env.DEV || import.meta.env.VITE_ENABLE_DEV_TOOLS === 'true'`), chứa chuyển đổi Shop, chuyển đổi 5 Role (`PLATFORM_ADMIN`, `SHOP_OWNER`, `SHOP_MANAGER`, `SHOP_STAFF`, `CUSTOMER`), nút mở `/showcase`, và nút Reset dữ liệu mẫu.
-  - `frontend/src/devtools/UIShowcasePage.tsx` (chuyển từ `src/features/showcase/pages/UIShowcasePage.tsx`).
-  - `frontend/src/app/router/storefront.routes.tsx`, `dashboard.routes.tsx`, `platform.routes.tsx` — tách cấu hình route theo 3 cổng, dùng `React.lazy()` cho từng page/layout.
-- Sửa:
-  - `frontend/src/app/router/AppRouter.tsx` — bọc `<Suspense fallback={<LoadingState />}>`, chỉ đăng ký `/showcase` khi `import.meta.env.DEV`, gắn `<DevSimulatorToolbar />` ở ngoài cùng khi ở chế độ dev.
-  - `frontend/src/app/layouts/AppHeader.tsx` — bỏ hẳn các nút giả lập Role / Reset Demo ra khỏi Header Marketing.
-  - `frontend/src/app/layouts/PlatformAdminLayout.tsx` — bỏ các nút dev khỏi header quản trị nền tảng.
-- Xóa:
-  - `frontend/src/features/showcase/` (sau khi chuyển sang `src/devtools/UIShowcasePage.tsx`).
-
-**Interfaces:**
-- **Produces:**
-  - `@/shared/http`: `apiClient`, `tokenManager`, `ProblemDetail`, `ApiRequestError`.
-  - `@/devtools/DevSimulatorToolbar`: component độc lập tự ẩn hoàn toàn khi build production (`VITE_ENABLE_DEV_TOOLS !== 'true'`).
-
-**Checklist từng bước:**
-- [x] **Bước 1:** Kiểm tra `git diff frontend/src/shared/api/` để bảo toàn tuyệt đối logic refresh/RFC-9457 đang có, dựng `src/shared/http/*` (re-export đơn nguồn tới `src/shared/api/{client,types,token-manager}` để giữ nguyên diff đang mở và chỉ có 1 singleton `inMemoryAccessToken`/`isRefreshing`).
-- [x] **Bước 2:** Chuyển `demo-store.ts` & `UIShowcasePage.tsx` vào `src/devtools/`, giữ shim tại `src/shared/demo/demo-store.ts` để các trang cũ ở GĐ 3–5 vẫn chạy bình thường.
-- [x] **Bước 3:** Xây `DevSimulatorToolbar.tsx` có thể thu gọn thành 1 nút viên thuốc nhỏ `DEV` ở góc dưới trái để không che giao diện chính.
-- [x] **Bước 4:** Xóa khối chuyển Role / Reset Demo khỏi `AppHeader.tsx` (kèm bổ sung Mobile Menu `<Drawer>`) và xóa nút giả lập Loading/Error khỏi `PlatformAdminLayout.tsx`.
-- [x] **Bước 5:** Tách `AppRouter.tsx` với `React.lazy()` cho `StorefrontLayout`, `ShopDashboardLayout`, `PlatformAdminLayout`, `UIShowcasePage`, `DevSimulatorToolbar`, các trang Auth và các page con.
-
-**Cổng kiểm chứng (`Gate RD-04`):**
-- Lệnh: `npm --prefix frontend run typecheck && npm --prefix frontend run build` → **0 lỗi** và đầu ra `vite build` tách rõ thành nhiều chunk nhỏ (`< 350 kB/chunk`, **không còn cảnh báo `> 500 kB`**).
-- Demo tay: Mở `/`, `/shop/lua-vang`, `/dashboard/lua-vang` thấy nút `DEV` nhỏ ở góc dưới trái hoạt động đổi role/reset; chạy `vite preview` bản production không hiện nút `DEV`.
-
----
-
-### `RD-05` — Dựng `domains/auth` + `domains/tenant`, Sửa Role Model (`SHOP_MANAGER`) & Redesign Cụm Auth `[DONE — 2026-12-06]`
-
-- **Phụ thuộc:** `RD-02`, `RD-04` | **Song hành BE:** Phase 1 & Phase 2 BE (`B02`, `B03`)
-- **Mục tiêu:** Sửa dứt điểm 3 lỗi nghiêm trọng phát hiện trong Audit (`ROLE_SHOP_MANAGER` bị 403, lệch mật khẩu nút demo trên `LoginPage`, shop mặc định `aurora-boutique` rỗng 0 sản phẩm/đơn) và chuẩn hóa cụm màn hình Đăng nhập / Đăng ký / Quên mật khẩu / Chọn Cửa hàng / Tạo Cửa hàng.
-
-**Files:**
-- Tạo mới trong `frontend/src/domains/auth/`:
-  - `auth.types.ts` — bổ sung đầy đủ 5 vai trò: `'ROLE_PLATFORM_ADMIN' | 'ROLE_SHOP_OWNER' | 'ROLE_SHOP_MANAGER' | 'ROLE_SHOP_STAFF' | 'ROLE_CUSTOMER'`, `AuthUser`, `AuthSessionItem`, `LoginRequestDto`, `LoginResponseDto`, `RegisterRequestDto`.
-  - `auth.api.ts` — nối endpoint thật `POST /v1/auth/login`, `POST /v1/auth/register`, `POST /v1/auth/refresh`, `POST /v1/auth/logout`, `GET /v1/me/sessions`, `DELETE /v1/me/sessions/{id}` (kèm fallback sạch khi chạy demo offline).
-  - `AuthContext.tsx` & `index.ts` (di chuyển từ `src/features/auth/context/AuthContext.tsx`, giữ re-export tạm nếu cần).
-- Tạo mới trong `frontend/src/domains/tenant/`:
-  - `tenant.types.ts` — `ShopSummary`, `ShopSettings` (đủ cấu hình `1A–8A`: `businessHours`, `verificationSlaMinutes`, `autoHoldMaxItems`, `pickupNoShowHours`, `lateReturnGraceMinutes`, `durationMode`, `alterationPreBufferHours`, `managerEarlyRefundCap`), `SubscriptionQuota`, `StaffMember`, `ShopInvitation`.
-  - `shop.api.ts` — `getMyShops()`, `createShop()`, `getPublicShopBySlug()`, `updateSettings()`, `changeSlug()`, `getSubscriptionQuota()`.
-  - `staff.api.ts` — `listMembers()`, `listInvitations()`, `inviteStaff()`, `revokeInvitation()`, `updateMemberStatus()`, `updateRolePermissions()`.
-  - `index.ts`.
-- Sửa:
-  - `frontend/src/app/guards/RoleGuard.tsx` & `frontend/src/app/router/dashboard.routes.tsx` — bổ sung `'ROLE_SHOP_MANAGER'` vào `allowedRoles` của `/dashboard/:shopSlug`.
-  - `frontend/src/devtools/demo-store.ts` — thêm dữ liệu mẫu đầy đủ (sản phẩm, mã QR, đơn thuê, lịch thử) cho `aurora-boutique` và đồng bộ mật khẩu đăng nhập thử khớp 100% giữa `LoginPage` và `AuthContext`.
-  - `frontend/src/features/auth/pages/LoginPage.tsx`, `RegisterPage.tsx`, `ForgotPasswordPage.tsx` — redesign theo 2 cột gọn (Form sạch không màu nâu `#755548` thô, dùng token `bg-canvas`/`bg-surface`/`bg-primary`, nút điền nhanh tài khoản demo chỉ hiện ở `DEV`, luồng `RegisterPage` → tự động hướng sang tạo Shop đầu tiên nếu chọn đăng ký Chủ cửa hàng).
-  - `frontend/src/features/dashboard/customers-staff/CreateShopDialog.tsx` — chuyển sang dùng `Dialog` native (`RD-02`), auto-sinh slug chuẩn không dấu tiếng Việt, gọi `shopApi.createShop()`.
-  - `frontend/src/features/auth/pages/AccountSessionsPage.tsx` (mới, gắn route `/account/security` cho Phase 1 BE `Slice P1.3` — xem & thu hồi phiên đăng nhập thiết bị).
-
-**Interfaces:**
-- **Consumes:** `apiClient` (`@/shared/http`), `Dialog`, `Button`, `Input`, `FormField`, `Badge` (`@/shared/ui`).
-- **Produces:**
-  - `@/domains/auth`: `AuthProvider`, `useAuth`, `authApi`, `UserRole`, `AuthUser`.
-  - `@/domains/tenant`: `shopApi`, `staffApi`, `ShopSummary`, `ShopSettings`, `SubscriptionQuota`.
-
-**Checklist từng bước:**
-- [x] **Bước 1:** Dựng `src/domains/auth/*` với đủ 5 role (có `ROLE_SHOP_MANAGER`) và `authApi` chuẩn hợp đồng Phase 1 BE.
-- [x] **Bước 2:** Dựng `src/domains/tenant/*` bao gồm `shopApi` (kế thừa `src/shared/api/shop.api.ts`) và `staffApi` + kiểu `ShopSettings` đủ trường `1A–8A`.
-- [x] **Bước 3:** Cập nhật `RoleGuard` cho phép `['ROLE_SHOP_OWNER', 'ROLE_SHOP_MANAGER', 'ROLE_SHOP_STAFF', 'ROLE_PLATFORM_ADMIN']` vào `/dashboard/:shopSlug`.
-- [x] **Bước 4:** Bổ sung seed mẫu cho `aurora-boutique` trong `src/devtools/demo-store.ts` và đồng bộ bộ tài khoản thử đủ 5 vai trò.
-- [x] **Bước 5:** Redesign `LoginPage.tsx`, `RegisterPage.tsx`, `ForgotPasswordPage.tsx`, `ShopSelectorPage.tsx` (bỏ toàn bộ HEX `#755548`/`#3E302C`, dùng `font-sans`, căn chỉnh rõ ràng cho mobile & desktop) và tạo `AccountSessionsPage.tsx` (`/account/security`).
-- [x] **Bước 6:** Nâng cấp `CreateShopDialog.tsx` dùng native `Dialog` và gọi `shopApi.createShop()`.
-
-**Cổng kiểm chứng (`Gate RD-05`):**
-- Lệnh: `npm --prefix frontend run typecheck && npm --prefix frontend run build` → 0 lỗi.
-- Demo tay:
-  1. Đăng nhập thử đủ 5 vai trò (đặc biệt `SHOP_MANAGER` vào `/dashboard/aurora-boutique`) → không còn 403, thấy dữ liệu đầy đủ ngay.
-  2. Thử mở `/register` → đăng ký tài khoản chủ shop mới → chuyển sang bước chọn/tạo shop không bị màn hình trắng.
-  3. Mở `/account/security` thấy danh sách thiết bị/phiên đăng nhập.
-
----
-
-### `RD-06` — Redesign `ShopDashboardLayout` (Sidebar 6 Nhóm + Top Command & QR Lookup Bar) `[DONE — 2026-12-06]`
-
-- **Phụ thuộc:** `RD-02`, `RD-05` | **Song hành BE:** Phase 2 BE (`F02-01`, `F02-17`)
-- **Mục tiêu:** Thay Sidebar cũ thiếu mục, có nút collapse hỏng và quota giả bằng khung điều hành 6 phân hệ khoa học, phân quyền hiển thị theo Role (`Owner / Manager / Staff`), tích hợp thanh tìm kiếm & tra nhanh mã QR (`⌘K`) ở Top Bar.
-
-**Files:**
-- Tạo mới:
-  - `frontend/src/app/layouts/components/DashboardSidebar.tsx` — Sidebar 6 phân hệ chính + Cấu hình + thẻ Quota thực từ `domains/tenant`.
-  - `frontend/src/app/layouts/components/DashboardTopBar.tsx` — Breadcrumb ngữ cảnh + **Top Command / QR Quick Lookup (`⌘K`)** + nút `+ Đơn Walk-in` + Chuông cảnh báo xung đột + Menu tài khoản (`PopoverMenu`).
-  - `frontend/src/app/layouts/components/QuickLookupDialog.tsx` — Hộp thoại `⌘K` tìm nhanh theo Mã QR (`DX-...`), Mã đơn (`ORD-...`) hoặc SĐT khách và nhảy thẳng tới Drawer đơn / chi tiết QR.
-- Sửa:
-  - `frontend/src/app/layouts/ShopDashboardLayout.tsx` — hợp nhất 2 component trên, giữ nguyên state thu gọn sidebar (`localStorage` key `dx_sidebar_collapsed`), Mobile dùng `<Drawer side="left">` thật.
-  - `frontend/src/app/router/dashboard.routes.tsx` — chuẩn hóa 7 đường dẫn sạch và giữ `<Navigate replace>` cho URL cũ (`/products` → `/inventory`, `/availability` → `/schedule`, `/fittings` → `/schedule?tab=fittings`, `/staff` → `/customers-staff?tab=staff`).
-
-**Cấu trúc 6 Nhóm + 1 Cấu hình khóa cứng trên Sidebar:**
-1. `Bàn làm việc` (`/dashboard/:shopSlug`) — *Owner, Manager, Staff*
-2. `Đơn hàng & Giao nhận` (`/dashboard/:shopSlug/orders`) — *Owner, Manager, Staff*
-3. `Lịch khả dụng & Thử đồ` (`/dashboard/:shopSlug/schedule`) — *Owner, Manager, Staff*
-4. `Sản phẩm & Kho QR` (`/dashboard/:shopSlug/inventory`) — *Owner, Manager, Staff*
-5. `Tài chính, Cọc & Sự cố` (`/dashboard/:shopSlug/finance`) — *Owner, Manager (đầy đủ); Staff (chế độ thu/lập biên bản, ẩn doanh thu tổng)*
-6. `Khách hàng & Nhân sự` (`/dashboard/:shopSlug/customers-staff`) — *Owner, Manager (Khách + Nhân sự); Staff (chỉ Khách hàng)*
-7. *(Ngăn cách đáy)* `Cấu hình Shop & Gói cước` (`/dashboard/:shopSlug/settings`) — *Owner, Manager (ẩn chuyển nhượng chủ sở hữu với Manager)*
-
-**Checklist từng bước:**
-- [x] **Bước 1:** Dựng `DashboardSidebar.tsx` với nút thu gọn `w-64` ↔ `w-16` hoạt động mượt (lưu trạng thái `localStorage`, hiển thị `title` tooltip khi thu gọn), lọc item tự động theo `user.role`.
-- [x] **Bước 2:** Hiển thị thẻ `Quota` ở chân Sidebar đọc từ `shopApi.getSubscriptionQuota(shopSlug)` (`qrUsed / qrLimit`, `staffUsed / staffLimit`, thanh tiến độ đổi màu cảnh báo vàng khi `>= 80%`, đỏ khi `>= 100%` hoặc `GRACE_PERIOD`/`RESTRICTED`).
-- [x] **Bước 3:** Dựng `DashboardTopBar.tsx` + `QuickLookupDialog.tsx` bắt phím tắt `Cmd+K` / `Ctrl+K`: gõ mã QR hoặc SĐT trả kết quả phân nhóm (*Đơn thuê*, *Mã QR*, *Khách hàng*).
-- [x] **Bước 4:** Cập nhật `ShopDashboardLayout.tsx` (dùng native `<Drawer side="left">` cho mobile) và thêm banner cảnh báo mỏng trên cùng khi gói đang ở `GRACE_PERIOD` hoặc `RESTRICTED` (nêu rõ vẫn mở quyền giao/trả/hoàn cọc đơn cũ theo `T2B`).
-- [x] **Bước 5:** Cập nhật `dashboard.routes.tsx` giữ đủ redirect tương thích URL cũ.
-
-**Cổng kiểm chứng (`Gate RD-06`):**
-- Lệnh: `npm --prefix frontend run typecheck && npm --prefix frontend run build` → 0 lỗi.
-- Demo tay:
-  1. Trên desktop `1366×768`: Sidebar hiển thị đủ 6 mục + Cấu hình + Quota mà không phải cuộn; bấm thu gọn/mở rộng mượt.
-  2. Bấm `Ctrl+K` (hoặc `Cmd+K`) mở hộp tra cứu nhanh, gõ `DX-` thấy ngay danh sách mã QR khớp.
-  3. Đổi role sang `SHOP_STAFF` → ẩn mục `Cấu hình Shop` và chuyển nhãn mục 6 thành `Khách hàng`.
-
----
-
-> ### Mốc Bàn Giao Giữa Kỳ (Sau `RD-06`)
-> Từ **`RD-07` trở đi**, áp dụng **Phương án A**: trước khi làm từng `RD-xx`, kiểm tra endpoint Backend của Phase tương ứng đã mở chưa — nếu đã có thì gọi thẳng API thật trong `src/domains/*`, nếu chưa thì giữ fallback `devtools/demo-store.ts` trong cùng hàm API để giao diện chạy được ngay và đổi sang API thật mà không sửa JSX.
-
----
-
-### `RD-07` — Dựng `domains/rental` & Redesign `TodayDeskPage` (Bàn Làm Việc Ca Trực)
-
-- **Phụ thuộc:** `RD-03`, `RD-06` | **Song hành BE:** Phase 5 BE (`B08`, `F02-08`)
-- **Mục tiêu:** Thay `ShopDashboardHomeView` (đang hardcode dữ liệu giả) bằng Bàn làm việc ca trực 100% dữ liệu thực, nhìn trong 3 giây thấy ngay việc gấp nhất phải làm.
-
-**Files:**
+- Sửa (Đồng bộ Lean No-QR từ `RD-05`/`RD-06`):
+  - `frontend/src/domains/auth/auth.api.ts` — sửa endpoint sang đúng BE Phase 1: `GET /v1/auth/sessions`, `DELETE /v1/auth/sessions/{id}`, `POST /v1/auth/logout-all`, và thêm `changePassword({ currentPassword, newPassword })` (`POST /v1/auth/change-password`).
+  - `frontend/src/features/auth/pages/AccountSessionsPage.tsx` — bổ sung khối Đổi mật khẩu cơ bản gọi `authApi.changePassword()`.
+  - `frontend/src/domains/tenant/tenant.types.ts` & `shop.api.ts` — đổi `SubscriptionQuotaSummary` từ `qrUsed/qrLimit` sang **`productUsed/productLimit` + `staffUsed/staffLimit`** (`status: 'TRIALING' | 'ACTIVE' | 'SUSPENDED'`); tinh gọn `ShopSettingsDto` khớp đúng `V10` (`businessHours`, `bankAccountInfo`, `postReturnBufferHours`, `lateReturnGraceMinutes`, `shippingFee`, `freeShippingThreshold`, `fittingSlotMinutes`, `fittingCapacity`).
+  - `frontend/src/app/layouts/components/DashboardSidebar.tsx` — đổi nhãn mục 4 thành **`Sản phẩm & Tồn kho`**, mục 5 thành **`Tài chính & Cọc`** (Staff: `Thu tiền`), thẻ Quota hiển thị **`SP: x/y` & `NV: a/b`**.
+  - `frontend/src/app/layouts/components/DashboardTopBar.tsx` & `QuickLookupDialog.tsx` — bỏ icon QR mobile, đổi placeholder thành **`Tìm mã đơn, tên sản phẩm, SĐT...`**, đổi `QuickLookupDialog` sang tìm theo **Đơn thuê**, **Sản phẩm / Biến thể**, **Khách hàng** (bỏ nhóm `Mã QR Thực Thể`).
+  - `frontend/src/app/router/dashboard.routes.tsx` — nối route `index` sang `TodayDeskPage` và route `orders` sang `OrdersPage`.
 - Tạo mới trong `frontend/src/domains/rental/`:
-  - `rental.types.ts` — `RentalOrder`, `RentalOrderStatus`, `HoldStage` (`AWAITING_TRANSFER`, `AWAITING_VERIFICATION`, `STAFF_REVIEW_HOLD`, `CONFIRMED`, `EXPIRED`), `OperationalConflict`, `FittingAppointment`, `ReturnBatch`.
-  - `rental.mappers.ts` — bảng ánh xạ trạng thái tiếng Việt + `BadgeTone` thống nhất toàn hệ thống (dùng chung cho cả Dashboard và Storefront).
-  - `booking.api.ts` & `operations.api.ts` & `pricing.api.ts` & `index.ts`.
+  - `rental.types.ts` — `RentalOrderStatus` (`'PENDING_PAYMENT' | 'CONFIRMED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED' | 'EXPIRED'`), `RentalHoldStage` (`'AWAITING_TRANSFER' | 'AWAITING_VERIFICATION' | 'CONFIRMED' | 'RELEASED'`), `OrderChannel` (`'STOREFRONT' | 'IN_STORE_POS'`), `AccessoryCheckItem` (`{ name: string; qty: number; handedOver?: boolean; returnedOk?: boolean }`), `RentalOrderItemDto` (`variantId`, `productTitle`, `sizeLabel`, `colorLabel`, `quantity`, `rentalBasePrice`, `rentalExtraDayPrice`, `depositPerUnit`, `lineRentalTotal`, `lineDepositTotal`), `RentalOrderDto` (khớp đủ cột `V12`: `publicCode`, `status`, `holdStage`, `holdExpiresAt`, `transferProofRef`, `pickupAt`, `returnDueAt`, `blockEndAt`, `deliveryMethod`, `deliveryAddress`, `deliveryFee`, `alterationNote`, `accessoriesChecklist`, `rentalAmount`, `advanceRequired`, `advancePaid`, `rentalPaid`, `depositRequired`, `depositCollected`, `lateFee`, `damageFee`, `depositRefunded`, `settlementNote`, `handedOverAt`, `returnedAt`, `settledAt`), `WalkInOrderPayload`, `ReturnAndSettlePayload`, `FittingSlotDto`, `FittingAppointmentDto`.
+  - `rental.mappers.ts` — `RENTAL_STATUS_META` (nhãn tiếng Việt + `BadgeTone`), `HOLD_STAGE_META`, hàm thuần `calculateRentalPrice(variant, days, qty)`, hàm thuần `calculateOneStepSettlement({ depositCollected, lateFee, damageFee })` → `{ depositRefunded, customerMustPayExtra }`, hàm thuần `suggestLateFee({ returnDueAt, returnedAt, graceMinutes, extraDayPrice })`.
+  - `booking.api.ts` — nối BE Phase 4 với fallback `devtools/demo-store`:
+    - `listOrders(shopId, filter?)` → `GET /v1/shops/{shopId}/rental-orders`
+    - `getOrderDetail(shopId, orderId)` → `GET /v1/shops/{shopId}/rental-orders/{orderId}`
+    - `createWalkInOrder(shopId, payload, idempotencyKey)` → `POST /v1/shops/{shopId}/rental-orders/walk-in`
+    - `confirmAdvance(shopId, orderId, payload, idempotencyKey)` → `POST /v1/shops/{shopId}/rental-orders/{orderId}/confirm-advance`
+    - `handoverOrder(shopId, orderId, payload, idempotencyKey)` → `POST /v1/shops/{shopId}/rental-orders/{orderId}/handover`
+    - `returnAndSettleOrder(shopId, orderId, payload, idempotencyKey)` → `POST /v1/shops/{shopId}/rental-orders/{orderId}/return-and-settle`
+    - `releaseBufferEarly(shopId, orderId)` → `POST /v1/shops/{shopId}/rental-orders/{orderId}/release-buffer-early`
+    - `cancelOrder(shopId, orderId, payload)` → `POST /v1/shops/{shopId}/rental-orders/{orderId}/cancel`
+  - `fitting.api.ts` — chuẩn bị sẵn cho Phase 5 (`RD-09` & `RD-11`):
+    - `getStorefrontSlots(slug, date)` → `GET /v1/storefront/shops/{slug}/fitting-slots?date=YYYY-MM-DD`
+    - `bookStorefrontFitting(slug, payload)` → `POST /v1/storefront/shops/{slug}/fitting-appointments`
+    - `listShopFittings(shopId, date?)` → `GET /v1/shops/{shopId}/fitting-appointments`
+    - `updateFittingStatus(shopId, id, status)` → `PATCH /v1/shops/{shopId}/fitting-appointments/{id}/status`
+  - `index.ts`.
 - Tạo mới trong `frontend/src/features/dashboard/overview/`:
-  - `TodayDeskPage.tsx` — trang `/dashboard/:shopSlug`.
-  - `UrgentAlertsStrip.tsx` — dải cảnh báo khẩn (chỉ hiện khi có đơn `AWAITING_VERIFICATION` sắp hết SLA, đơn quá giờ nhận `No-Show`, hoặc `operational_conflicts` đang `OPEN`).
-  - `DailyDispatchTabs.tsx` — bảng điều phối 3 tab (`Cần đối soát & Duyệt` · `Giao hôm nay` · `Nhận trả hôm nay`), mỗi dòng có nút 1 chạm mở thẳng Drawer xử lý.
-  - `TodayFittingSidebar.tsx` — cột phải lịch hẹn thử đồ hôm nay (khung 30p) + thanh tổng quan tình trạng kho QR.
+  - `TodayDeskPage.tsx` — 4 Action KPI Cards (bấm vào lọc thẳng `/orders?status=...`; thẻ 4 hiện *Tổng tiền cọc đang giữ* với Owner/Manager và *Đơn chờ trả hôm nay* với Staff) + bố cục 2 cột `8/4`: trái là bảng điều phối 3 tab (`Chờ xác nhận cọc` · `Giao hôm nay` · `Nhận trả hôm nay`), phải là danh sách **Lịch hẹn thử đồ hôm nay** (nút 1 chạm *Tạo đơn thuê*).
+- Tạo mới trong `frontend/src/features/dashboard/orders/`:
+  - `OrdersPage.tsx` — `PageHeader` + `SegmentedControl` 2 chế độ (`Đơn Cho Thuê` | `Đơn Bán Hàng` — tab Bán hàng giữ placeholder ngắn chờ `RD-12`) + `FilterToolbar` theo vòng đời (`Tất cả`, `Chờ CK / Đối soát`, `Đã xác nhận`, `Đang thuê`, `Hoàn tất`, `Đã hủy`) + `DataTable` `@container` (bấm dòng mở `RentalOrderDetailDrawer`). Hỗ trợ đọc query params `?orderId=...`, `?status=...`, `?action=walkin`.
+  - `RentalOrderDetailDrawer.tsx` — `<Drawer size="lg" mobileSheet>` xử lý trọn vòng đời 1 đơn trên 1 màn hình:
+    - Tóm tắt khách hàng, ngày nhận → trả, địa chỉ/phí giao, `alterationNote`, danh sách mẫu & số lượng theo Size/Màu.
+    - **Khối tác nghiệp theo đúng trạng thái + Thanh CTA cố định đáy:**
+      - `PENDING_PAYMENT`: hiển thị `holdStage` (`AWAITING_TRANSFER` đếm ngược `15p` hoặc `AWAITING_VERIFICATION` kèm `transferProofRef`), nút **`Xác nhận đã nhận cọc 30% (CONFIRMED)`** + nút phụ **`Hủy đơn`** (`AuditConfirmDialog`).
+      - `CONFIRMED`: khối thu nốt **`70%` tiền thuê còn lại + `100%` tiền cọc thế chân** (chọn tiền mặt / chuyển khoản) + **`Checkbox` tick đủ `accessoriesChecklist`** → nút **`Xác nhận thu tiền & Giao đồ (IN_PROGRESS)`** + nút phụ **`Hủy đơn / Khách không đến`**.
+      - `IN_PROGRESS`: khối **Nhận trả & Tất toán tiền cọc 1 bước**:
+        - Tick kiểm `accessoriesChecklist` khi trả (bỏ tick hiện cảnh báo thiếu phụ kiện).
+        - Ô `MoneyInput` **`Phí trả trễ`** (tự gợi ý `0 ₫` nếu trễ `<= 60 phút`, vượt ngưỡng tự gợi ý số ngày trễ × `rentalExtraDayPrice`, nhân viên có thể sửa/miễn) + ô `MoneyInput` **`Phí đền bù hư hỏng / mất phụ kiện`** + ô `Textarea` ghi chú tất toán.
+        - `MoneySummaryList` tự tính tức thời: *Cọc đã giữ* − *Phí trễ* − *Phí hỏng* → **`Tiền hoàn lại khách`** (xanh lá) **HOẶC** **`Khách cần đóng bù`** (đỏ, nếu phí > cọc).
+        - Nút chính **`Xác nhận hoàn cọc & Đóng đơn (COMPLETED)`**.
+      - `COMPLETED`: hiển thị biên lai tất toán đã chốt; nếu `blockEndAt > now` hiện thêm nút phụ **`Đã giặt xong — Mở kho sớm`** (`releaseBufferEarly`).
+  - `WalkInPosDrawer.tsx` — `<Drawer size="lg">` tạo đơn thuê tại quầy / Zalo: nhập Tên + SĐT (tự gợi ý khách cũ từ `customer_profiles`), chọn Ngày nhận/trả, chọn Sản phẩm + Size/Màu + Số lượng (hiển thị số lượng còn trống trong khoảng ngày), ghi chú số đo/sửa đồ (`alterationNote`), chọn Nhận tại tiệm / Giao tận nơi (+ `MoneyInput` phí ship), checkbox *Đã thu cọc 30% tại quầy → Xác nhận `CONFIRMED` ngay*.
 
 **Checklist từng bước:**
-- [ ] **Bước 1:** Dựng `src/domains/rental/{rental.types,rental.mappers,booking.api,operations.api,pricing.api,index}.ts` hỗ trợ gọi API thật và fallback `devtools/demo-store`.
-- [ ] **Bước 2:** Tạo `UrgentAlertsStrip.tsx` tính cảnh báo trực tiếp từ dữ liệu `domains/rental`.
-- [ ] **Bước 3:** Tạo `TodayDeskPage.tsx` gồm 4 thẻ Action KPI (bấm vào chuyển thẳng sang `/orders?filter=...`; thẻ 4 hiển thị *Tổng cọc đang giữ* với Owner/Manager và *Đồ đang giặt/sửa* với Staff) + bố cục 2 cột `8/4` (`DailyDispatchTabs` trái, `TodayFittingSidebar` phải).
-- [ ] **Bước 4:** Nối `TodayDeskPage` vào route index của `dashboard.routes.tsx`.
+- [ ] **Bước 1:** Đồng bộ `src/domains/auth/auth.api.ts` (`/v1/auth/sessions`, `/v1/auth/logout-all`, `/v1/auth/change-password`) và thêm form Đổi mật khẩu vào `AccountSessionsPage.tsx`.
+- [ ] **Bước 2:** Cập nhật `domains/tenant/{tenant.types,shop.api}.ts`, `DashboardSidebar.tsx`, `DashboardTopBar.tsx`, `QuickLookupDialog.tsx` sang Lean No-QR (`SP/NV` quota, bỏ tìm QR, đổi nhãn `Sản phẩm & Tồn kho`).
+- [ ] **Bước 3:** Dựng hoàn chỉnh `src/domains/rental/{rental.types,rental.mappers,booking.api,fitting.api,index}.ts` kèm hàm tính giá trực tiếp, ân hạn `60p` và tất toán 1 bước.
+- [ ] **Bước 4:** Xây `TodayDeskPage.tsx` (100% dữ liệu từ `domains/rental`, ẩn tổng cọc/doanh thu nhạy cảm theo role).
+- [ ] **Bước 5:** Xây `OrdersPage.tsx`, `RentalOrderDetailDrawer.tsx` (đủ 4 trạng thái tác nghiệp + `Idempotency-Key` + nút *Mở kho sớm*) và `WalkInPosDrawer.tsx`.
+- [ ] **Bước 6:** Gắn `TodayDeskPage` và `OrdersPage` vào `dashboard.routes.tsx`.
 
 **Cổng kiểm chứng (`Gate RD-07`):**
-- Lệnh: `npm --prefix frontend run typecheck && npm --prefix frontend run build` → 0 lỗi.
-- Demo tay: Mở `/dashboard/lua-vang`, xác nhận 0 số liệu hardcode; bấm vào thẻ KPI *"Chờ đối soát"* điều hướng đúng sang danh sách đã lọc.
-
----
-
-### `RD-08` — `OrdersPage` & `RentalOrderDetailDrawer` (Tích Hợp `1A`, `2A`, `3A`)
-
-- **Phụ thuộc:** `RD-02`, `RD-03`, `RD-07` | **Song hành BE:** Phase 5 BE (`Slice P5.1–P5.4`, `F02-08`, `F02-09`)
-- **Mục tiêu:** Thay thế Placeholder `/orders` bằng trung tâm quản lý Đơn thuê + Slide-over Drawer `580px` cho phép nhân viên xử lý trọn vòng đời 1 đơn mà không phải nhảy trang.
-
-**Files:**
-- Tạo mới trong `frontend/src/features/dashboard/orders/`:
-  - `OrdersPage.tsx` — trang `/dashboard/:shopSlug/orders`, có `SegmentedControl` chuyển giữa `Đơn Thuê` | `Trạm Quét Giao/Trả QR` | `Đơn Bán`, `FilterToolbar` theo vòng đời (`1A/2A`), và `DataTable` bấm dòng nào mở `RentalOrderDetailDrawer`.
-  - `RentalOrderDetailDrawer.tsx` — `<Drawer size="lg">` chia 3 tab gọn (*Tổng quan & Đồ thuê* · *Thanh toán & Cọc* · *Nhật ký & Sự cố*) + **Thanh Hành Động Ngữ Cảnh cố định đáy** tự đổi nút theo trạng thái đơn.
-  - `ReallocateUnitModal.tsx` — đổi mã QR nguyên tử (`O7A`) chọn từ danh sách QR trống cùng variant (hoặc khác variant có xác nhận chênh lệch giá).
-
-**Quy tắc Thanh Hành Động Ngữ Cảnh đáy Drawer (khóa chặt theo `1A–5A`):**
-- `PENDING_REVIEW` (đơn đoàn > `auto_hold_max_items` hoặc cần sửa phức tạp `2A`): nút chính **`Tạm giữ bộ QR tư vấn (STAFF_REVIEW_HOLD — 90p)`**.
-- `AWAITING_VERIFICATION` (`1A`): hiện ảnh/mã giao dịch khách báo + nút chính **`Xác minh đã nhận tiền (Verify)`** + nút phụ **`Từ chối biên lai`** (dùng `AuditConfirmDialog`, tăng bộ đếm báo khống).
-- `CONFIRMED`: nút chính **`Mở Trạm Quét QR Bàn Giao`** + nút phụ `Đổi mã QR` + nút **`Hủy No-Show (3A)`** (chỉ bật cho Manager/Owner khi quá `pickup_at + pickup_no_show_hours`, bắt buộc mở `AuditConfirmDialog` ghi log đã gọi khách).
-- `IN_PROGRESS` / `PARTIALLY_RETURNED`: nút chính **`Nhận trả đồ & Chấm QC`**.
-- `SETTLEMENT_PENDING`: hiện tóm tắt công thức `5A` + nút chính **`Đi tới Hoàn cọc`**.
-
-**Checklist từng bước:**
-- [ ] **Bước 1:** Tạo `OrdersPage.tsx` với `SegmentedControl`, `FilterToolbar` (đọc/ghi query param `?mode=...&status=...`), và `DataTable` responsive.
-- [ ] **Bước 2:** Xây `RentalOrderDetailDrawer.tsx` có thanh CTA dính đáy đổi động theo trạng thái và kiểm quyền Role (`Owner/Manager/Staff`).
-- [ ] **Bước 3:** Xây `ReallocateUnitModal.tsx` (cảnh báo giữ nguyên QR cũ nếu đổi thất bại `T03`).
-- [ ] **Bước 4:** Thay thế `DashboardSubpagePlaceholder` ở route `orders` trong `dashboard.routes.tsx`.
-
-**Cổng kiểm chứng (`Gate RD-08`):**
-- Lệnh: `npm --prefix frontend run typecheck && npm --prefix frontend run build` → 0 lỗi.
-- Demo tay: Mở `/dashboard/lua-vang/orders` → bấm vào 1 đơn → Drawer mở mượt không làm mất vị trí cuộn của bảng → thử thao tác `STAFF_REVIEW_HOLD`, Verify thanh toán, và thử `Hủy No-Show` xác nhận bắt buộc nhập lý do liên hệ khách.
-
----
-
-### `RD-09` — `QrFulfilmentStation` (Giao/Trả Đa Đợt `4A/7A`) & `WalkInPosDrawer` (`6A`)
-
-- **Phụ thuộc:** `RD-08` | **Song hành BE:** Phase 5 & 6 BE (`Slice P5.1`, `P6.1`, `P6.2`, `F02-10`, `F02-11`)
-- **Mục tiêu:** Số hóa 2 tác nghiệp nóng nhất tại quầy: Quét QR xuất kho / nhận trả từng đợt (kèm Checklist phụ kiện `7A` & ân hạn 60p `4A`) và tạo nhanh đơn Walk-in / Zalo chỉ cần Tên + SĐT (`6A`).
-
-**Files:**
-- Tạo mới trong `frontend/src/features/dashboard/orders/`:
-  - `QrFulfilmentStation.tsx` — gắn vào tab `Trạm Quét Giao/Trả QR` (`/orders?mode=fulfilment`).
-  - `HandoverChecklistPanel.tsx` — đèn kiểm điều kiện tài chính (`100% tiền thuê + 100% cọc đã VERIFIED` theo `Z1A`, nếu thiếu cho thu nốt tại chỗ) + danh sách mã QR cần quét + **`Checkbox` cho từng phụ kiện đi kèm (`7A`)**.
-  - `ReturnBatchPanel.tsx` — hỗ trợ nhận trả từng phần (`ReturnBatch`, ví dụ 8/10 bộ), bộ tính trả trễ tự động kiểm `late_return_grace_minutes` (`60p` miễn phí `4A`, vượt 60p tính block 24h ceil kèm nút `Miễn/Giảm phí` cho Manager/Owner qua `AuditConfirmDialog`), chọn kết quả QC từng chiếc (`NORMAL` → Giặt hấp / `NEEDS_RESTORATION` → Tháo chỉ `8A` / `DAMAGED` → bung nhanh form lập biên bản sự cố) + tick kiểm đếm lại phụ kiện (`MISSING_ACCESSORY`).
-  - `WalkInPosDrawer.tsx` — `<Drawer size="lg">` tạo đơn thuê tại quầy (gõ SĐT tự gợi ý khách cũ `customer_profiles`, chọn đồ + ngày nhận/trả tự tính báo giá + quyền `DEPOSIT_OVERRIDE` cho Manager/Owner kèm `AuditConfirmDialog`).
-
-**Checklist từng bước:**
-- [ ] **Bước 1:** Tạo `QrFulfilmentStation.tsx` với `QrScannerInput` auto-focus ở đỉnh, tự nhận diện mã QR thuộc đơn sắp giao (`CONFIRMED`) hay đơn đang thuê (`IN_PROGRESS`/`PARTIALLY_RETURNED`).
-- [ ] **Bước 2:** Dựng `HandoverChecklistPanel.tsx` khóa nút *Hoàn tất Bàn giao* nếu chưa đủ điều kiện tài chính `Z1A` hoặc chưa quét đủ QR.
-- [ ] **Bước 3:** Dựng `ReturnBatchPanel.tsx` hỗ trợ chọn 1 hoặc nhiều chiếc trả theo đợt, tính ân hạn 60p `4A`, checklist phụ kiện `7A` và đánh dấu `needs_restoration` `8A`.
-- [ ] **Bước 4:** Dựng `WalkInPosDrawer.tsx` nối với nút `+ Đơn Walk-in` trên `DashboardTopBar` và `OrdersPage`.
-
-**Cổng kiểm chứng (`Gate RD-09`):**
-- Lệnh: `npm --prefix frontend run typecheck && npm --prefix frontend run build` → 0 lỗi.
+- Lệnh: `npm --prefix frontend run typecheck && npm --prefix frontend run build` → 0 lỗi; `rg -n "Kho QR|Mã QR" frontend/src/app/layouts` → 0 kết quả.
 - Demo tay:
-  1. Quét mã QR của đơn mới đóng 30% → thấy cảnh báo đỏ chặn bàn giao (chưa đủ 100% thuê + cọc).
-  2. Quét mã QR đơn đang thuê, giả lập giờ trả trễ 30p → hiện nhãn xanh *"Trong ân hạn 60 phút — 0 ₫"*; bỏ tick 1 phụ kiện → gắn cờ `MISSING_ACCESSORY`.
-  3. Bấm `+ Đơn Walk-in` trên Top Bar → nhập Tên + SĐT → tạo đơn thành công không cần tài khoản `AppUser`.
+  1. Mở `/dashboard/aurora-boutique` → thấy 4 KPI thực + bảng đơn trong ngày + lịch thử hôm nay; bấm `+ Đơn Walk-in` tạo 1 đơn mới bằng Tên + SĐT.
+  2. Mở `/dashboard/aurora-boutique/orders` → bấm vào 1 đơn → chạy trọn 1 vòng trên `RentalOrderDetailDrawer`: `Xác nhận cọc 30%` → tick phụ kiện & `Giao đồ` → nhập `Phí hỏng 50.000 ₫` thấy tự tính `Hoàn cọc = Cọc − 50.000 ₫` → bấm `Xác nhận hoàn cọc & Đóng đơn` → thấy nút `Đã giặt xong — Mở kho sớm`.
+  3. Thử nhập `Phí hỏng > Cọc` → xác nhận UI hiện rõ `Khách cần đóng bù`.
 
 ---
 
-### `RD-10` — Dựng `domains/catalog` & Nâng Cấp `InventoryPage` (Phụ Kiện `7A`, In Tem QR, `SaleStock`, `ReadinessBoard` `8A`)
+### `RD-08` — `domains/catalog` & `InventoryPage` 3 Tab Gọn (Sản Phẩm & Giá Trực Tiếp · Tồn Thuê · Tồn Bán)
 
-- **Phụ thuộc:** `RD-03`, `RD-06` | **Song hành BE:** Phase 3 BE (`B05`, `B06`, `F02-04..06`)
-- **Mục tiêu:** Chuyển và nâng cấp `ShopInventoryView` sang `features/dashboard/inventory/InventoryPage.tsx` gồm đủ 4 tab (*Mẫu & Combo* · *Mã QR Thực Thể* · *Kho Hàng Bán* · *Bảng Phục Hồi Đồ*), hỗ trợ khai báo phụ kiện đi kèm không tốn quota QR (`7A`) và dàn trang in tem nhiệt `50×30mm` / A4 mà **không cài thêm thư viện ngoài**.
+- **Phụ thuộc:** `RD-03`, `RD-06` | **Song hành BE:** Phase 3 BE (`V11`)
+- **Mục tiêu:** Thay `ShopInventoryView` cũ (đang dùng `RentalUnit` & QR) bằng `InventoryPage.tsx` 3 tab gọn nhẹ đúng mô hình Lean No-QR: định giá trực tiếp trên từng biến thể, quản lý tồn kho cho thuê theo số lượng (`rental_stock`) và tồn kho bán độc lập (`sale_stock`).
 
 **Files:**
 - Tạo mới trong `frontend/src/domains/catalog/`:
-  - `catalog.types.ts` — `Category`, `Product` (thêm `includedAccessories: { name: string; qty: number }[]` theo `7A`, `supportsRental`, `supportsSale`, `isPublished`), `ProductVariant` (thêm `garmentMeasurementsCm`: ngực/eo/mông/dài), `RentalUnit`, `SaleStock`, `InventoryMovement`.
-  - `catalog.api.ts`, `inventory.api.ts`, `index.ts`.
+  - `catalog.types.ts` — `CategoryDto`, `AccessoryTemplate` (`{ name: string; qty: number }`), `ProductVariantDto` (`id`, `variantSku`, `sizeLabel`, `colorLabel`, `garmentMeasurementsCm`, `rentalBasePrice`, `rentalBaseDays`, `rentalExtraDayPrice`, `securityDepositAmount`, `salePrice`, `compareAtSalePrice`, `rentalStock: { quantityTotal: number; quantityMaintenance: number; usableQty: number }`, `saleStock: { quantityOnHand: number; quantityReserved: number; availableQty: number }`), `ProductDto` (`id`, `sku`, `title`, `categoryId`, `description`, `images`, `supportsRental`, `supportsSale`, `isPublished`, `includedAccessories`, `variants`), `InventoryMovementDto`, `VariantRentalAvailabilityDto` (`variantId`, `sizeLabel`, `colorLabel`, `availableQty`, `usableQty`, `rentalDays`, `rentalTotal`, `advanceRequired`, `securityDepositAmount`).
+  - `catalog.api.ts` — `listCategories`, `createCategory`, `deleteCategory`, `listProducts`, `getProduct`, `createProduct`, `updateProduct`, `togglePublish`, `uploadMedia` (`POST /v1/shops/{shopId}/media/upload`), `getStorefrontProducts`, `getStorefrontProductDetail`, `getStorefrontRentalAvailability` (`GET /v1/storefront/shops/{slug}/products/{id}/rental-availability?pickupAt=...&returnDueAt=...`).
+  - `inventory.api.ts` — `getInventorySnapshot` (`GET /v1/shops/{shopId}/inventory`), `adjustRentalStock` (`POST /v1/shops/{shopId}/variants/{variantId}/rental-stock/adjust` — nhận `{ totalDelta, maintenanceDelta, reason }`), `adjustSaleStock` (`POST /v1/shops/{shopId}/variants/{variantId}/sale-stock/adjust` — nhận `{ quantityDelta, reason, idempotencyKey }`), `listMovements`.
+  - `index.ts`.
 - Tạo mới trong `frontend/src/features/dashboard/inventory/`:
-  - `InventoryPage.tsx` — 4 tab ngang (`Catalog` · `Rental Units` · `Sale Stock` · `Readiness Board`).
-  - `ProductFormDrawer.tsx` — thay `ProductFormModal`, chia nhóm gọn: Thông tin & cờ Thuê/Bán, Ảnh sản phẩm (kéo-thả upload presign S3), Biến thể Size/Màu + thông số cm, và **`AccessoryChecklistEditor.tsx`** (thêm/xóa phụ kiện đi kèm, ghi chú rõ *"Không tính vào hạn mức QR"*).
-  - `RentalUnitsTab.tsx` & `BatchQrPrintModal.tsx` — tạo lô QR kiểm quota `T4A`, chuyển thanh lý sang kho bán (`convert-to-sale` `INV-02` qua `AuditConfirmDialog`), và khung in tem `@media print` chuẩn khổ `50mm × 30mm` / A4 (hiển thị mã serial monospace đậm + sẵn sàng render `<img src={unit.qrSvgUrl}>` từ Backend khi BE trả về, 0 package ngoài).
-  - `SaleStockTab.tsx` — bảng `on_hand` / `reserved` / `available` + điều chỉnh tồn kho qua `AuditConfirmDialog` + lịch sử `inventory_movements`.
-  - `ReadinessBoard.tsx` — 3 cột gọn (*Đang Giặt Hấp* · *Đang Sửa Số Đo / Tháo Chỉ `8A`* · *Đang Bảo Dưỡng*) với nút 1 chạm `QC Đạt → Sẵn sàng sớm (ActualReadyAt)`.
+  - `InventoryPage.tsx` — `PageHeader` + `Tabs` 3 mục ngang:
+    1. **`Sản phẩm & Bảng giá` (`CatalogTab.tsx`):** `FilterToolbar` (tìm theo tên/SKU, lọc *Cho thuê* / *Bán* / *Đang hiển thị* / *Bản nháp*) + `DataTable` hiển thị ảnh `3:4`, tên, danh mục, cờ Thuê/Bán, giá thuê cơ bản, giá bán, tổng `usableQty` / `availableQty`, `Switch` bật/tắt `Publish`, và `PopoverMenu` sửa/ẩn.
+    2. **`Tồn kho Cho thuê` (`RentalStockTab.tsx`):** bảng theo từng Biến thể (`Sản phẩm · Size / Màu`), cột `Tổng số chiếc (quantity_total)` · `Bảo trì / Hỏng (quantity_maintenance)` · `Khả dụng cho thuê (usable_qty)` + nút **`Điều chỉnh tồn`** mở `AdjustRentalStockModal` (nhập thêm đồ mới, giảm thanh lý, hoặc đánh dấu số chiếc đang sửa/hỏng — bắt buộc lý do).
+    3. **`Tồn kho Bán` (`SaleStockTab.tsx`):** bảng theo từng Biến thể có `supportsSale`, cột `Tồn thực tế (on_hand)` · `Đang giữ đơn (reserved)` · `Còn bán được (available)` + nút **`Nhập / Kiểm kê kho`** (`AdjustSaleStockModal` gửi `Idempotency-Key` + lý do) + bảng nhỏ lịch sử biến động `inventory_movements`.
+  - `ProductFormDrawer.tsx` — `<Drawer size="xl">` thêm/sửa sản phẩm với 4 khối rõ ràng:
+    1. Thông tin cơ bản, danh mục, cờ `Hỗ trợ Cho thuê` / `Hỗ trợ Bán` (bắt buộc chọn ít nhất 1), `Switch` Publish.
+    2. Thư viện ảnh sản phẩm (upload qua `catalogApi.uploadMedia` + xem trước/xóa/chọn ảnh đại diện).
+    3. **Checklist phụ kiện đi kèm (`AccessoryChecklistEditor.tsx`):** thêm/xóa nhanh cặp `{ Tên phụ kiện, Số lượng }` (VD: `Quần lụa trắng × 1`, `Mấn đội đầu × 1`).
+    4. **Bảng Biến thể Size/Màu & Định giá trực tiếp:** từng dòng biến thể có `Size`, `Màu`, thông số cm (Ngực/Eo/Dài), `MoneyInput` cho `Giá thuê cơ bản` + số ngày cơ bản (mặc định `1 ngày`), `Giá ngày thêm`, `Tiền cọc`, `Giá bán` (và `Giá gốc gạch ngang` tùy chọn), cùng số lượng tồn thuê/bán khởi tạo.
+- Sửa:
+  - `frontend/src/app/router/dashboard.routes.tsx` — nối route `inventory` sang `InventoryPage`.
 
 **Checklist từng bước:**
-- [ ] **Bước 1:** Dựng `src/domains/catalog/*` (đủ `includedAccessories`, `garmentMeasurementsCm`, `SaleStock`, `InventoryMovement`).
-- [ ] **Bước 2:** Xây `InventoryPage.tsx`, `ProductFormDrawer.tsx`, `AccessoryChecklistEditor.tsx`.
-- [ ] **Bước 3:** Xây `RentalUnitsTab.tsx` & `BatchQrPrintModal.tsx` kèm quy tắc `@media print` trong `globals.css` (khóa `@page { size: 50mm 30mm; margin: 0; }` cho chế độ máy in nhiệt).
-- [ ] **Bước 4:** Xây `SaleStockTab.tsx` & `ReadinessBoard.tsx` (1 chạm đánh dấu `ActualReadyAt`).
-- [ ] **Bước 5:** Nối `InventoryPage` vào route `inventory` trong `dashboard.routes.tsx`.
+- [ ] **Bước 1:** Dựng `src/domains/catalog/{catalog.types,catalog.api,inventory.api,index}.ts` khớp 100% `V11` và API Phase 3 BE (có fallback `devtools/demo-store`).
+- [ ] **Bước 2:** Xây `AccessoryChecklistEditor.tsx` và `ProductFormDrawer.tsx` (dùng `MoneyInput`, `Switch`, `Checkbox`, validate `supportsRental || supportsSale`).
+- [ ] **Bước 3:** Xây `CatalogTab.tsx`, `RentalStockTab.tsx` (+ `AdjustRentalStockModal`), `SaleStockTab.tsx` (+ `AdjustSaleStockModal`) và gộp vào `InventoryPage.tsx`.
+- [ ] **Bước 4:** Nối `InventoryPage` vào `dashboard.routes.tsx`.
 
-**Cổng kiểm chứng (`Gate RD-10`):**
-- Lệnh: `npm --prefix frontend run typecheck && npm --prefix frontend run build` → 0 lỗi.
-- Demo tay: Tạo sản phẩm có 2 phụ kiện đi kèm (`Quần lụa`, `Mấn`) → tạo lô 3 mã QR → kiểm tra bộ đếm Quota QR chỉ tăng `3`; mở `BatchQrPrintModal` kiểm tra bản xem trước in khổ `50×30mm`; bấm `QC Đạt` trên `ReadinessBoard` chuyển thẻ sang `READY`.
-
----
-
-### `RD-11` — `SchedulePage` (`QrTimelineMatrix` `8A` & `FittingCalendarTab` `6A`)
-
-- **Phụ thuộc:** `RD-07`, `RD-10` | **Song hành BE:** Phase 4 & Phase 6 BE (`B06-11`, `B09-10..13`, `F02-07`, `F02-12`)
-- **Mục tiêu:** Chuyển `AvailabilityInspectorView` thành `SchedulePage.tsx` trực quan hóa trục thời gian từng mã QR (bao gồm khoảng sửa số đo trước nhận `8A`, khoảng thuê, đệm giặt hấp 24h và cờ xung đột đỏ) cùng Lịch điều phối Phòng thử đồ 30 phút.
-
-**Files:**
-- Tạo mới trong `frontend/src/features/dashboard/schedule/`:
-  - `SchedulePage.tsx` — 2 tab ngang: `Lịch Khả Dụng QR` | `Lịch Hẹn Thử Đồ`.
-  - `QrTimelineMatrix.tsx` — lưới Gantt 14 / 30 ngày: cột trái sticky tên mẫu + mã QR, trục ngang phân biệt bằng chú giải màu rõ ràng:
-    - Nét đứt mảnh: *Sửa số đo trước giao (`block_start_at` `8A`)*
-    - Khối đặc màu primary: *Khách thuê chính thức (`CONFIRMED` / `IN_PROGRESS`)*
-    - Khối nhạt: *Giữ chỗ tạm (`HELD` / `STAFF_REVIEW_HOLD`)* & *Đệm giặt hấp 24h (`CLEANING`)*
-    - Viền đỏ cảnh báo: *Xung đột (`operational_conflicts`)* — bấm vào mở ngay `ReallocateUnitModal` đổi sang QR dự phòng.
-  - `FittingCalendarTab.tsx` — lưới khung giờ 30 phút (`09:00–21:00`) hiển thị sức chứa phòng thử (`2/3 phòng`), gắn nhãn *"Lịch thử không giữ mã QR"*, nút 1 chạm: `Khách đã đến`, `Quá 15p không đến (Nhả phòng)`, và **`Chuyển thành Đơn Walk-in`** (mở `WalkInPosDrawer` điền sẵn Tên + SĐT + Mẫu vừa thử).
-
-**Checklist từng bước:**
-- [ ] **Bước 1:** Xây `QrTimelineMatrix.tsx` đọc dữ liệu lịch từ `domains/rental` và `domains/catalog`, hỗ trợ lọc theo mẫu/size/trạng thái xung đột.
-- [ ] **Bước 2:** Xây `FittingCalendarTab.tsx` kết nối trực tiếp `WalkInPosDrawer` từ `RD-09`.
-- [ ] **Bước 3:** Nối `SchedulePage` vào route `schedule` (và redirect `/availability`, `/fittings`) trong `dashboard.routes.tsx`.
-
-**Cổng kiểm chứng (`Gate RD-11`):**
-- Lệnh: `npm --prefix frontend run typecheck && npm --prefix frontend run build` → 0 lỗi.
-- Demo tay: Mở `/dashboard/lua-vang/schedule` → nhìn thấy đủ 3 lớp khối thời gian trên dòng mã QR → chuyển tab `Lịch Hẹn Thử Đồ` → bấm *Chuyển thành Đơn Walk-in* thấy tên/SĐT khách tự điền sẵn.
-
----
-
-### `RD-12` — Dựng `domains/finance` & Xây `FinancePage` (Sổ Cái Cọc, `DISPUTED` `5A` & Hoàn Cọc 2 Bước)
-
-- **Phụ thuộc:** `RD-08`, `RD-09` | **Song hành BE:** Phase 7 BE (`B10-01..18`, `F02-14`, `F02-15`)
-- **Mục tiêu:** Thay thế Placeholder `/finance` bằng Trung tâm Đối soát tách bạch tuyệt đối **Doanh Thu** vs **Quỹ Cọc Đang Giữ (Nợ phải trả)**, thực thi chặt công thức khả hoàn có `open_incident_exposure` (`5A`) và quy trình hoàn cọc 2 bước.
-
-**Files:**
-- Tạo mới trong `frontend/src/domains/finance/`:
-  - `finance.types.ts` — `PaymentObligation`, `PaymentTransaction`, `DepositAccountSummary` (chứa đủ `verifiedDeposits`, `appliedCharges`, `verifiedRefunds`, `pendingRefundRequests`, `openIncidentExposure`, `availableToRefund`), `RentalIncident` (`REPORTED` | `PENDING_SETTLEMENT` | `DISPUTED` | `SETTLED` | `WAIVED`), `DepositRefundRequest`.
-  - `finance.api.ts`, `finance.calculators.ts` (hàm thuần `computeRefundableDeposit(summary)` đối chiếu hiển thị phía client), `index.ts`.
-- Tạo mới trong `frontend/src/features/dashboard/finance/`:
-  - `FinancePage.tsx` — 4 dải tổng hợp độc lập ở đầu trang (ẩn dải Doanh thu tổng với `SHOP_STAFF`) + 4 tab:
-    - `PaymentVerifyQueueTab.tsx` — hàng đợi đối soát báo chuyển khoản (`AWAITING_VERIFICATION`), xem ảnh biên lai private, nút `Verify` / `Reject`.
-    - `IncidentsDisputeTab.tsx` — quản lý biên bản sự cố: Staff lập đề xuất → Manager/Owner duyệt mức phí → hỗ trợ trạng thái **`DISPUTED`** (giữ phong tỏa cọc) → Owner/Manager chốt cuối `SETTLED` hoặc `WAIVED` (qua `AuditConfirmDialog`).
-    - `DepositRefundsTab.tsx` — hiển thị tường minh công thức 5 thành phần `5A` trên từng đơn, **khóa cứng nút Tạo lệnh hoàn nếu `amount > availableToRefund`**, tách riêng bước `Duyệt lệnh hoàn` (kiểm `manager_early_refund_cap` cho hoàn sớm) và bước `Xác nhận đã chuyển khoản hoàn tiền` (nhập mã UNC).
-    - `DailyReconciliationTab.tsx` — chốt ca Tiền mặt / Chuyển khoản theo ngày làm việc + nút Xuất CSV (chỉ Owner/Manager).
-
-**Checklist từng bước:**
-- [ ] **Bước 1:** Dựng `src/domains/finance/*` với hàm tính tường minh công thức `5A`.
-- [ ] **Bước 2:** Xây `PaymentVerifyQueueTab.tsx` & `IncidentsDisputeTab.tsx` (đủ luồng `DISPUTED` → `SETTLED` / `WAIVED`).
-- [ ] **Bước 3:** Xây `DepositRefundsTab.tsx` hiển thị `MoneySummaryList` 5 dòng công thức cọc, chặn hoàn vượt trần khả hoàn, tách 2 bước duyệt & xác minh thực chuyển.
-- [ ] **Bước 4:** Xây `DailyReconciliationTab.tsx` và nối `FinancePage` vào route `finance` của `dashboard.routes.tsx` (kiểm ẩn tab/thẻ doanh thu với `SHOP_STAFF`).
-
-**Cổng kiểm chứng (`Gate RD-12`):**
+**Cổng kiểm chứng (`Gate RD-08`):**
 - Lệnh: `npm --prefix frontend run typecheck && npm --prefix frontend run build` → 0 lỗi.
 - Demo tay:
-  1. Tạo 1 sự cố `DISPUTED` trị giá `500.000 ₫` trên đơn có cọc `2.000.000 ₫` → vào tab Hoàn cọc xác nhận `availableToRefund` giảm đúng còn `1.500.000 ₫`, nhập `1.600.000 ₫` bị chặn ngay kèm giải thích số học.
-  2. Chuyển role sang `SHOP_STAFF` → xác nhận thẻ Doanh thu tổng & tab Đối soát cuối ngày bị ẩn.
+  1. Mở `/dashboard/aurora-boutique/inventory` → tạo sản phẩm mới gồm 2 size S/M, nhập trực tiếp giá thuê `300.000 ₫/ngày`, thêm ngày `100.000 ₫`, cọc `500.000 ₫`, 2 phụ kiện đi kèm → lưu xuất hiện ngay trên bảng.
+  2. Chuyển sang tab `Tồn kho Cho thuê` → bấm Điều chỉnh thêm `+2` chiếc và đánh dấu `1` chiếc đang bảo trì → kiểm tra `Khả dụng = Tổng − Bảo trì`.
+  3. Chuyển sang tab `Tồn kho Bán` → nhập `+5` chiếc kèm lý do → thấy dòng mới xuất hiện trong lịch sử biến động.
 
 ---
 
-### `RD-13` — `CustomersPage`, `StaffRolesPage`, `ShopSettingsPage` (`1A–8A`) & Xóa Code Mồ Côi Dashboard
+### `RD-09` — `SchedulePage` (Lịch Tồn Trống & Lịch Thử Đồ), `FinancePage` Gọn, `CustomersStaffPage` (3 Role) & `ShopSettingsPage` (`V10`) + Xóa Code Cũ
 
-- **Phụ thuộc:** `RD-06`, `RD-10`, `RD-11`, `RD-12` | **Song hành BE:** Phase 2 & Phase 7 BE (`B03-08..09`, `B04`, `F02-02`, `F02-03`, `F02-17`)
-- **Mục tiêu:** Hoàn thiện 2 phân hệ cuối của Dashboard (Khách hàng/Nhân sự & Cài đặt 1A–8A) và **xóa dứt điểm toàn bộ thư mục `src/features/shop-dashboard/` cũ** (gồm file mồ côi `ShopDashboardPage.tsx` 2.982 dòng).
+- **Phụ thuộc:** `RD-07`, `RD-08` | **Song hành BE:** Phase 2, 4, 5, 6 BE (`V10`, `V6`, Reports)
+- **Mục tiêu:** Hoàn thiện 4 phân hệ còn lại của Shop Dashboard khớp 100% Lean MVP (`Schedule`, `Finance`, `Customers & Staff`, `Settings`) và **xóa dứt điểm thư mục `src/features/shop-dashboard/` cũ** (gồm file mồ côi `ShopDashboardPage.tsx` 2.982 dòng).
 
 **Files:**
+- Tạo mới trong `frontend/src/domains/reporting/`:
+  - `reporting.types.ts` & `reporting.api.ts` & `index.ts` — `getFinancialSummary(shopId, { from, to })` (`GET /v1/shops/{shopId}/reports/summary`), `listTransactions(shopId, filter)`, `listNotifications(shopId)` (`GET /v1/shops/{shopId}/notifications`), `markNotificationRead(shopId, id)`.
+- Tạo mới trong `frontend/src/features/dashboard/schedule/`:
+  - `SchedulePage.tsx` — `Tabs` 2 mục (`Lịch Tồn Thuê Theo Ngày` | `Lịch Hẹn Thử Đồ`, đọc query `?tab=fittings`):
+    1. **`RentalStockCalendarTab.tsx`:** lưới 7 hoặc 14 ngày tới (có nút lùi/tiến tuần + lọc sản phẩm); mỗi dòng là `Sản phẩm — Size / Màu`, mỗi ô ngày hiển thị **`còn trống / tổng khả dụng`** với 3 màu trực quan (xanh còn nhiều `> 1`, vàng còn `1`, xám `0 / hết`). Bấm vào ô có đơn mở popover liệt kê nhanh các đơn chiếm lịch ngày đó.
+    2. **`FittingCalendarTab.tsx`:** chọn ngày + hiển thị từng khung giờ mở cửa theo `fitting_policies` (ví dụ `09:00–09:30 · 2/2 chỗ`, `09:30–10:00 · 1/2 chỗ`), ghi rõ *"Lịch thử không giữ tồn kho thuê"*. Mỗi lịch hẹn có nút chuyển trạng thái (`Đã đến — COMPLETED` · `Không đến — NO_SHOW` · `Hủy — CANCELLED`, khi hủy/`NO_SHOW` tự mở lại chỗ trống ngay) và nút 1 chạm **`Tạo đơn thuê tại quầy`** mở `WalkInPosDrawer` điền sẵn Tên + SĐT + Mẫu khách vừa thử!
+- Tạo mới trong `frontend/src/features/dashboard/finance/`:
+  - `FinancePage.tsx` — tách bạch **Doanh thu** vs **Tiền cọc đang giữ**:
+    - 3 thẻ KPI tổng hợp (ẩn thẻ Doanh thu Thuê & Doanh thu Bán với `SHOP_STAFF`, chỉ hiện cho `OWNER` / `MANAGER`):
+      1. *Doanh thu Cho thuê thực thu* (`advance + rental_paid + late_fee + damage_fee`)
+      2. *Doanh thu Bán hàng thực thu*
+      3. *Tổng Tiền cọc đang giữ của khách* (`deposit_collected - deposit_refunded - applied_fees`)
+    - Bộ lọc khoảng ngày (`Hôm nay`, `7 ngày`, `Tháng này`, `Tùy chọn`) + `DataTable` lịch sử giao dịch thu tiền / thu cọc / hoàn cọc (mã đơn, loại dòng tiền, phương thức, số tiền `font-mono tabular-nums`, thời gian).
 - Tạo mới trong `frontend/src/features/dashboard/customers-staff/`:
-  - `CustomersStaffPage.tsx` — 2 tab (`Khách hàng & Số đo` · `Nhân viên & Phân quyền`; ẩn tab Nhân sự với `SHOP_STAFF`).
-  - `CustomersTab.tsx` & `CustomerDetailDrawer.tsx` — bảng khách hàng + Drawer lưu số đo 3 vòng (cm), lịch sử đơn thuê/mua, cờ cảnh báo báo CK khống, danh sách Waitlist.
-  - `StaffRolesTab.tsx` & `InviteStaffModal.tsx` — danh sách nhân viên active, lời mời `shop_invitations` đang chờ (hiển thị quota `staffUsed/staffLimit`), công tắc bật/tắt quyền theo nhóm chức năng (chặn tự nâng quyền / quyền Owner-only `P2A`), và ô cấu hình `manager_early_refund_cap` (`X1C`).
+  - `CustomersStaffPage.tsx` — 2 tab (`Khách hàng` | `Nhân sự & Lời mời` — ẩn tab Nhân sự với `SHOP_STAFF`, đọc query `?tab=staff`):
+    - `CustomersTab.tsx` + `CustomerDetailDrawer.tsx`: danh sách `customer_profiles`, tìm theo Tên/SĐT, Drawer xem số đo (cm) và lịch sử đơn thuê + đơn mua của khách.
+    - `StaffTab.tsx` + `InviteStaffModal.tsx`: danh sách nhân viên active (`OWNER` / `MANAGER` / `STAFF`), danh sách lời mời `shop_invitations` đang `PENDING` (kèm nút Hủy lời mời), nút **`Mời nhân viên`** chọn vai trò cố định `MANAGER` hoặc `STAFF` (chỉ Owner mời được Manager; kiểm hạn mức `staffUsed / staffLimit`), nút vô hiệu hóa nhân viên nghỉ việc (`AuditConfirmDialog`). **Không có ma trận bật/tắt permission lẻ.**
 - Tạo mới trong `frontend/src/features/dashboard/settings/`:
-  - `ShopSettingsPage.tsx` — 4 tab cấu hình sạch:
-    1. `Nhận diện & Slug`: Logo, màu nhấn shop (xem trước ngay bằng `<TenantThemeScope>`), đổi slug (cảnh báo alias `P7A`), giờ mở cửa (`business_hours`).
-    2. `Chính sách Thuê (1A–8A)`: chế độ tính ngày `ROLLING_24H` / `CALENDAR_SLOT` (`4A`), ân hạn trả trễ `60p`, ngưỡng đơn tự giữ chỗ `auto_hold_max_items` (`2A`), giờ `pickup_no_show_hours` (`3A`), SLA đối soát CK (`1A`), buffer giặt 24h & buffer sửa đồ trước nhận (`8A`).
-    3. `Bán hàng & Vận chuyển`: phí giao nội thành cố định, ngưỡng freeship (`S6A`), thông tin tài khoản nhận chuyển khoản.
-    4. `Gói cước & Sở hữu`: trạng thái gói SaaS, yêu cầu nâng/hạ gói (`T6A/T7A`), và luồng Chuyển nhượng Owner 2 bước (`P3A` — chỉ `SHOP_OWNER`).
-- Xóa:
-  - Toàn bộ thư mục cũ `frontend/src/features/shop-dashboard/**` (bao gồm `ShopDashboardPage.tsx` 2.982 dòng, `ShopDashboardHomeView.tsx`, `ShopInventoryView.tsx`, `AvailabilityInspectorView.tsx`, `RentalPoliciesView.tsx`).
+  - `ShopSettingsPage.tsx` — 3 tab gọn khớp `V10` (chỉ `OWNER` và `MANAGER` truy cập):
+    1. `Thông tin & Nhận diện`: Tên shop, mô tả, hotline, địa chỉ, chọn màu nhấn shop (xem trước ngay qua `<TenantThemeScope>`), giờ mở cửa (`business_hours.open` / `close`), thông tin tài khoản ngân hàng nhận chuyển khoản (`bank_account_info`).
+    2. `Vận hành Thuê & Thử đồ`: giờ đệm giặt ủi (`post_return_buffer_hours`, mặc định `24h`), ân hạn trả trễ (`late_return_grace_minutes`, mặc định `60p`), thời lượng ca thử (`slot_minutes`: `30` hoặc `60` phút) và sức chứa phòng thử (`capacity`, mặc định `2` khách/ca).
+    3. `Giao hàng & Gói cước`: phí giao hàng nội thành (`shipping_fee`), ngưỡng miễn phí ship (`free_shipping_threshold`), và thẻ thông tin gói hiện tại (`staffLimit`, `productLimit`).
+- Sửa & Xóa:
+  - Sửa `frontend/src/app/router/dashboard.routes.tsx` — nối `schedule`, `finance`, `customers-staff`, `settings` sang 4 trang mới, **xóa toàn bộ `DashboardSubpagePlaceholder`** khỏi Dashboard.
+  - Chuyển `ShopSelectorPage.tsx` sang `frontend/src/features/dashboard/customers-staff/ShopSelectorPage.tsx` (hoặc `src/features/auth/pages/ShopSelectorPage.tsx`) và **XÓA SẠCH thư mục `frontend/src/features/shop-dashboard/**`** (gồm file mồ côi `ShopDashboardPage.tsx` 2.982 dòng).
 
 **Checklist từng bước:**
-- [ ] **Bước 1:** Xây `CustomersStaffPage.tsx`, `CustomersTab.tsx`, `CustomerDetailDrawer.tsx`, `StaffRolesTab.tsx`, `InviteStaffModal.tsx`.
-- [ ] **Bước 2:** Xây `ShopSettingsPage.tsx` với đủ 4 tab cấu hình `1A–8A` và preview màu nhấn cô lập qua `<TenantThemeScope>`.
-- [ ] **Bước 3:** Cập nhật `dashboard.routes.tsx` trỏ 100% sang `src/features/dashboard/*`, kiểm tra không còn bất kỳ `DashboardSubpagePlaceholder` nào.
-- [ ] **Bước 4:** Xóa hoàn toàn thư mục `frontend/src/features/shop-dashboard/`.
+- [ ] **Bước 1:** Dựng `src/domains/reporting/*` (báo cáo tổng hợp + giao dịch + thông báo).
+- [ ] **Bước 2:** Xây `SchedulePage.tsx` (`RentalStockCalendarTab` + `FittingCalendarTab` nối thẳng `WalkInPosDrawer`).
+- [ ] **Bước 3:** Xây `FinancePage.tsx` (tách bạch Doanh thu vs Cọc, ẩn Doanh thu với `SHOP_STAFF`).
+- [ ] **Bước 4:** Xây `CustomersStaffPage.tsx` (3 Role cố định, mời nhân viên qua email) và `ShopSettingsPage.tsx` (khớp `V10`).
+- [ ] **Bước 5:** Cập nhật `dashboard.routes.tsx` và xóa sạch thư mục cũ `frontend/src/features/shop-dashboard/`.
 
-**Cổng kiểm chứng (`Gate RD-13`):**
-- Lệnh: `npm --prefix frontend run typecheck && npm --prefix frontend run build` → 0 lỗi; `rg "shop-dashboard|DashboardSubpagePlaceholder" frontend/src` → 0 kết quả.
-- Demo tay: Duyệt qua toàn bộ 7 mục trên Sidebar Dashboard → không còn 1 trang Placeholder nào.
+**Cổng kiểm chứng (`Gate RD-09`):**
+- Lệnh: `npm --prefix frontend run typecheck && npm --prefix frontend run build` → 0 lỗi; `rg "features/shop-dashboard|DashboardSubpagePlaceholder" frontend/src/app/router/dashboard.routes.tsx` → 0 kết quả.
+- Demo tay:
+  1. Duyệt đủ 7 mục Sidebar Dashboard → 0 trang Placeholder.
+  2. Vào `/schedule?tab=fittings` → bấm `Tạo đơn thuê tại quầy` trên 1 lịch hẹn thấy `WalkInPosDrawer` tự điền sẵn Tên + SĐT khách.
+  3. Chuyển role sang `SHOP_STAFF` → tab Nhân sự, trang Cài đặt và thẻ Doanh thu tổng bị ẩn đúng quy tắc.
 
 ---
 
-### `RD-14` — Storefront Redesign (`StorefrontHomePage`, `ProductListPage`, `ProductDetailPage`) & Khóa Lỗ Hổng Lộ Đơn
+### `RD-10` — Storefront Catalog (`StorefrontHomePage`, `ProductListPage`, `ProductDetailPage`) & Sửa Lỗi Lộ Đơn
 
-- **Phụ thuộc:** `RD-03`, `RD-07`, `RD-10` | **Song hành BE:** Phase 3 & Phase 4 BE (`B05`, `B07`, `F03-01..04`)
-- **Mục tiêu:** Sửa ngay lỗi lộ đơn của mọi khách trên `StorefrontLayout`, hợp nhất catalog 2 chế độ Thuê/Mua, và xây **Trang Chi Tiết Sản Phẩm (PDP) riêng biệt** chuẩn mobile-first dùng chung `domains/catalog` + `domains/rental` (tuyệt đối không import `features/dashboard`).
+- **Phụ thuộc:** `RD-03`, `RD-08` | **Song hành BE:** Phase 3 BE (`V11`)
+- **Mục tiêu:** Khóa ngay lỗ hổng bảo mật trên `StorefrontLayout` (đang hiển thị đơn thuê của mọi khách khác), thiết kế Storefront thời trang chuẩn mobile-first, và xây **Trang Chi tiết Sản phẩm (`ProductDetailPage`)** cho phép khách chọn Size + Ngày nhận/trả để xem ngay **số lượng còn trống & báo giá thuê** hoặc chuyển sang **Mua sở hữu**.
 
 **Files:**
 - Sửa:
-  - `frontend/src/app/layouts/StorefrontLayout.tsx` — **XÓA bỏ đoạn đọc `storeState.orders` của toàn bộ khách khác trên Drawer Header**; thu gọn thành Header boutique thanh lịch + **Thanh điều hướng đáy 4 mục cho Mobile (`< 640px`)** (`Khám phá` · `Danh mục` · `Thử đồ` · `Đơn & Giỏ`, có `pb-[env(safe-area-inset-bottom)]`) bọc trong `<TenantThemeScope accentColor={shop.accentColor}>`.
-  - `frontend/src/app/router/storefront.routes.tsx` — khai báo route `/shop/:slug`, `/shop/:slug/products`, `/shop/:slug/products/:productId` (giữ redirect `/shop/:slug/catalog` → `/shop/:slug/products`).
+  - `frontend/src/app/layouts/StorefrontLayout.tsx` — **XÓA hoàn toàn đoạn lọc `storeState.orders` của khách khác trong Drawer Header**; thu gọn thành Header boutique thanh lịch (Logo/Tên shop, Menu *Khám phá / Sản phẩm / Hẹn thử đồ*, nút *Đơn của tôi* và *Giỏ mua*) + **Thanh điều hướng đáy Mobile (`< 640px`, 4 nút chạm ngón cái + `safe-area`)**: `Khám phá` · `Sản phẩm` · `Thử đồ` · `Đơn & Giỏ`, bọc trong `<TenantThemeScope accentColor={shop.accentColor}>`.
+  - `frontend/src/app/router/storefront.routes.tsx` — khai báo route `/shop/:slug`, `/shop/:slug/products`, `/shop/:slug/products/:productId`, `/shop/:slug/fitting`, `/shop/:slug/checkout/rent`, `/shop/:slug/checkout/buy` (giữ redirect `/shop/:slug/catalog` → `../products`).
 - Tạo mới trong `frontend/src/features/storefront/`:
-  - `home/StorefrontHomePage.tsx` — Editorial Hero dùng `font-display`, 3–4 thẻ bộ sưu tập nổi bật, thanh cam kết quy trình vệ sinh hấp sấy & minh bạch cọc.
-  - `catalog/ProductListPage.tsx` — bộ lọc **Ngày mặc dự kiến** ngay đầu trang + `SegmentedControl` (`Tất cả` · `Cho thuê` · `Mua sở hữu`) + lọc Dịp/Size/Giá + lưới `StorefrontProductCard` tỷ lệ ảnh `3:4` (nhãn rõ giá thuê/ngày và giá mua).
-  - `catalog/ProductDetailPage.tsx` — trang `/shop/:slug/products/:productId`:
-    - Trái: Thư viện ảnh lớn `3:4` + bảng số đo cm thực tế + danh sách **Phụ kiện đi kèm miễn phí (`7A`)**.
-    - Phải (`RentVsBuyPanel.tsx`): `SegmentedControl` chuyển rạch ròi **`Thuê theo sự kiện`** vs **`Mua sở hữu`**.
-      - Ở tab **Thuê**: chọn Size/Màu + Ngày Nhận/Trả → gọi báo giá `pricingApi.previewRentalQuote()` (dùng `AbortController` hủy request cũ) → hiển thị `MoneySummaryList` tách rõ: *Gói ngày rẻ nhất (`4A`)*, *Đặt trước 30%*, *Cọc hoàn lại*, *Tổng cần thanh toán*, và 2 nút: **`Đặt Giữ Chỗ Ngay`** & **`Đặt Lịch Thử Đồ (30s)`**.
-      - Ở tab **Mua**: hiển thị tồn `SaleStock` khả dụng, giá bán, nút **`Thêm Vào Giỏ Mua`**.
-    - Mobile: Thanh CTA cố định đáy hiện tổng tiền + nút hành động chính.
+  - `home/StorefrontHomePage.tsx` — Editorial Hero (`font-display`) giới thiệu shop + 2 CTA rõ (`Xem Bộ Sưu Tập` và `Đặt Lịch Thử Đồ`), dải sản phẩm nổi bật, khối minh bạch quy trình thuê 3 bước (Chọn mẫu & cọc 30% → Nhận đồ & cọc thế chân → Trả đồ nhận lại cọc ngay).
+  - `catalog/StorefrontProductCard.tsx` — thẻ ảnh `3:4` tinh tế, badge phân biệt *Cho thuê* / *Có bán*, hiển thị rõ giá thuê từ `X ₫/ngày` và giá bán (nếu có).
+  - `catalog/ProductListPage.tsx` — `SegmentedControl` (`Tất cả` · `Cho thuê` · `Mua sở hữu`), bộ lọc Danh mục / Size / Sắp xếp giá, và lưới sản phẩm dùng `catalogApi.getStorefrontProducts(slug)` (chỉ hiện sản phẩm `isPublished = true`).
+  - `catalog/ProductDetailPage.tsx` (`/shop/:slug/products/:productId`):
+    - Cột trái: Thư viện ảnh lớn `3:4`, bảng số đo thực tế (cm) theo size, và khối **Phụ kiện đi kèm miễn phí** (`includedAccessories`).
+    - Cột phải (`RentVsBuyPanel.tsx`): `SegmentedControl` chuyển giữa **`Thuê theo ngày`** và **`Mua sở hữu`** (tự ẩn tab nào sản phẩm không hỗ trợ):
+      - **Tab Thuê:** chọn Biến thể (Size / Màu) + chọn Ngày Nhận / Ngày Trả → gọi `catalogApi.getStorefrontRentalAvailability(slug, productId, { pickupAt, returnDueAt })` dùng **`AbortController`** hủy request cũ → hiển thị trạng thái tồn tức thì (**`Còn X chiếc trống`** màu xanh, **`Hết mẫu ngày này`** màu xám khóa nút đặt), chọn số lượng (`1..availableQty`), hiển thị `MoneySummaryList` tách rõ: *Tiền thuê (`base + ngày thêm`)* · *Đặt trước 30% giữ chỗ* · *Tiền cọc thế chân (hoàn lại khi trả)*, cùng 2 nút **`Đặt Thuê Ngay`** (chuyển `/shop/:slug/checkout/rent`) và **`Hẹn Giờ Thử Mẫu Này`** (chuyển `/shop/:slug/fitting?variantId=...`).
+      - **Tab Mua:** chọn Size/Màu → hiển thị tồn `saleStock.availableQty`, giá bán (và giá gạch ngang `compareAtSalePrice` nếu có) + nút **`Thêm Vào Giỏ Mua`**.
+    - Trên Mobile (`< 640px`): thanh CTA dính đáy hiện tổng tiền và nút hành động chính.
 - Xóa:
   - File mồ côi `frontend/src/features/storefront/pages/StorefrontPage.tsx` (1.343 dòng) và 2 view cũ `StorefrontHomeView.tsx`, `StorefrontCatalogView.tsx`.
 
 **Checklist từng bước:**
-- [ ] **Bước 1:** Sửa `StorefrontLayout.tsx`: gỡ hoàn toàn `storeState.orders` khỏi Drawer, dựng Mobile Bottom Nav 4 mục có safe-area.
-- [ ] **Bước 2:** Xây `StorefrontHomePage.tsx` & `ProductListPage.tsx` + `StorefrontProductCard.tsx`.
-- [ ] **Bước 3:** Xây `ProductDetailPage.tsx` & `RentVsBuyPanel.tsx` với `AbortController` khi đổi ngày thuê và tách rõ `Thuê` vs `Mua`.
+- [ ] **Bước 1:** Làm sạch `StorefrontLayout.tsx` (xóa hoàn toàn hiển thị đơn khách khác, dựng Mobile Bottom Nav 4 mục có `safe-area`).
+- [ ] **Bước 2:** Xây `StorefrontHomePage.tsx`, `StorefrontProductCard.tsx`, `ProductListPage.tsx`.
+- [ ] **Bước 3:** Xây `ProductDetailPage.tsx` & `RentVsBuyPanel.tsx` có `AbortController` kiểm tra tồn trống theo ngày và truyền `?variantId=...` sang trang Hẹn thử đồ.
 - [ ] **Bước 4:** Cập nhật `storefront.routes.tsx` và xóa `StorefrontPage.tsx` + 2 file `*View.tsx` cũ.
 
-**Cổng kiểm chứng (`Gate RD-14`):**
+**Cổng kiểm chứng (`Gate RD-10`):**
 - Lệnh: `npm --prefix frontend run typecheck && npm --prefix frontend run build` → 0 lỗi; `rg "features/dashboard" frontend/src/features/storefront` → **0 kết quả**.
-- Demo tay ở khung `390×844` (Mobile): Mở `/shop/lua-vang` → xem danh sách lọc theo ngày → mở PDP `/shop/lua-vang/products/prod-1` → đổi qua lại tab `Thuê` / `Mua` mượt, Drawer góc trên không còn lộ đơn của khách khác.
+- Demo tay ở màn hình `390×844` (Mobile) và `1440px`:
+  1. Mở `/shop/aurora-boutique` → không còn lộ đơn của khách khác trên Header/Drawer.
+  2. Vào `/shop/aurora-boutique/products/:id` → đổi ngày nhận/trả thấy cập nhật ngay `Còn X chiếc trống` và giá thuê; bấm `Hẹn Giờ Thử Mẫu Này` chuyển sang `/fitting?variantId=...`.
 
 ---
 
-### `RD-15` — `RentCheckoutPage` (Hold 2 Chặng `1A`), `FittingBookingPage` (`6A`) & `CustomerOrdersPage`
+### `RD-11` — `RentCheckoutPage` (Hold 15p + Báo CK), `FittingBookingPage` (Chọn Khung Giờ Trống) & `CustomerOrdersPage`
 
-- **Phụ thuộc:** `RD-12`, `RD-14` | **Song hành BE:** Phase 5, 6, 7 BE (`F03-05`, `F03-06`, `F03-11`)
-- **Mục tiêu:** Hoàn chỉnh trọn luồng đặt thuê minh bạch 2 chặng Hold (`1A`), đặt lịch thử đồ nhanh 30 giây không cần đăng nhập (`6A`), và trung tâm khách hàng theo dõi đơn/cọc/sự cố (`DISPUTED` `5A`).
+- **Phụ thuộc:** `RD-07`, `RD-10` | **Song hành BE:** Phase 4 & Phase 5 BE (`V12`, `V6`)
+- **Mục tiêu:** Hoàn thiện trọn trải nghiệm chuyển đổi của khách hàng: đặt giữ chỗ thuê 15 phút & báo chuyển khoản 30%, trang **Đặt lịch hẹn thử đồ hiển thị lưới khung giờ trống theo sức chứa phòng thử** (không cần đăng nhập), và trang khách hàng tự theo dõi đơn & tiền cọc.
 
 **Files:**
 - Tạo mới trong `frontend/src/features/storefront/booking/`:
-  - `RentCheckoutPage.tsx` (`/shop/:slug/checkout/rent`) — bắt buộc đăng nhập `AppUser` (nếu chưa login lưu draft state vào `sessionStorage` rồi chuyển `/login?redirect=...`); tạo đơn với `Idempotency-Key` và hiển thị rõ 2 chặng:
-    - **Chặng 1 (`AWAITING_TRANSFER`):** Đồng hồ đếm ngược `15:00` (`formatCountdownMs`), thông tin STK + nội dung CK chính xác, nút `Gia hạn +15 phút (1 lần)`, ô nhập mã giao dịch / upload biên lai + nút chính **`Tôi Đã Chuyển Khoản`**.
-    - **Chặng 2 (`AWAITING_VERIFICATION`):** Hộp trạng thái xanh dương *"Đã ghi nhận báo chuyển khoản — Mã QR được bảo lưu chờ cửa hàng đối soát đến [giờ hạn theo lịch mở cửa shop `1A`]"*.
-    - Nếu đơn đoàn (`> auto_hold_max_items`): hiện màn hình *"Đã tiếp nhận yêu cầu đơn đoàn (`PENDING_REVIEW`) — Nhân viên sẽ gọi tư vấn & giữ bộ QR cho bạn"*.
-  - `FittingBookingPage.tsx` (`/shop/:slug/fitting`) — đặt lịch thử nhanh 30s không bắt login (`6A`): chọn mẫu muốn thử (tối đa 3–5 mẫu), chọn ngày & khung giờ 30p còn ghế trống, nhập Tên + SĐT, ghi rõ *"Lịch thử giữ phòng thử 30 phút, không giữ mã QR"*.
+  - `RentCheckoutPage.tsx` (`/shop/:slug/checkout/rent`):
+    - **Bắt buộc đăng nhập (`AppUser`):** nếu chưa login, tự lưu draft đơn thuê vào `sessionStorage` và chuyển hướng `/login?redirect=/shop/:slug/checkout/rent`, quay lại tự khôi phục.
+    - Bước 1 — Xác nhận thông tin: tóm tắt mẫu, size, số lượng, ngày nhận → trả, chọn Nhận tại tiệm / Giao tận nơi (nhập địa chỉ, cộng phí ship / freeship theo `shop_settings`), ô ghi chú số đo (`alterationNote`), `MoneySummaryList` tách rõ Tiền thuê / Cọc đặt trước 30% / Cọc thế chân.
+    - Bước 2 — Giữ chỗ & Chuyển khoản 30%: gửi `POST /v1/storefront/shops/{slug}/rental-orders` kèm `Idempotency-Key` (nếu nhận `409 INSUFFICIENT_RENTAL_STOCK`, giữ nguyên form và báo rõ số chiếc còn trống để khách giảm số lượng/đổi ngày). Khi tạo thành công:
+      - Hiện đồng hồ đếm ngược **`15:00`** (`formatCountdownMs`), thông tin tài khoản ngân hàng của shop (`bank_account_info`) kèm nút **Copy STK** và **Copy nội dung CK** (mã đơn `publicCode`).
+      - Ô nhập mã giao dịch / biên lai + nút chính **`Tôi Đã Chuyển Khoản`** (`POST /v1/me/rental-orders/{id}/report-transfer`) → chuyển ngay sang màn hình xác nhận xanh dương: *"Đã ghi nhận báo chuyển khoản — Cửa hàng đang đối soát sao kê để xác nhận đơn của bạn."*
+  - **`FittingBookingPage.tsx` (`/shop/:slug/fitting`) — Không bắt đăng nhập:**
+    1. **Thanh chọn Ngày thử đồ:** dải chọn nhanh 14 ngày tới (từ hôm nay) + ô chọn ngày bất kỳ → tự gọi `fittingApi.getStorefrontSlots(slug, date)` (`GET /v1/storefront/shops/{slug}/fitting-slots?date=YYYY-MM-DD`).
+    2. **Lưới Khung Giờ Trống trực quan (`SlotGrid`):** hiển thị từng khung giờ mở cửa của shop (30p hoặc 60p):
+       - Còn chỗ (`isAvailable === true`): nền sáng, hiện rõ giờ và số chỗ còn lại — ví dụ **`09:00 – 09:30`** / **`Còn 2 chỗ`**, bấm chọn nổi viền `primary`.
+       - Hết chỗ hoặc đã qua giờ (`isAvailable === false`): nền xám mờ, `disabled`, nhãn **`Đã kín chỗ`** hoặc **`Đã qua giờ`**.
+    3. **Form đặt lịch gọn 30 giây:** Họ tên*, Số điện thoại*, Email (tùy chọn), bộ chọn các mẫu muốn thử (tự chọn sẵn mẫu từ query `?variantId=...` nếu khách bấm sang từ PDP), Ghi chú → ghi chú minh bạch *"Lịch hẹn giữ phòng thử cho bạn, không giữ trước tồn kho thuê"*.
+    4. Gửi `POST /v1/storefront/shops/{slug}/fitting-appointments`: nếu nhận **`409 FITTING_SLOT_FULL`** tự động tải lại lưới khung giờ trống để khách chọn giờ khác (không xóa tên/SĐT); nếu nhận **`429`** hiện thông báo nhẹ tránh spam. Thành công hiện **Phiếu xác nhận lịch hẹn thử đồ** (Ngày, Khung giờ, Địa chỉ & Hotline shop, danh sách mẫu đăng ký thử).
 - Tạo mới trong `frontend/src/features/storefront/customer-orders/`:
-  - `CustomerOrdersPage.tsx` (`/account/orders`) & `CustomerOrderDetailPage.tsx` (`/account/orders/:orderId`) — theo dõi tiến độ đơn thuê/mua, sao kê minh bạch khoản cọc đang giữ, xem biên bản sự cố kèm nút **`Gửi phản hồi / Khiếu nại (DISPUTED)`** (`5A`), và tab `Danh sách chờ (Waitlist)`.
+  - `CustomerOrdersPage.tsx` (`/account/orders` — bọc `<ProtectedRoute>`): 2 tab `Đơn Cho Thuê` | `Đơn Mua Hàng`, bấm vào xem chi tiết tiến độ đơn, mã đơn, số tiền thuê đã thanh toán, số tiền cọc đang giữ và biên lai tất toán/hoàn cọc khi `COMPLETED`.
+- Sửa:
+  - `frontend/src/app/router/storefront.routes.tsx` & `frontend/src/app/router/AppRouter.tsx` — gắn `RentCheckoutPage`, `FittingBookingPage`, `CustomerOrdersPage` (xóa hoàn toàn `DashboardSubpagePlaceholder` khỏi Storefront).
 
 **Checklist từng bước:**
-- [ ] **Bước 1:** Xây `RentCheckoutPage.tsx` đủ 2 chặng Hold (`1A`) + gia hạn 1 lần + nhánh đơn đoàn (`2A`).
-- [ ] **Bước 2:** Xây `FittingBookingPage.tsx` hoạt động ở chế độ ẩn danh không cần mật khẩu (`6A`).
-- [ ] **Bước 3:** Xây `CustomerOrdersPage.tsx` & `CustomerOrderDetailPage.tsx` (kèm sao kê cọc và nút phản hồi sự cố `DISPUTED`).
-- [ ] **Bước 4:** Gắn route vào `storefront.routes.tsx` và `AppRouter.tsx` (`/account/orders`).
+- [ ] **Bước 1:** Xây `RentCheckoutPage.tsx` (lưu/khôi phục draft khi redirect login, đếm ngược `15:00`, Copy STK, `report-transfer`, xử lý `409`).
+- [ ] **Bước 2:** Xây `FittingBookingPage.tsx` với dải chọn 14 ngày, lưới khung giờ trống theo `remainingSeats`, tự pre-select `?variantId=...`, xử lý `409 FITTING_SLOT_FULL` & `429`, không bắt login.
+- [ ] **Bước 3:** Xây `CustomerOrdersPage.tsx` hiển thị minh bạch đơn thuê/mua và trạng thái tiền cọc.
+- [ ] **Bước 4:** Cập nhật `storefront.routes.tsx` & `AppRouter.tsx`.
 
-**Cổng kiểm chứng (`Gate RD-15`):**
+**Cổng kiểm chứng (`Gate RD-11`):**
 - Lệnh: `npm --prefix frontend run typecheck && npm --prefix frontend run build` → 0 lỗi.
 - Demo tay:
-  1. Đặt thuê 1 mẫu váy → thấy đồng hồ đếm ngược 15p → bấm gia hạn +15p → nhập mã GD bấm *"Tôi đã chuyển khoản"* → chuyển sang Chặng 2 bảo lưu QR.
-  2. Chưa đăng nhập mở `/shop/lua-vang/fitting` → nhập Tên + SĐT đặt lịch thử thành công.
-  3. Mở `/account/orders` xem sao kê cọc và lịch sử đơn.
+  1. Mở ẩn danh (chưa login) vào `/shop/aurora-boutique/fitting` → chọn ngày mai → thấy lưới khung giờ trống hiển thị `Còn X chỗ` / `Đã kín` → chọn 1 khung giờ trống, nhập Tên + SĐT → đặt lịch thành công và thấy phiếu xác nhận.
+  2. Vào PDP bấm `Đặt Thuê Ngay` → hoàn tất đặt giữ chỗ `15:00` → nhập mã GD bấm `Tôi Đã Chuyển Khoản` → xem lại đơn trong `/account/orders`.
 
 ---
 
-### `RD-16` — `domains/sales` (Bán & Đổi Size `6A`), Redesign `MarketingHomePage` & Hoàn Thiện `PlatformAdmin`
+### `RD-12` — Bán Hàng Cơ Bản (`domains/sales`), Chuông Thông Báo, `MarketingHomePage` & `PlatformAdmin` Gọn + Dọn Shim
 
-- **Phụ thuộc:** `RD-08`, `RD-14` | **Song hành BE:** Phase 2, 8, 9 BE (`B04`, `B11`, `F02-16`, `F03-07..10`, `F04-01..07`)
-- **Mục tiêu:** Khép kín mảnh ghép Bán hàng (`domains/sales`, giỏ mua cô lập theo `:slug`, đổi size giữ giá `6A`), nâng cấp trang chủ B2B SaaS `/` thống nhất thương hiệu, hoàn thiện toàn bộ 6 trang của `/platform/*`, và dọn sạch các file/shim tương thích cũ.
+- **Phụ thuộc:** `RD-07`, `RD-09`, `RD-10` | **Song hành BE:** Phase 2 & Phase 6 BE (`V13`, `V9`)
+- **Mục tiêu:** Khép kín phân hệ Bán hàng cơ bản trên cả Storefront & Dashboard, nối chuông thông báo `notifications` vào TopBar, redesign gọn trang chủ B2B SaaS `/` và cổng quản trị `/platform` (`ACTIVE` / `SUSPENDED`), đồng thời dọn sạch các file shim cũ hoàn tất 100% kiến trúc 5 tầng.
 
 **Files:**
 - Tạo mới trong `frontend/src/domains/sales/`:
-  - `sales.types.ts`, `sales.api.ts`, `saleCart.store.ts` (lưu giỏ mua tách biệt theo từng `shopSlug`), `index.ts`.
+  - `sales.types.ts` — `SaleCartItem`, `SaleOrderStatus` (`'PENDING_PAYMENT' | 'PAID' | 'COMPLETED' | 'CANCELLED' | 'EXPIRED'`), `SaleOrderDto`, `SaleCheckoutPayload`, `PosSalePayload`.
+  - `saleCart.store.ts` — quản lý giỏ mua hàng cô lập theo `shopSlug` trong `localStorage` (`dx_sale_cart_${shopSlug}` — không khóa kho tại giỏ, phát event đồng bộ badge số lượng trên `StorefrontLayout`).
+  - `sales.api.ts` — `checkoutStorefrontSale` (`POST /v1/storefront/shops/{slug}/sale-orders/checkout`), `createPosSale` (`POST /v1/shops/{shopId}/sale-orders/pos`), `listSaleOrders`, `confirmSalePayment` (`POST .../confirm-payment`), `completeSaleOrder` (`POST .../complete`), `cancelSaleOrder` (`POST .../cancel`).
+  - `index.ts`.
 - Tạo mới trong `frontend/src/features/storefront/cart-sales/`:
-  - `SaleCartDrawer.tsx` (gắn vào icon Giỏ mua của `StorefrontLayout`) & `SaleCheckoutPage.tsx` (`/shop/:slug/checkout/buy` — hold 30p theo `1A`, phí ship cố định & ngưỡng freeship `S6A`).
+  - `SaleCartDrawer.tsx` — `<Drawer size="md" mobileSheet>` gắn vào nút Giỏ mua của `StorefrontLayout` (tăng/giảm/xóa món, hiển thị ngưỡng freeship `free_shipping_threshold`, nút `Tiến hành đặt mua`).
+  - `SaleCheckoutPage.tsx` (`/shop/:slug/checkout/buy` — bắt buộc login): chọn Nhận tại tiệm / Giao hàng, tạo đơn giữ tồn bán **`30 phút`**, hiện thông tin chuyển khoản + báo đã chuyển khoản.
 - Tạo mới trong `frontend/src/features/dashboard/orders/`:
-  - `SaleOrdersTab.tsx` & `SaleExchangeModal.tsx` — xử lý đơn bán, xác minh thanh toán, và luồng **Đổi size/màu giữ giá khuyến mãi cũ (`SaleReturn` + `Replacement SaleOrder` `6A`)**.
-- Sửa / Redesign:
-  - `frontend/src/app/layouts/MarketingLayout.tsx` & `frontend/src/features/marketing/pages/MarketingHomePage.tsx` — chuẩn B2B SaaS bán phần mềm cho chủ tiệm (Hero rõ giá trị + ảnh/preview UI Dashboard thực tế + 3 trụ cột QR/Hold 2 chặng/Sổ cái Cọc + Bảng giá Trial/Starter/Growth + 1 CTA chính `Dùng thử 14 ngày`; thêm menu Mobile thật cho Header).
-  - `frontend/src/features/platform/{PlatformOverviewPage,TenantsPage,PlansPage,SubscriptionsPage,InvoicesPage,OutboxSystemPage}.tsx` — thay toàn bộ 5 `PlatformSubpagePlaceholder` bằng màn hình thật nối API Phase 2/9 (xóa mọi `alert()` giả).
-- Dọn dẹp cuối cùng:
-  - Kiểm tra và xóa shim `frontend/src/shared/components/ui/index.ts`, `frontend/src/shared/demo/demo-store.ts`, `frontend/src/shared/api/*` sau khi toàn bộ import đã chuyển hẳn sang `@/shared/ui`, `@/shared/http`, `@/domains/*`, `@/devtools/*`.
+  - `SaleOrdersTab.tsx` — gắn vào tab `Đơn Bán Hàng` của `OrdersPage.tsx`: danh sách đơn bán, Drawer xử lý (`Xác nhận đã nhận tiền → PAID` trừ `sale_stock`, `Đánh dấu đã giao → COMPLETED`, `Hủy đơn`) + `PosSaleDrawer.tsx` bán nhanh tại quầy.
+- Sửa:
+  - `frontend/src/app/layouts/ShopDashboardLayout.tsx` — nối chuông thông báo `DashboardTopBar` với `reportingApi.listNotifications()` & `markNotificationRead()`.
+  - `frontend/src/features/marketing/pages/MarketingHomePage.tsx` — redesign gọn chuẩn B2B SaaS bán phần mềm cho chủ tiệm thời trang (Hero rõ giá trị Lean No-QR: *Quản lý cho thuê theo size/ngày · Đặt lịch thử đồ chọn khung giờ trống · Thu chi & Cọc 1 bước*, 1 CTA chính `Dùng thử 14 ngày`, bảng giá gọn).
+  - `frontend/src/features/platform/{PlatformOverviewPage,PlatformTenantsPage}.tsx` & `platform.routes.tsx` — thay toàn bộ `PlatformSubpagePlaceholder` bằng trang Quản lý Cửa hàng Tenants gọn nhẹ (`GET /v1/platform/shops`, bật/tắt `ACTIVE` ↔ `SUSPENDED` qua `AuditConfirmDialog`, xóa mọi nút `alert()`).
+- Dọn dẹp cuối cùng (Kiến trúc 5 tầng sạch 100%):
+  - Xóa các file/thư mục shim cũ không còn caller: `frontend/src/shared/components/ui/index.ts`, `frontend/src/shared/demo/demo-store.ts`, `frontend/src/features/auth/context/AuthContext.tsx`, `frontend/src/features/auth/types/auth.types.ts`, `frontend/src/features/shop-onboarding/`, và `frontend/src/shared/patterns/QrScannerInput.tsx` (không dùng trong Lean No-QR).
 
 **Checklist từng bước:**
-- [ ] **Bước 1:** Dựng `src/domains/sales/*` + `SaleCartDrawer.tsx` + `SaleCheckoutPage.tsx` (cách ly theo `shopSlug`).
-- [ ] **Bước 2:** Xây `SaleOrdersTab.tsx` & `SaleExchangeModal.tsx` (hỗ trợ kế thừa giá `unit_price_snapshot` & cấn trừ hoàn tiền `6A`).
-- [ ] **Bước 3:** Redesign `MarketingLayout` (có menu Mobile) & `MarketingHomePage` theo định vị B2B SaaS.
-- [ ] **Bước 4:** Hoàn thiện 6 `*Page.tsx` trong `src/features/platform/`, xóa `PlatformSubpagePlaceholder` và toàn bộ nút `alert()`.
-- [ ] **Bước 5:** Chạy `rg` rà soát 3 luật phụ thuộc 5 tầng và gỡ bỏ các file shim cũ.
+- [ ] **Bước 1:** Dựng `src/domains/sales/*` + `SaleCartDrawer.tsx` + `SaleCheckoutPage.tsx` (cách ly theo `shopSlug`, hold `30p`).
+- [ ] **Bước 2:** Xây `SaleOrdersTab.tsx` + `PosSaleDrawer.tsx` gắn vào `OrdersPage.tsx`.
+- [ ] **Bước 3:** Nối chuông thông báo `notifications` trên `ShopDashboardLayout.tsx`.
+- [ ] **Bước 4:** Redesign gọn `MarketingHomePage.tsx` và hoàn thiện `/platform` (`ACTIVE` / `SUSPENDED`), xóa toàn bộ `PlatformSubpagePlaceholder` và `alert()`.
+- [ ] **Bước 5:** Rà soát bằng `rg` các luật phụ thuộc 5 tầng và xóa toàn bộ shim cũ + `QrScannerInput.tsx`.
 
-**Cổng kiểm chứng (`Gate RD-16`):**
-- Lệnh: `npm --prefix frontend run typecheck && npm --prefix frontend run build` → 0 lỗi, 0 cảnh báo chunk `> 500 kB`.
+**Cổng kiểm chứng (`Gate RD-12` — Khép kín Toàn bộ Redesign FE):**
+- Lệnh: `npm --prefix frontend run typecheck && npm --prefix frontend run build` → **0 lỗi, 0 cảnh báo chunk `> 500 kB`**.
 - Kiểm tra kiến trúc bằng `rg`:
-  - `rg "features/dashboard" frontend/src/features/storefront` → 0 kết quả.
-  - `rg "devtools/demo-store" frontend/src/features` → 0 kết quả (chỉ `domains/*` được fallback).
-  - `rg "alert\(" frontend/src` → 0 kết quả.
+  - `rg "features/dashboard" frontend/src/features/storefront` → **0 kết quả**.
+  - `rg "devtools/demo-store" frontend/src/features` → **0 kết quả** (chỉ `domains/*` được fallback).
+  - `rg "alert\(|SubpagePlaceholder" frontend/src` → **0 kết quả**.
 - Demo tay: Test trọn 4 cổng (`/`, `/shop/:slug`, `/dashboard/:shopSlug`, `/platform`) ở cả Desktop `1440px` và Mobile `390px`.
 
 ---
 
-## 6. Quy Trình Thực Thi Mỗi Khi Bắt Đầu 1 Task `RD-xx`
+## 6. Quy Trình Chuẩn Mỗi Khi Thực Thi 1 Task `RD-xx`
 
-1. Đọc lại đúng mục `RD-xx` trong tài liệu này và kiểm tra phần `Consumes / Produces`.
-2. Nếu là Task từ `RD-07` trở đi, kiểm tra nhanh Controller Backend tương ứng trong `backend/` để khớp DTO field name 100%.
-3. Code gọn từng file theo checklist (`- [ ]`), giữ mỗi file `< 350 dòng`, không dùng HEX thô.
-4. Chạy `npm --prefix frontend run typecheck && npm --prefix frontend run build` và thực hiện kịch bản Demo tay của Gate đó.
-5. Đánh dấu xong trong bảng tiến độ mục 4 và **cập nhật `.agents/memory/PROJECT_STATE.md`** trước khi chuyển sang Task tiếp theo.
+1. Đọc kỹ mục `RD-xx` tương ứng trong tài liệu này và đối chiếu DTO/endpoint của Phase Backend liên quan trong [DipXinh_Phased_BE_FE_Implementation_Plan.md](./DipXinh_Phased_BE_FE_Implementation_Plan.md).
+2. Code gọn từng file theo checklist (`- [ ]`), giữ mỗi file `< 350 dòng`, không dùng HEX thô, tuân thủ luật phụ thuộc 5 tầng.
+3. Chạy `npm --prefix frontend run typecheck && npm --prefix frontend run build` và kiểm chứng theo Gate của task.
+4. Đánh dấu `[x]` và **DONE** trong tài liệu này, **cập nhật `.agents/memory/PROJECT_STATE.md`**, rồi commit riêng đúng file của task đó và push lên **`origin/LongTH_FE`**.
