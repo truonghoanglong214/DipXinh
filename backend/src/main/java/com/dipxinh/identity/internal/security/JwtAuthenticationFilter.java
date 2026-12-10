@@ -1,6 +1,8 @@
 package com.dipxinh.identity.internal.security;
 
+import com.dipxinh.identity.internal.application.port.out.AppUserRepository;
 import com.dipxinh.identity.internal.application.port.out.AuthSessionRepository;
+import com.dipxinh.identity.internal.domain.AppUser;
 import com.dipxinh.identity.internal.domain.AuthSession;
 import io.jsonwebtoken.Claims;
 import jakarta.servlet.FilterChain;
@@ -15,6 +17,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.Collections;
 import java.util.Optional;
@@ -23,13 +26,19 @@ import java.util.UUID;
 @Component
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
+    private final AppUserRepository appUserRepository;
+    private final Clock clock;
     private final JwtTokenService jwtTokenService;
     private final AuthSessionRepository authSessionRepository;
 
     public JwtAuthenticationFilter(
+        AppUserRepository appUserRepository,
+        Clock clock,
         JwtTokenService jwtTokenService,
         AuthSessionRepository authSessionRepository
     ) {
+        this.appUserRepository = appUserRepository;
+        this.clock = clock;
         this.jwtTokenService = jwtTokenService;
         this.authSessionRepository = authSessionRepository;
     }
@@ -54,8 +63,13 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             UUID sessionId = UUID.fromString(claims.get("sid", String.class));
             String email = claims.get("email", String.class);
 
+            Instant now = Instant.now(clock);
             Optional<AuthSession> sessionOpt = authSessionRepository.findById(sessionId);
-            if (sessionOpt.isPresent() && sessionOpt.get().isActive(Instant.now())) {
+            boolean userCanLogin = appUserRepository.findById(userId)
+                .map(AppUser::canLogin)
+                .orElse(false);
+
+            if (sessionOpt.isPresent() && sessionOpt.get().isActive(now) && userCanLogin) {
                 UserPrincipal principal = new UserPrincipal(userId, sessionId, email);
                 UsernamePasswordAuthenticationToken authentication = new UsernamePasswordAuthenticationToken(
                     principal,

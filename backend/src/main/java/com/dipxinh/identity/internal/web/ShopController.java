@@ -1,6 +1,5 @@
 package com.dipxinh.identity.internal.web;
 
-import com.dipxinh.identity.internal.application.exception.SlugAlreadyExistsException;
 import com.dipxinh.identity.internal.application.service.ShopService;
 import com.dipxinh.identity.internal.domain.Shop;
 import com.dipxinh.identity.internal.security.UserPrincipal;
@@ -8,7 +7,6 @@ import com.dipxinh.identity.internal.web.dto.CreateShopRequest;
 import com.dipxinh.identity.internal.web.dto.ShopResponse;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
@@ -40,13 +38,6 @@ public class ShopController {
         return shopService.getBySlug(slug)
             .map(shop -> ResponseEntity.ok(toResponse(shop)))
             .orElseGet(() -> ResponseEntity.notFound().build());
-    }
-
-    @ExceptionHandler(SlugAlreadyExistsException.class)
-    public ResponseEntity<ProblemDetail> handleSlugExists(SlugAlreadyExistsException ex) {
-        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
-        problem.setTitle("Shop Slug Already Exists");
-        return ResponseEntity.status(HttpStatus.CONFLICT).body(problem);
     }
 
     private ShopResponse toResponse(Shop shop) {

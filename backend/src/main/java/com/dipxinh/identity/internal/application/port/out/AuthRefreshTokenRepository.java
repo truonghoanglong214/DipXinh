@@ -13,4 +13,6 @@ public interface AuthRefreshTokenRepository {
     Optional<AuthRefreshToken> findByTokenHash(String tokenHash);
 
     void revokeAllBySessionId(UUID sessionId, Instant revokedAt);
+
+    void revokeAllByUserId(UUID userId, Instant revokedAt);
 }

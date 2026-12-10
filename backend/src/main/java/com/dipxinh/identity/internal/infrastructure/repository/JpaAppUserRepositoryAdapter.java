@@ -53,6 +53,7 @@ public class JpaAppUserRepositoryAdapter
             entity = jpaRepository.findById(user.getId())
                 .orElseThrow(() -> new IllegalStateException("User not found: " + user.getId()));
             entity.update(user.getDisplayName(), user.getStatus());
+            entity.updatePasswordHash(user.getPasswordHash());
         }
 
         AppUserEntity saved = jpaRepository.save(entity);

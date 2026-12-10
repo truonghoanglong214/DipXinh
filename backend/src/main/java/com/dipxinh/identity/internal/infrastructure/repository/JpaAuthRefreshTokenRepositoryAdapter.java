@@ -51,6 +51,11 @@ public class JpaAuthRefreshTokenRepositoryAdapter implements AuthRefreshTokenRep
         springDataRepo.revokeAllBySessionId(sessionId, revokedAt);
     }
 
+    @Override
+    public void revokeAllByUserId(UUID userId, Instant revokedAt) {
+        springDataRepo.revokeAllByUserId(userId, revokedAt);
+    }
+
     private AuthRefreshToken toDomain(AuthRefreshTokenEntity entity) {
         return new AuthRefreshToken(
             entity.getId(),

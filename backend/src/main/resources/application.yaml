@@ -33,8 +33,17 @@ app:
     jwt:
       secret: ${JWT_SECRET:dipxinh-super-secret-key-for-development-must-be-very-long-and-secure-32bytes}
       expiration-minutes: 15
+      issuer: ${JWT_ISSUER:dipxinh-api}
+      audience: ${JWT_AUDIENCE:dipxinh-web}
+    session:
+      idle-days: 7
+      absolute-days: 30
     cookie:
       secure: ${COOKIE_SECURE:false}
+    cors:
+      allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173,http://127.0.0.1:5173}
+    csrf:
+      require-origin: ${AUTH_REQUIRE_ORIGIN:false}
 
 springdoc:
   swagger-ui:

@@ -2,7 +2,6 @@ package com.dipxinh.identity.internal.infrastructure.entity;
 
 import com.dipxinh.identity.internal.domain.UserStatus;
 import jakarta.persistence.*;
-import org.springframework.boot.webmvc.autoconfigure.WebMvcProperties;
 
 import java.util.UUID;
 
@@ -67,4 +66,7 @@ public class AppUserEntity {
     {
         return status;
     }
+
+    public void updatePasswordHash(String passwordHash) { this.passwordHash = passwordHash; }
+
 }

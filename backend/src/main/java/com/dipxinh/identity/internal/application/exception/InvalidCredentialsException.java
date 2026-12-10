@@ -1,9 +1,10 @@
 package com.dipxinh.identity.internal.application.exception;
 
-public class InvalidCredentialsException extends RuntimeException{
+import com.dipxinh.shared.exception.UnauthorizedException;
 
-    public InvalidCredentialsException()
-    {
-        super("Email or Password is invalid.");
+public class InvalidCredentialsException extends UnauthorizedException {
+
+    public InvalidCredentialsException() {
+        super("INVALID_CREDENTIALS", "Email hoặc mật khẩu không chính xác.");
     }
 }

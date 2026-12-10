@@ -17,4 +17,16 @@ public interface SpringDataAuthRefreshTokenRepository extends JpaRepository<Auth
     @Modifying
     @Query("UPDATE AuthRefreshTokenEntity r SET r.revokedAt = :revokedAt WHERE r.sessionId = :sessionId AND r.revokedAt IS NULL")
     void revokeAllBySessionId(@Param("sessionId") UUID sessionId, @Param("revokedAt") Instant revokedAt);
+
+    @Modifying
+    @Query("""
+            UPDATE AuthRefreshTokenEntity r
+            SET r.revokedAt = :revokedAt
+            WHERE r.revokedAt IS NULL
+              AND r.sessionId IN (
+                  SELECT s.id FROM AuthSessionEntity s WHERE s.userId = :userId
+              )
+            """)
+    void revokeAllByUserId(@Param("userId") UUID userId, @Param("revokedAt")
+    Instant revokedAt);
 }

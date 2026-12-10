@@ -6,6 +6,7 @@ import com.dipxinh.catalog.internal.domain.Product;
 import com.dipxinh.catalog.internal.domain.ProductVariant;
 import com.dipxinh.catalog.internal.web.dto.CreateProductRequest;
 import com.dipxinh.catalog.internal.web.dto.ProductResponse;
+import com.dipxinh.shared.exception.ConflictException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -28,7 +29,10 @@ public class ProductService {
     @Transactional
     public ProductResponse createProduct(UUID shopId, CreateProductRequest request) {
         if (productRepository.existsByShopIdAndSku(shopId, request.sku())) {
-            throw new IllegalArgumentException("Mã SKU " + request.sku() + " đã tồn tại trong cửa hàng");
+            throw new ConflictException(
+                "PRODUCT_SKU_ALREADY_EXISTS",
+                "Mã SKU " + request.sku() + " đã tồn tại trong cửa hàng"
+            );
         }
 
         Product newProduct = new Product(

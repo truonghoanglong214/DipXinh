@@ -5,6 +5,8 @@ import com.dipxinh.identity.internal.domain.AuthSession;
 import com.dipxinh.identity.internal.infrastructure.entity.AuthSessionEntity;
 import org.springframework.stereotype.Repository;
 
+import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -51,6 +53,19 @@ public class JpaAuthSessionRepositoryAdapter
     {
         return authSessionRepository.findById(id)
             .map(this::toDomain);
+    }
+
+    @Override
+    public List<AuthSession> findActiveByUserId(UUID userId, Instant now) {
+        return authSessionRepository.findByUserIdAndRevokedAtIsNullAndAbsoluteExpiresAtAfterOrderByLastUsedAtDesc(userId, now)
+            .stream()
+            .map(this::toDomain)
+            .toList();
+    }
+
+    @Override
+    public void revokeAllByUserId(UUID userId, Instant revokedAt, String reason) {
+        authSessionRepository.revokeAllByUserId(userId, revokedAt, reason);
     }
 
     private AuthSession toDomain(AuthSessionEntity authSessionEntity)

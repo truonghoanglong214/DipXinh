@@ -1,8 +1,9 @@
 package com.dipxinh.identity.internal.application.exception;
 
-public class SlugAlreadyExistsException extends RuntimeException {
-    public SlugAlreadyExistsException(String message)
-    {
-        super(message);
+import com.dipxinh.shared.exception.ConflictException;
+
+public class SlugAlreadyExistsException extends ConflictException {
+    public SlugAlreadyExistsException(String message) {
+        super("SHOP_SLUG_ALREADY_EXISTS", message);
     }
 }
