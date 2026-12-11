@@ -4,7 +4,7 @@ import com.dipxinh.identity.internal.application.service.AuthService;
 import com.dipxinh.identity.internal.application.service.ShopService;
 import com.dipxinh.identity.internal.domain.AppUser;
 import com.dipxinh.identity.internal.security.UserPrincipal;
-import com.dipxinh.identity.internal.web.dto.ShopResponse;
+import com.dipxinh.identity.internal.web.dto.MyShopResponse;
 import com.dipxinh.identity.internal.web.dto.UserProfileResponse;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -38,11 +38,19 @@ public class MeController {
     }
 
     @GetMapping("/shops")
-    public ResponseEntity<List<ShopResponse>> getMyShops(@AuthenticationPrincipal UserPrincipal principal)
-    {
-        var shop = shopService.getMyShops(principal.userId());
-        var response = shop.stream()
-            .map(s -> new ShopResponse(s.id(), s.slug(), s.name(), s.status(), s.ownerUserId(), s.createdAt()))
+    public ResponseEntity<List<MyShopResponse>>
+    getMyShops(@AuthenticationPrincipal UserPrincipal principal) {
+        var response = shopService.getMyShopsWithRole(principal.userId())
+            .stream()
+            .map(item -> new MyShopResponse(
+                item.shop().id(),
+                item.shop().slug(),
+                item.shop().name(),
+                item.shop().status(),
+                item.shop().ownerUserId(),
+                item.roleCode(),
+                item.shop().createdAt()
+            ))
             .toList();
 
         return ResponseEntity.ok(response);

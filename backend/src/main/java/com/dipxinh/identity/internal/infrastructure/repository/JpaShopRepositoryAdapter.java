@@ -67,6 +67,14 @@ public class JpaShopRepositoryAdapter implements ShopRepository {
             .toList();
     }
 
+    @Override
+    public List<Shop> findAll() {
+        return repository.findAllByOrderByCreatedAtDesc()
+            .stream()
+            .map(this::toDomain)
+            .toList();
+    }
+
     private Shop toDomain(ShopEntity entity)
     {
         return new Shop(
