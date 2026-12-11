@@ -45,6 +45,8 @@ app:
     csrf:
       require-origin: ${AUTH_REQUIRE_ORIGIN:false}
     platform-admin-emails: ${PLATFORM_ADMIN_EMAILS:admin@dipxinh.vn}
+  media:
+    upload-dir: ${MEDIA_UPLOAD_DIR:uploads}
 
 springdoc:
   swagger-ui:

@@ -13,6 +13,8 @@ public record Product(
     boolean supportsRental,
     boolean supportsSale,
     boolean isPublished,
+    String includedAccessories,
+    String images,
     Instant createdAt
 ) {
 }
