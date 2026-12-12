@@ -4,7 +4,6 @@ import { AlertCircle, CheckCircle2, Store } from 'lucide-react';
 import { useAuth } from '@/domains/auth';
 import { shopApi, type BackendShopResponse } from '@/domains/tenant';
 import { ApiClientError } from '@/shared/http';
-import { demoStore } from '@/devtools/demo-store';
 import type { Shop } from '@/shared/model/domain';
 import {
   Button,
@@ -95,10 +94,19 @@ export const CreateShopDialog: React.FC<CreateShopDialogProps> = ({
       let createdShop: BackendShopResponse;
 
       try {
-        createdShop = await shopApi.createShop({
-          name: trimmedName,
-          slug: normalizedSlug,
-        });
+        createdShop = await shopApi.createShop(
+          {
+            name: trimmedName,
+            slug: normalizedSlug,
+          },
+          {
+            phone: phone.trim() || '0901 000 000',
+            address: address.trim() || 'TP. Hồ Chí Minh, Việt Nam',
+            description:
+              description.trim() || 'Cửa hàng bán và cho thuê trang phục sự kiện.',
+            accentColor,
+          }
+        );
       } catch (err) {
         if (err instanceof ApiClientError) {
           if (err.status === 409) {
@@ -107,45 +115,13 @@ export const CreateShopDialog: React.FC<CreateShopDialogProps> = ({
           if (err.status === 401 || err.status === 403) {
             throw new Error('Phiên đăng nhập đã hết hạn hoặc bạn không có quyền tạo cửa hàng.');
           }
-          if (err.isNetworkError) {
-            const fallback = demoStore.createShop({
-              name: trimmedName,
-              slug: normalizedSlug,
-              phone: phone.trim() || '0901 000 000',
-              address: address.trim() || 'TP. Hồ Chí Minh, Việt Nam',
-              description:
-                description.trim() || 'Cửa hàng bán và cho thuê trang phục sự kiện.',
-              accentColor,
-              plan: 'TRIAL',
-              bannerUrl: '/images/demo/hero-fashion-rental.jpg',
-            });
-            createdShop = {
-              id: fallback.id,
-              name: fallback.name,
-              slug: fallback.slug,
-              status: 'ACTIVE',
-              ownerUserId: 'local-user',
-              createdAt: new Date().toISOString(),
-            };
-          } else {
-            throw new Error(err.message || 'Không thể tạo cửa hàng.');
-          }
+          throw new Error(err.message || 'Không thể tạo cửa hàng.');
         } else if (err instanceof Error) {
           throw err;
         } else {
           throw new Error('Lỗi không xác định khi tạo cửa hàng.');
         }
       }
-
-      demoStore.syncBackendShops([createdShop]);
-      demoStore.updateShopSettings(createdShop.id, {
-        phone: phone.trim() || '0901 000 000',
-        address: address.trim() || 'TP. Hồ Chí Minh, Việt Nam',
-        description:
-          description.trim() || 'Cửa hàng bán và cho thuê trang phục sự kiện.',
-        accentColor,
-      });
-      demoStore.setShop(createdShop.id);
 
       onCreateShop?.({
         name: trimmedName,
