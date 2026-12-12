@@ -1,5 +1,7 @@
 package com.dipxinh.identity.api;
 
+import java.math.BigDecimal;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -16,7 +18,27 @@ public interface ShopDirectory {
         int postReturnBufferHours
     ) {}
 
+    record ShopOperationalInfo(
+        UUID id,
+        String slug,
+        String name,
+        boolean storeEnabled,
+        int postReturnBufferHours,
+        int lateReturnGraceMinutes,
+        BigDecimal shippingFee,
+        BigDecimal freeShippingThreshold,
+        String bankAccountInfo,
+        String businessHours,
+        String timeZone
+    ) {}
+
     Optional<PublicShopInfo> findActiveStorefrontBySlug(String slug);
 
+    Optional<ShopOperationalInfo> findActiveStorefrontOperationalBySlug(String slug);
+
+    Optional<ShopOperationalInfo> findOperationalInfoByShopId(UUID shopId);
+
     Optional<Integer> findProductLimit(UUID shopId);
+
+    List<UUID> findActiveStaffUserIds(UUID shopId);
 }
