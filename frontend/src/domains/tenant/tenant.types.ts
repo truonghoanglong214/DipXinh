@@ -10,6 +10,7 @@ export interface BackendShopResponse {
   name: string;
   status: ShopLifecycleStatus;
   ownerUserId: string;
+  roleCode?: 'OWNER' | 'MANAGER' | 'STAFF';
   createdAt: string;
 }
 
@@ -19,47 +20,64 @@ export interface CreateShopDto {
 }
 
 export interface ShopSettingsDto {
-  phone: string;
-  address: string;
-  description: string;
-  accentColor: string;
-  businessHoursOpen: string; // HH:mm e.g. "08:30"
-  businessHoursClose: string; // HH:mm e.g. "21:30"
-  // Rules 1A–8A operational configuration
-  verificationSlaMinutes: number; // 1A default 180
-  autoHoldMaxItems: number; // 2A default 5
-  pickupNoShowHours: number; // 3A default 6
-  durationMode: RentalDurationMode; // 4A
-  lateReturnGraceMinutes: number; // 4A default 60
-  turnaroundBufferHours: number; // R6A default 24
-  alterationPreBufferHours: number; // 8A default 24
-  managerEarlyRefundCap: number; // 5A / X1C (VND)
-  fittingSlotMinutes: number; // 8A default 30
-  localDeliveryFee: number; // S6A
-  freeShippingThreshold: number; // S6A
+  currency?: string;
+  timeZone?: string;
+  storeEnabled?: boolean;
+  storefrontTheme?: string;
+  businessHours?: string;
+  bankAccountInfo?: string;
+  postReturnBufferHours: number;
+  lateReturnGraceMinutes: number;
+  shippingFee: number;
+  freeShippingThreshold: number | null;
+  // Optional UI convenience fields
+  phone?: string;
+  address?: string;
+  description?: string;
+  accentColor?: string;
+  businessHoursOpen?: string;
+  businessHoursClose?: string;
+  fittingSlotMinutes?: number;
+  fittingCapacity?: number;
   bankAccountName?: string;
   bankAccountNumber?: string;
   bankName?: string;
 }
 
 export interface SubscriptionQuotaSummary {
-  planCode: 'TRIAL' | 'STARTER' | 'GROWTH';
+  planCode: 'TRIAL' | 'PRO' | 'STARTER' | 'GROWTH' | string;
   planName: string;
   status: SubscriptionStatus;
+  startsAt?: string;
   endsAt: string;
-  qrUsed: number;
-  qrLimit: number;
+  productUsed: number;
+  productLimit: number;
   staffUsed: number;
   staffLimit: number;
 }
 
 export interface ShopInvitationItem {
   id: string;
+  shopId?: string;
   email: string;
-  role: Extract<DomainRole, 'SHOP_MANAGER' | 'SHOP_STAFF'>;
+  roleCode: 'MANAGER' | 'STAFF';
   status: 'PENDING' | 'ACCEPTED' | 'REVOKED' | 'EXPIRED';
-  invitedAt: string;
+  createdAt: string;
   expiresAt: string;
+  acceptedAt?: string | null;
+  inviteToken?: string | null;
 }
 
-export type TenantMember = StaffMember;
+export interface ShopMemberItem {
+  id: string;
+  shopId: string;
+  userId: string;
+  email: string;
+  displayName: string;
+  roleCode: 'OWNER' | 'MANAGER' | 'STAFF';
+  roleDisplayName: string;
+  status: 'ACTIVE' | 'DISABLED' | string;
+  joinedAt: string;
+}
+
+export type TenantMember = ShopMemberItem;

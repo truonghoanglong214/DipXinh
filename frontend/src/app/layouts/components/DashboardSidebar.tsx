@@ -65,19 +65,19 @@ export function buildDashboardNavItems(
     },
     {
       id: 'schedule',
-      label: 'Lịch khả dụng & Thử đồ',
+      label: 'Lịch trống & Thử đồ',
       path: `/dashboard/${shopSlug}/schedule`,
       icon: <CalendarClock className="w-4 h-4" />,
     },
     {
       id: 'inventory',
-      label: 'Sản phẩm & Kho QR',
+      label: 'Sản phẩm & Tồn kho',
       path: `/dashboard/${shopSlug}/inventory`,
       icon: <Package className="w-4 h-4" />,
     },
     {
       id: 'finance',
-      label: isStaff ? 'Thu tiền & Sự cố' : 'Tài chính, Cọc & Sự cố',
+      label: isStaff ? 'Thu tiền' : 'Tài chính & Cọc',
       path: `/dashboard/${shopSlug}/finance`,
       icon: <Wallet className="w-4 h-4" />,
     },
@@ -118,14 +118,14 @@ export const DashboardSidebar: React.FC<DashboardSidebarProps> = ({
 }) => {
   const { primary, settings } = buildDashboardNavItems(shop.slug, currentRole, pendingOrdersCount);
 
-  const qrPercent =
-    quota && quota.qrLimit > 0
-      ? Math.min(100, Math.round((quota.qrUsed / quota.qrLimit) * 100))
+  const productPercent =
+    quota && quota.productLimit > 0
+      ? Math.min(100, Math.round((quota.productUsed / quota.productLimit) * 100))
       : 0;
   const quotaBarColor =
-    quota?.status === 'RESTRICTED' || quota?.status === 'SUSPENDED' || qrPercent >= 100
+    quota?.status === 'RESTRICTED' || quota?.status === 'SUSPENDED' || productPercent >= 100
       ? 'bg-status-danger'
-      : quota?.status === 'GRACE_PERIOD' || qrPercent >= 80
+      : quota?.status === 'GRACE_PERIOD' || productPercent >= 80
         ? 'bg-status-warning'
         : 'bg-primary';
 
@@ -328,12 +328,12 @@ export const DashboardSidebar: React.FC<DashboardSidebarProps> = ({
             <div className="w-full bg-surface-hover rounded-full h-1.5 overflow-hidden">
               <div
                 className={cn('h-full rounded-full transition-all duration-300', quotaBarColor)}
-                style={{ width: `${qrPercent}%` }}
+                style={{ width: `${productPercent}%` }}
               />
             </div>
             <div className="text-[10px] text-ink-muted font-mono tabular-nums flex items-center justify-between">
               <span>
-                QR: {quota.qrUsed}/{quota.qrLimit}
+                SP: {quota.productUsed}/{quota.productLimit}
               </span>
               <span>
                 NV: {quota.staffUsed}/{quota.staffLimit}

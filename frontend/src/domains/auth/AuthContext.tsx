@@ -86,6 +86,13 @@ const ACCEPTED_OFFLINE_PASSWORDS = new Set([
   'Admin@123456',
 ]);
 
+function mapShopRoleCode(roleCode?: 'OWNER' | 'MANAGER' | 'STAFF', fallbackRole: UserRole = 'ROLE_SHOP_OWNER'): UserRole {
+  if (roleCode === 'OWNER') return 'ROLE_SHOP_OWNER';
+  if (roleCode === 'MANAGER') return 'ROLE_SHOP_MANAGER';
+  if (roleCode === 'STAFF') return 'ROLE_SHOP_STAFF';
+  return fallbackRole;
+}
+
 export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -133,6 +140,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
               demoStore.syncBackendShops(backendShops);
               authenticatedUser.shopIds = backendShops.map((s) => s.id);
               authenticatedUser.currentShopSlug = backendShops[0].slug;
+              authenticatedUser.role = mapShopRoleCode(backendShops[0].roleCode, authenticatedUser.role);
               demoStore.setShop(backendShops[0].id);
             }
           } catch {
@@ -140,7 +148,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
           }
 
           setUser(authenticatedUser);
-          demoStore.setRole(mapAuthRoleToDomainRole(role));
+          demoStore.setRole(mapAuthRoleToDomainRole(authenticatedUser.role));
         }
       } catch {
         setUser(null);
@@ -213,6 +221,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
             demoStore.syncBackendShops(backendShops);
             authenticatedUser.shopIds = backendShops.map((s) => s.id);
             authenticatedUser.currentShopSlug = backendShops[0].slug;
+            authenticatedUser.role = mapShopRoleCode(backendShops[0].roleCode, authenticatedUser.role);
             demoStore.setShop(backendShops[0].id);
           }
         } catch {
@@ -220,7 +229,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         }
 
         setUser(authenticatedUser);
-        demoStore.setRole(mapAuthRoleToDomainRole(role));
+        demoStore.setRole(mapAuthRoleToDomainRole(authenticatedUser.role));
         return authenticatedUser;
       }
 

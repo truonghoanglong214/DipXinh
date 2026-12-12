@@ -13,7 +13,6 @@ import {
 import { authApi, useAuth } from '@/domains/auth';
 import { shopApi } from '@/domains/tenant';
 import { ApiClientError } from '@/shared/http';
-import { demoStore } from '@/devtools/demo-store';
 import { Button, FormField, Input } from '@/shared/ui';
 
 function toSlug(raw: string): string {
@@ -89,8 +88,10 @@ export function RegisterPage() {
       let targetSlug = slug;
       if (!offlineMode) {
         try {
-          const created = await shopApi.createShop({ name: trimmedShopName, slug });
-          demoStore.syncBackendShops([created]);
+          const created = await shopApi.createShop(
+            { name: trimmedShopName, slug },
+            { phone: phone.trim() || '0901 000 000' }
+          );
           targetSlug = created.slug;
           await refreshShops().catch(() => {});
           switchShop(targetSlug);
@@ -101,17 +102,11 @@ export function RegisterPage() {
           return;
         }
       } else {
-        const localShop = demoStore.createShop({
-          name: trimmedShopName,
-          slug,
-          phone: phone.trim() || '0901 000 000',
-          address: 'TP. Hồ Chí Minh, Việt Nam',
-          description: 'Cửa hàng bán và cho thuê trang phục trên nền tảng DịpXinh.',
-          accentColor: '#713F4B',
-          plan: 'TRIAL',
-          bannerUrl: '/images/demo/hero-fashion-rental.jpg',
-        });
-        targetSlug = localShop.slug;
+        const created = await shopApi.createShop(
+          { name: trimmedShopName, slug },
+          { phone: phone.trim() || '0901 000 000' }
+        );
+        targetSlug = created.slug;
       }
 
       setSuccessMsg('Khởi tạo tài khoản & cửa hàng Trial 14 ngày thành công!');

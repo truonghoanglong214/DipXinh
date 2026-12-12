@@ -1,10 +1,24 @@
 import { apiClient, ApiClientError } from '@/shared/http';
 import type {
   AuthSessionItem,
+  ChangePasswordRequestDto,
   LoginRequestDto,
   LoginResponseDto,
   RegisterRequestDto,
 } from './auth.types';
+
+interface BackendSessionItem {
+  id: string;
+  clientLabel?: string;
+  deviceLabel?: string;
+  ipAddress?: string;
+  userAgent?: string;
+  createdAt: string;
+  lastUsedAt: string;
+  absoluteExpiresAt?: string;
+  expiresAt?: string;
+  isCurrent: boolean;
+}
 
 const DEMO_FALLBACK_ENABLED = import.meta.env.VITE_ENABLE_DEMO_FALLBACK !== 'false';
 
@@ -63,7 +77,17 @@ export const authApi = {
 
   listMySessions: async (): Promise<AuthSessionItem[]> => {
     try {
-      return await apiClient.get<AuthSessionItem[]>('/v1/me/sessions');
+      const rows = await apiClient.get<BackendSessionItem[]>('/v1/auth/sessions');
+      return rows.map((s) => ({
+        id: s.id,
+        deviceLabel: s.clientLabel || s.deviceLabel || 'Thiết bị đăng nhập',
+        ipAddress: s.ipAddress,
+        userAgent: s.userAgent,
+        createdAt: s.createdAt,
+        lastUsedAt: s.lastUsedAt,
+        expiresAt: s.absoluteExpiresAt || s.expiresAt || s.createdAt,
+        isCurrent: Boolean(s.isCurrent),
+      }));
     } catch (err) {
       if (DEMO_FALLBACK_ENABLED && err instanceof ApiClientError && (err.isNetworkError || err.status === 404 || err.status === 401)) {
         return [...localFallbackSessions];
@@ -74,7 +98,7 @@ export const authApi = {
 
   revokeSession: async (sessionId: string): Promise<void> => {
     try {
-      await apiClient.delete(`/v1/me/sessions/${encodeURIComponent(sessionId)}`);
+      await apiClient.delete(`/v1/auth/sessions/${encodeURIComponent(sessionId)}`);
     } catch (err) {
       if (DEMO_FALLBACK_ENABLED && err instanceof ApiClientError && (err.isNetworkError || err.status === 404 || err.status === 401)) {
         localFallbackSessions = localFallbackSessions.filter((s) => s.id !== sessionId);
@@ -86,10 +110,21 @@ export const authApi = {
 
   revokeOtherSessions: async (): Promise<void> => {
     try {
-      await apiClient.post('/v1/me/sessions/revoke-others', {});
+      await apiClient.post('/v1/auth/logout-all', {});
     } catch (err) {
       if (DEMO_FALLBACK_ENABLED && err instanceof ApiClientError && (err.isNetworkError || err.status === 404 || err.status === 401)) {
         localFallbackSessions = localFallbackSessions.filter((s) => s.isCurrent);
+        return;
+      }
+      throw err;
+    }
+  },
+
+  changePassword: async (payload: ChangePasswordRequestDto): Promise<void> => {
+    try {
+      await apiClient.post('/v1/auth/change-password', payload);
+    } catch (err) {
+      if (DEMO_FALLBACK_ENABLED && err instanceof ApiClientError && (err.isNetworkError || err.status === 404)) {
         return;
       }
       throw err;

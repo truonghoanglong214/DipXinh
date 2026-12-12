@@ -40,12 +40,17 @@ export interface RegisterRequestDto {
 export interface AuthSessionItem {
   id: string;
   deviceLabel: string;
-  ipAddress: string;
-  userAgent: string;
+  ipAddress?: string;
+  userAgent?: string;
   createdAt: string;
   lastUsedAt: string;
   expiresAt: string;
   isCurrent: boolean;
+}
+
+export interface ChangePasswordRequestDto {
+  currentPassword: string;
+  newPassword: string;
 }
 
 export interface AuthState {
