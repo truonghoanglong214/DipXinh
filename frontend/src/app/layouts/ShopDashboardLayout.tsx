@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Outlet, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { AlertTriangle } from 'lucide-react';
 import { useAuth } from '@/domains/auth';
+import { reportingApi, type NotificationDto } from '@/domains/reporting';
 import { shopApi, type SubscriptionQuotaSummary } from '@/domains/tenant';
 import { demoStore } from '@/devtools/demo-store';
 import { CreateShopDialog } from '@/features/dashboard/customers-staff/CreateShopDialog';
@@ -32,6 +33,8 @@ export const ShopDashboardLayout: React.FC = () => {
   const [isQuickLookupOpen, setIsQuickLookupOpen] = useState(false);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [quota, setQuota] = useState<SubscriptionQuotaSummary | null>(null);
+  const [notifications, setNotifications] = useState<NotificationDto[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
   const [isCollapsed, setIsCollapsed] = useState<boolean>(() => {
     try {
       return window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === 'true';
@@ -68,7 +71,7 @@ export const ShopDashboardLayout: React.FC = () => {
   useEffect(() => {
     let active = true;
     shopApi
-      .getSubscriptionQuota(shop.slug)
+      .getSubscriptionQuota(shop.id)
       .then((summary) => {
         if (active) setQuota(summary);
       })
@@ -76,7 +79,23 @@ export const ShopDashboardLayout: React.FC = () => {
     return () => {
       active = false;
     };
-  }, [shop.slug, storeState.rentalUnits.length, storeState.staffMembers.length]);
+  }, [shop.id, storeState.products.length, storeState.staffMembers.length]);
+
+  useEffect(() => {
+    let active = true;
+    reportingApi
+      .listNotifications(shop.id)
+      .then((res) => {
+        if (active) {
+          setNotifications(res.items);
+          setUnreadCount(res.unreadCount);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [shop.id, location.pathname]);
 
   const toggleCollapse = () => {
     setIsCollapsed((prev) => {
@@ -99,51 +118,16 @@ export const ShopDashboardLayout: React.FC = () => {
   );
 
   const liveAlerts = useMemo<DashboardAlertSummary[]>(() => {
-    const list: DashboardAlertSummary[] = [];
-    if (pendingOrdersCount > 0) {
-      list.push({
-        id: 'pending-orders',
-        label: `${pendingOrdersCount} đơn thuê đang chờ duyệt / đối soát cọc`,
-        path: `/dashboard/${shop.slug}/orders`,
-      });
+    if (notifications.length > 0) {
+      return notifications.slice(0, 8).map((n) => ({
+        id: n.id,
+        label: `${n.title}${n.message ? ` — ${n.message}` : ''}`,
+        path: n.targetPath || `/dashboard/${shop.slug}/orders`,
+        unread: n.unread,
+      }));
     }
-
-    const shopProductIds = new Set(
-      storeState.products.filter((p) => p.shopId === shop.id).map((p) => p.id)
-    );
-    const washingCount = storeState.rentalUnits.filter(
-      (u) =>
-        shopProductIds.has(u.productId) &&
-        (u.physicalStatus === 'WASHING' || u.physicalStatus === 'MAINTENANCE')
-    ).length;
-    if (washingCount > 0) {
-      list.push({
-        id: 'readiness-units',
-        label: `${washingCount} mã QR đang chờ giặt hấp / bảo dưỡng`,
-        path: `/dashboard/${shop.slug}/inventory`,
-      });
-    }
-
-    const fittingsCount = storeState.fittings.filter(
-      (f) => f.shopId === shop.id && f.status === 'SCHEDULED'
-    ).length;
-    if (fittingsCount > 0) {
-      list.push({
-        id: 'scheduled-fittings',
-        label: `${fittingsCount} lịch hẹn thử đồ sắp tới tại showroom`,
-        path: `/dashboard/${shop.slug}/schedule`,
-      });
-    }
-
-    return list;
-  }, [
-    pendingOrdersCount,
-    shop.id,
-    shop.slug,
-    storeState.fittings,
-    storeState.products,
-    storeState.rentalUnits,
-  ]);
+    return [];
+  }, [notifications, shop.slug]);
 
   const breadcrumbs = useMemo<BreadcrumbItem[]>(() => {
     const items: BreadcrumbItem[] = [{ label: shop.name, path: `/dashboard/${shop.slug}` }];
@@ -237,6 +221,21 @@ export const ShopDashboardLayout: React.FC = () => {
           currentRole={currentRole}
           breadcrumbs={breadcrumbs}
           alerts={liveAlerts}
+          unreadCount={unreadCount}
+          onAlertClick={(alert) => {
+            if (alert.unread) {
+              setNotifications((prev) =>
+                prev.map((n) => (n.id === alert.id ? { ...n, unread: false } : n))
+              );
+              setUnreadCount((c) => Math.max(0, c - 1));
+              reportingApi.markNotificationRead(shop.id, alert.id).catch(() => {});
+            }
+          }}
+          onMarkAllRead={() => {
+            setNotifications((prev) => prev.map((n) => ({ ...n, unread: false })));
+            setUnreadCount(0);
+            reportingApi.markAllNotificationsRead(shop.id).catch(() => {});
+          }}
           onOpenMobileSidebar={() => setIsMobileSidebarOpen(true)}
           onOpenQuickLookup={() => setIsQuickLookupOpen(true)}
           onLogout={() => logout().then(() => navigate('/login'))}
@@ -255,7 +254,7 @@ export const ShopDashboardLayout: React.FC = () => {
         )}
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1440px] w-full mx-auto">
-          <Outlet context={{ shop }} />
+          <Outlet context={{ shop, currentRole }} />
         </main>
       </div>
 

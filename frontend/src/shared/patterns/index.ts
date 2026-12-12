@@ -2,5 +2,4 @@
 export * from './AuditConfirmDialog';
 export * from './PageHeader';
 export * from './FilterToolbar';
-export * from './QrScannerInput';
 export * from './MoneySummaryList';

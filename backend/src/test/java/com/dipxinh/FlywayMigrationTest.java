@@ -52,17 +52,17 @@ class FlywayMigrationTest {
             .validateOnMigrate(true)
             .load();
 
-        // 3. Áp dụng lần đầu: V1 đến V9
+        // 3. Áp dụng lần đầu: V1 đến V13
         var firstMigration = flyway.migrate();
 
-        assertEquals(9, firstMigration.migrationsExecuted,
-            "Expected 9 migrations on an empty database");
+        assertEquals(13, firstMigration.migrationsExecuted,
+            "Expected 13 migrations on an empty database");
 
         // 4. Kiểm tra schema thật trong PostgreSQL
         try (Connection connection =
                  DriverManager.getConnection(jdbcUrl, username, password)) {
 
-            assertEquals(9, count(connection, """
+            assertEquals(13, count(connection, """
                     SELECT COUNT(*)
                     FROM flyway_schema_history
                     WHERE success = TRUE
@@ -85,6 +85,24 @@ class FlywayMigrationTest {
 
             assertTrue(exists(connection,
                 "SELECT to_regclass('public.outbox_events') IS NOT NULL"));
+
+            assertTrue(exists(connection,
+                "SELECT to_regclass('public.shop_invitations') IS NOT NULL"));
+
+            assertTrue(exists(connection,
+                "SELECT to_regclass('public.rental_stock') IS NOT NULL"));
+
+            assertTrue(exists(connection,
+                "SELECT to_regclass('public.order_idempotency_keys') IS NOT NULL"));
+
+            assertTrue(exists(connection,
+                "SELECT to_regclass('public.sale_orders') IS NOT NULL"));
+
+            assertTrue(exists(connection,
+                "SELECT to_regclass('public.sale_order_items') IS NOT NULL"));
+
+            assertTrue(exists(connection,
+                "SELECT to_regclass('public.sale_idempotency_keys') IS NOT NULL"));
 
             // Extension chống overlap của PostgreSQL
             assertTrue(exists(connection, """

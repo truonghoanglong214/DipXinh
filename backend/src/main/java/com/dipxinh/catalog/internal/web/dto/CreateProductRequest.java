@@ -1,5 +1,6 @@
 package com.dipxinh.catalog.internal.web.dto;
 
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
@@ -9,25 +10,21 @@ import java.util.UUID;
 public record CreateProductRequest(
     UUID categoryId,
 
-    @NotBlank(message = "Mã SKU sản phẩm không được để trống")
-    @Size(max = 80, message = "Mã SKU không được quá 80 ký tự")
+    @NotBlank(message = "Mã SKU không được để trống")
+    @Size(max = 80)
     String sku,
 
     @NotBlank(message = "Tên sản phẩm không được để trống")
-    @Size(max = 220, message = "Tên sản phẩm không được quá 220 ký tự")
+    @Size(max = 220)
     String title,
 
     String description,
     boolean supportsRental,
     boolean supportsSale,
     boolean isPublished,
-    List<CreateVariantDto> variants
-) {
-    public record CreateVariantDto(
-        @NotBlank(message = "Mã SKU biến thể không được để trống")
-        String variantSku,
-        String sizeLabel,
-        String colorLabel,
-        String garmentMeasurements
-    ) {}
-}
+    String includedAccessories,
+    String images,
+
+    @Valid
+    List<VariantRequest> variants
+) {}

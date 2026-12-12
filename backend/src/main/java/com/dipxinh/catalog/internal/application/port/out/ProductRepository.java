@@ -11,5 +11,7 @@ public interface ProductRepository {
     Optional<Product> findById(UUID id);
     Optional<Product> findByShopIdAndId(UUID shopId, UUID id);
     List<Product> findAllByShopId(UUID shopId);
+    List<Product> findAllByShopIdAndIsPublishedTrue(UUID shopId);
     boolean existsByShopIdAndSku(UUID shopId, String sku);
+    long countByShopId(UUID shopId);
 }

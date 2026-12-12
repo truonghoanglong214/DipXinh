@@ -28,7 +28,9 @@ public class JpaProductRepositoryAdapter implements ProductRepository {
                 product.description(),
                 product.supportsRental(),
                 product.supportsSale(),
-                product.isPublished()
+                product.isPublished(),
+                product.includedAccessories(),
+                product.images()
             );
         } else {
             entity = new ProductEntity(
@@ -39,7 +41,10 @@ public class JpaProductRepositoryAdapter implements ProductRepository {
                 product.description(),
                 product.supportsRental(),
                 product.supportsSale(),
-                product.isPublished()
+                product.isPublished(),
+                product.includedAccessories(),
+                product.images(),
+                product.createdAt()
             );
         }
         ProductEntity saved = repository.save(entity);
@@ -58,7 +63,14 @@ public class JpaProductRepositoryAdapter implements ProductRepository {
 
     @Override
     public List<Product> findAllByShopId(UUID shopId) {
-        return repository.findAllByShopId(shopId).stream()
+        return repository.findAllByShopIdOrderByCreatedAtDesc(shopId).stream()
+            .map(this::toDomain)
+            .toList();
+    }
+
+    @Override
+    public List<Product> findAllByShopIdAndIsPublishedTrue(UUID shopId) {
+        return repository.findAllByShopIdAndIsPublishedTrueOrderByCreatedAtDesc(shopId).stream()
             .map(this::toDomain)
             .toList();
     }
@@ -66,6 +78,11 @@ public class JpaProductRepositoryAdapter implements ProductRepository {
     @Override
     public boolean existsByShopIdAndSku(UUID shopId, String sku) {
         return repository.existsByShopIdAndSku(shopId, sku);
+    }
+
+    @Override
+    public long countByShopId(UUID shopId) {
+        return repository.countByShopId(shopId);
     }
 
     private Product toDomain(ProductEntity entity) {
@@ -79,6 +96,8 @@ public class JpaProductRepositoryAdapter implements ProductRepository {
             entity.isSupportsRental(),
             entity.isSupportsSale(),
             entity.isPublished(),
+            entity.getIncludedAccessories(),
+            entity.getImages(),
             entity.getCreatedAt()
         );
     }

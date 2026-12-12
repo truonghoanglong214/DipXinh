@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
+  KeyRound,
   Laptop,
   LogOut,
   RefreshCw,
@@ -11,7 +12,17 @@ import {
 } from 'lucide-react';
 import { authApi, useAuth, type AuthSessionItem } from '@/domains/auth';
 import { PageHeader } from '@/shared/patterns';
-import { Badge, Button, Card, CardContent, ConfirmDialog, LoadingState, useToast } from '@/shared/ui';
+import {
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  ConfirmDialog,
+  FormField,
+  Input,
+  LoadingState,
+  useToast,
+} from '@/shared/ui';
 import { formatDateTimeVi } from '@/shared/utils';
 
 /**
@@ -27,6 +38,12 @@ export const AccountSessionsPage: React.FC = () => {
   const [revokingId, setRevokingId] = useState<string | null>(null);
   const [confirmRevokeSession, setConfirmRevokeSession] = useState<AuthSessionItem | null>(null);
   const [confirmRevokeAll, setConfirmRevokeAll] = useState(false);
+
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [isChangingPassword, setIsChangingPassword] = useState(false);
 
   const loadSessions = async () => {
     setIsLoading(true);
@@ -78,6 +95,33 @@ export const AccountSessionsPage: React.FC = () => {
     } finally {
       setRevokingId(null);
       setConfirmRevokeAll(false);
+    }
+  };
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPasswordError(null);
+    if (newPassword.length < 6) {
+      setPasswordError('Mật khẩu mới phải có ít nhất 6 ký tự.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPasswordError('Mật khẩu xác nhận chưa khớp.');
+      return;
+    }
+    setIsChangingPassword(true);
+    try {
+      await authApi.changePassword({ currentPassword, newPassword });
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      toast.success('Đổi mật khẩu thành công', {
+        description: 'Các phiên đăng nhập cũ sẽ được yêu cầu xác thực lại.',
+      });
+    } catch (err) {
+      setPasswordError(err instanceof Error ? err.message : 'Đổi mật khẩu thất bại.');
+    } finally {
+      setIsChangingPassword(false);
     }
   };
 
@@ -168,7 +212,7 @@ export const AccountSessionsPage: React.FC = () => {
                             )}
                           </div>
                           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-muted">
-                            <span className="font-mono">IP: {session.ipAddress}</span>
+                            {session.ipAddress && <span className="font-mono">IP: {session.ipAddress}</span>}
                             <span>Hoạt động gần nhất: {formatDateTimeVi(session.lastUsedAt)}</span>
                           </div>
                           <p className="text-[11px] text-ink-subtle">
@@ -195,6 +239,59 @@ export const AccountSessionsPage: React.FC = () => {
                 })}
               </ul>
             )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardContent className="p-5 sm:p-6">
+            <div className="flex items-center gap-2.5 mb-4">
+              <KeyRound className="w-4 h-4 text-primary" />
+              <h2 className="text-sm font-semibold text-ink">Đổi mật khẩu tài khoản</h2>
+            </div>
+            <form onSubmit={handleChangePassword} className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
+              <FormField label="Mật khẩu hiện tại" required>
+                <Input
+                  id="current-password"
+                  type="password"
+                  autoComplete="current-password"
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                  required
+                />
+              </FormField>
+              <FormField label="Mật khẩu mới" required>
+                <Input
+                  id="new-password"
+                  type="password"
+                  autoComplete="new-password"
+                  minLength={6}
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  required
+                />
+              </FormField>
+              <FormField label="Nhập lại mật khẩu mới" required>
+                <Input
+                  id="confirm-password"
+                  type="password"
+                  autoComplete="new-password"
+                  minLength={6}
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  required
+                />
+              </FormField>
+              {passwordError && (
+                <p role="alert" className="sm:col-span-3 text-xs text-status-danger-text">
+                  {passwordError}
+                </p>
+              )}
+              <div className="sm:col-span-3 flex justify-end">
+                <Button type="submit" variant="primary" size="sm" isLoading={isChangingPassword}>
+                  Cập nhật mật khẩu
+                </Button>
+              </div>
+            </form>
           </CardContent>
         </Card>
 

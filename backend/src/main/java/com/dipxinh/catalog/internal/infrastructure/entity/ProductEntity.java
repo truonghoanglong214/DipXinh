@@ -1,6 +1,9 @@
 package com.dipxinh.catalog.internal.infrastructure.entity;
 
 import jakarta.persistence.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
+
 import java.time.Instant;
 import java.util.UUID;
 
@@ -42,6 +45,14 @@ public class ProductEntity {
     @Column(name = "is_published", nullable = false)
     private boolean isPublished = false;
 
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "included_accessories", nullable = false, columnDefinition = "jsonb")
+    private String includedAccessories = "[]";
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "images", nullable = false, columnDefinition = "jsonb")
+    private String images = "[]";
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt = Instant.now();
 
@@ -55,7 +66,10 @@ public class ProductEntity {
         String description,
         boolean supportsRental,
         boolean supportsSale,
-        boolean isPublished
+        boolean isPublished,
+        String includedAccessories,
+        String images,
+        Instant createdAt
     ) {
         this.shopId = shopId;
         this.categoryId = categoryId;
@@ -65,7 +79,9 @@ public class ProductEntity {
         this.supportsRental = supportsRental;
         this.supportsSale = supportsSale;
         this.isPublished = isPublished;
-        this.createdAt = Instant.now();
+        this.includedAccessories = includedAccessories != null ? includedAccessories : "[]";
+        this.images = images != null ? images : "[]";
+        this.createdAt = createdAt != null ? createdAt : Instant.now();
     }
 
     public void update(
@@ -74,7 +90,9 @@ public class ProductEntity {
         String description,
         boolean supportsRental,
         boolean supportsSale,
-        boolean isPublished
+        boolean isPublished,
+        String includedAccessories,
+        String images
     ) {
         this.categoryId = categoryId;
         this.title = title;
@@ -82,6 +100,12 @@ public class ProductEntity {
         this.supportsRental = supportsRental;
         this.supportsSale = supportsSale;
         this.isPublished = isPublished;
+        if (includedAccessories != null) {
+            this.includedAccessories = includedAccessories;
+        }
+        if (images != null) {
+            this.images = images;
+        }
     }
 
     public UUID getId() { return id; }
@@ -93,5 +117,7 @@ public class ProductEntity {
     public boolean isSupportsRental() { return supportsRental; }
     public boolean isSupportsSale() { return supportsSale; }
     public boolean isPublished() { return isPublished; }
+    public String getIncludedAccessories() { return includedAccessories; }
+    public String getImages() { return images; }
     public Instant getCreatedAt() { return createdAt; }
 }

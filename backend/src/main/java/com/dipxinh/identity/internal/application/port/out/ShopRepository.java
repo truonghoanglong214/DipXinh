@@ -12,4 +12,5 @@ public interface ShopRepository {
     Optional<Shop> findBySlug(String slug);
     boolean existsBySlug(String slug);
     List<Shop> findAllByOwnerUserId(UUID ownerUserId);
+    List<Shop> findAll();
 }

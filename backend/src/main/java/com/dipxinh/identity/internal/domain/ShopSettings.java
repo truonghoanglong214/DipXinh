@@ -1,5 +1,6 @@
 package com.dipxinh.identity.internal.domain;
 
+import java.math.BigDecimal;
 import java.util.UUID;
 
 public record ShopSettings(
@@ -7,11 +8,21 @@ public record ShopSettings(
     String currency,
     String timeZone,
     boolean storeEnabled,
-    String storefrontTheme
+    String storefrontTheme,
+    String businessHours,
+    String bankAccountInfo,
+    int postReturnBufferHours,
+    int lateReturnGraceMinutes,
+    BigDecimal shippingFee,
+    BigDecimal freeShippingThreshold
 ) {
     public static final String DEFAULT_CURRENCY = "VND";
     public static final String DEFAULT_TIME_ZONE = "Asia/Ho_Chi_Minh";
-    public static final String DEFAULT_STOREFRONT_THEME = "{\"primaryColor\": \"#713F4B\", \"accentColor\": \"#A46877\", \"fontFamily\": \"Inter\"}";
+    public static final String DEFAULT_STOREFRONT_THEME = "{\"primaryColor\": \"#713F4B\", \"accentColor\": \"#A46877\", \"fontFamily\": \"Be Vietnam Pro\"}";
+    public static final String DEFAULT_BUSINESS_HOURS = "{\"open\": \"09:00\", \"close\": \"21:00\"}";
+    public static final String DEFAULT_BANK_ACCOUNT_INFO = "{}";
+    public static final int DEFAULT_POST_RETURN_BUFFER_HOURS = 24;
+    public static final int DEFAULT_LATE_RETURN_GRACE_MINUTES = 60;
 
     public static ShopSettings defaultSettings(UUID shopId) {
         return new ShopSettings(
@@ -19,7 +30,13 @@ public record ShopSettings(
             DEFAULT_CURRENCY,
             DEFAULT_TIME_ZONE,
             true,
-            DEFAULT_STOREFRONT_THEME
+            DEFAULT_STOREFRONT_THEME,
+            DEFAULT_BUSINESS_HOURS,
+            DEFAULT_BANK_ACCOUNT_INFO,
+            DEFAULT_POST_RETURN_BUFFER_HOURS,
+            DEFAULT_LATE_RETURN_GRACE_MINUTES,
+            BigDecimal.ZERO,
+            null
         );
     }
 }

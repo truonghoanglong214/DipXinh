@@ -32,6 +32,11 @@ const AccountSessionsPage = lazy(() =>
     default: m.AccountSessionsPage,
   }))
 );
+const CustomerOrdersPage = lazy(() =>
+  import('@/features/storefront/customer-orders/CustomerOrdersPage').then((m) => ({
+    default: m.CustomerOrdersPage,
+  }))
+);
 const UIShowcasePage = lazy(() =>
   import('@/devtools/UIShowcasePage').then((m) => ({ default: m.UIShowcasePage }))
 );
@@ -64,6 +69,14 @@ export const AppRouter: React.FC = () => {
             element={
               <ProtectedRoute>
                 <AccountSessionsPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/account/orders"
+            element={
+              <ProtectedRoute>
+                <CustomerOrdersPage />
               </ProtectedRoute>
             }
           />

@@ -12,8 +12,7 @@ import java.util.UUID;
 public class JpaShopSettingsRepositoryAdapter implements ShopSettingRepository {
     private final SpringDataShopSettingsRepository settingsRepository;
 
-    public JpaShopSettingsRepositoryAdapter(SpringDataShopSettingsRepository settingsRepository)
-    {
+    public JpaShopSettingsRepositoryAdapter(SpringDataShopSettingsRepository settingsRepository) {
         this.settingsRepository = settingsRepository;
     }
 
@@ -25,7 +24,13 @@ public class JpaShopSettingsRepositoryAdapter implements ShopSettingRepository {
                     settings.currency(),
                     settings.timeZone(),
                     settings.storeEnabled(),
-                    settings.storefrontTheme()
+                    settings.storefrontTheme(),
+                    settings.businessHours(),
+                    settings.bankAccountInfo(),
+                    settings.postReturnBufferHours(),
+                    settings.lateReturnGraceMinutes(),
+                    settings.shippingFee(),
+                    settings.freeShippingThreshold()
                 );
                 return existing;
             })
@@ -34,7 +39,13 @@ public class JpaShopSettingsRepositoryAdapter implements ShopSettingRepository {
                 settings.currency(),
                 settings.timeZone(),
                 settings.storeEnabled(),
-                settings.storefrontTheme()
+                settings.storefrontTheme(),
+                settings.businessHours(),
+                settings.bankAccountInfo(),
+                settings.postReturnBufferHours(),
+                settings.lateReturnGraceMinutes(),
+                settings.shippingFee(),
+                settings.freeShippingThreshold()
             ));
 
         ShopSettingsEntity saved = settingsRepository.save(entity);
@@ -57,7 +68,13 @@ public class JpaShopSettingsRepositoryAdapter implements ShopSettingRepository {
             entity.getCurrency(),
             entity.getTimeZone(),
             entity.isStoreEnabled(),
-            entity.getStorefrontTheme()
+            entity.getStorefrontTheme(),
+            entity.getBusinessHours(),
+            entity.getBankAccountInfo(),
+            entity.getPostReturnBufferHours(),
+            entity.getLateReturnGraceMinutes(),
+            entity.getShippingFee(),
+            entity.getFreeShippingThreshold()
         );
     }
 }

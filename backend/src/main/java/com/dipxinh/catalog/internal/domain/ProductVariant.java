@@ -1,5 +1,6 @@
 package com.dipxinh.catalog.internal.domain;
 
+import java.math.BigDecimal;
 import java.util.UUID;
 
 public record ProductVariant(
@@ -9,6 +10,12 @@ public record ProductVariant(
     String variantSku,
     String sizeLabel,
     String colorLabel,
-    String garmentMeasurements
+    String garmentMeasurements,
+    BigDecimal rentalBasePrice,
+    int rentalBaseDays,
+    BigDecimal rentalExtraDayPrice,
+    BigDecimal securityDepositAmount,
+    BigDecimal salePrice,
+    BigDecimal compareAtSalePrice
 ) {
 }

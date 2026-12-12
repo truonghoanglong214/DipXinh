@@ -1,0 +1,393 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { CheckCircle2, PackageCheck, Plus, XCircle } from 'lucide-react';
+import { SALE_STATUS_META, salesApi, type SaleOrderDto } from '@/domains/sales';
+import { FilterToolbar, MoneySummaryList } from '@/shared/patterns';
+import {
+  Badge,
+  Button,
+  DataTable,
+  Drawer,
+  FormField,
+  Textarea,
+  useToast,
+  type DataTableColumn,
+} from '@/shared/ui';
+import { formatDateTimeVi, formatVnd } from '@/shared/utils';
+import { PosSaleDrawer } from './PosSaleDrawer';
+
+export interface SaleOrdersTabProps {
+  shopId: string;
+  canCancelPaid?: boolean;
+  isPosOpen?: boolean;
+  onClosePos?: () => void;
+  onOpenPos?: () => void;
+}
+
+const SALE_STATUS_CHIPS = [
+  { id: 'ALL', label: 'Tất cả' },
+  { id: 'PENDING_PAYMENT', label: 'Chờ thanh toán' },
+  { id: 'PAID', label: 'Đã thu tiền' },
+  { id: 'COMPLETED', label: 'Đã giao hàng' },
+  { id: 'CANCELLED', label: 'Đã hủy' },
+  { id: 'EXPIRED', label: 'Hết hạn' },
+];
+
+export const SaleOrdersTab: React.FC<SaleOrdersTabProps> = ({
+  shopId,
+  canCancelPaid = true,
+  isPosOpen = false,
+  onClosePos,
+  onOpenPos,
+}) => {
+  const { toast } = useToast();
+  const [orders, setOrders] = useState<SaleOrderDto[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [search, setSearch] = useState('');
+  const [selectedOrder, setSelectedOrder] = useState<SaleOrderDto | null>(null);
+  const [cancelReason, setCancelReason] = useState('');
+  const [actionLoading, setActionLoading] = useState(false);
+
+  const loadOrders = useCallback(async () => {
+    setIsLoading(true);
+    try {
+      const list = await salesApi.listShopOrders(shopId);
+      setOrders(list);
+    } catch (err) {
+      toast.error('Không thể tải danh sách đơn bán hàng', {
+        description: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      setIsLoading(false);
+    }
+  }, [shopId, toast]);
+
+  useEffect(() => {
+    loadOrders();
+  }, [loadOrders]);
+
+  const filteredOrders = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return orders.filter((o) => {
+      if (statusFilter !== 'ALL' && o.status !== statusFilter) return false;
+      if (!q) return true;
+      return (
+        o.publicCode.toLowerCase().includes(q) ||
+        (o.customer?.name || '').toLowerCase().includes(q) ||
+        (o.customer?.phone || '').toLowerCase().includes(q) ||
+        o.items.some((i) => i.productTitle.toLowerCase().includes(q))
+      );
+    });
+  }, [orders, search, statusFilter]);
+
+  const chipsWithCount = useMemo(
+    () =>
+      SALE_STATUS_CHIPS.map((c) => ({
+        ...c,
+        count: c.id === 'ALL' ? orders.length : orders.filter((o) => o.status === c.id).length,
+      })),
+    [orders]
+  );
+
+  const updateOrderInState = (updated: SaleOrderDto) => {
+    setOrders((prev) => prev.map((o) => (o.id === updated.id ? updated : o)));
+    setSelectedOrder(updated);
+  };
+
+  const handleConfirmPayment = async () => {
+    if (!selectedOrder) return;
+    setActionLoading(true);
+    try {
+      const updated = await salesApi.confirmPayment(shopId, selectedOrder.id, {
+        paymentMethod: selectedOrder.paymentMethod || 'BANK_TRANSFER',
+      });
+      updateOrderInState(updated);
+      toast.success(`Đã xác nhận thanh toán & trừ tồn kho cho ${updated.publicCode}`);
+    } catch (err) {
+      toast.error('Không thể xác nhận thanh toán', {
+        description: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleComplete = async () => {
+    if (!selectedOrder) return;
+    setActionLoading(true);
+    try {
+      const updated = await salesApi.completeOrder(shopId, selectedOrder.id);
+      updateOrderInState(updated);
+      toast.success(`Đã đánh dấu giao hàng hoàn tất cho ${updated.publicCode}`);
+    } catch (err) {
+      toast.error('Không thể hoàn tất đơn bán', {
+        description: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleCancel = async () => {
+    if (!selectedOrder) return;
+    setActionLoading(true);
+    try {
+      const updated = await salesApi.cancelOrder(
+        shopId,
+        selectedOrder.id,
+        cancelReason.trim() || undefined
+      );
+      updateOrderInState(updated);
+      setCancelReason('');
+      toast.success(`Đã hủy đơn bán ${updated.publicCode}`);
+    } catch (err) {
+      toast.error('Không thể hủy đơn bán', {
+        description: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const columns: DataTableColumn<SaleOrderDto>[] = [
+    {
+      id: 'code',
+      header: 'Mã đơn mua',
+      isMobilePrimary: true,
+      cell: (row) => (
+        <div>
+          <span className="font-mono text-xs font-semibold text-primary block">
+            {row.publicCode}
+          </span>
+          <span className="text-[11px] text-ink-muted">
+            {row.channel === 'IN_STORE_POS' ? 'Quầy POS' : 'Storefront'}
+          </span>
+        </div>
+      ),
+    },
+    {
+      id: 'customer',
+      header: 'Khách hàng',
+      cell: (row) => (
+        <div>
+          <p className="text-xs font-medium text-ink">{row.customer?.name || 'Khách lẻ'}</p>
+          <p className="text-[11px] font-mono text-ink-muted">{row.customer?.phone || '—'}</p>
+        </div>
+      ),
+    },
+    {
+      id: 'items',
+      header: 'Sản phẩm mua',
+      cell: (row) => (
+        <div className="max-w-[220px]">
+          <p className="text-xs text-ink truncate">
+            {row.items[0]?.productTitle || 'Trang phục'}
+            {row.items.length > 1 ? ` (+${row.items.length - 1})` : ''}
+          </p>
+          <p className="text-[11px] text-ink-muted">
+            {row.items.reduce((s, i) => s + i.quantity, 0)} sản phẩm
+          </p>
+        </div>
+      ),
+    },
+    {
+      id: 'total',
+      header: 'Tổng tiền',
+      align: 'right',
+      cell: (row) => (
+        <div className="font-mono tabular-nums">
+          <p className="text-xs font-semibold text-ink">{formatVnd(row.totalAmount)}</p>
+          <p className="text-[11px] text-ink-muted">Đã thu: {formatVnd(row.paidAmount)}</p>
+        </div>
+      ),
+    },
+    {
+      id: 'status',
+      header: 'Trạng thái',
+      cell: (row) => {
+        const meta = SALE_STATUS_META[row.status] || SALE_STATUS_META.PENDING_PAYMENT;
+        return (
+          <div className="flex flex-col items-start gap-1">
+            <Badge tone={meta.tone} size="sm" withDot>
+              {meta.label}
+            </Badge>
+            {row.status === 'PENDING_PAYMENT' && row.transferReportedAt && (
+              <span className="text-[10px] font-medium text-status-info-text">
+                Khách đã báo CK
+              </span>
+            )}
+          </div>
+        );
+      },
+    },
+  ];
+
+  const canCancelSelected =
+    selectedOrder &&
+    selectedOrder.status !== 'CANCELLED' &&
+    selectedOrder.status !== 'EXPIRED' &&
+    (selectedOrder.status === 'PENDING_PAYMENT' || canCancelPaid);
+
+  return (
+    <div className="space-y-4">
+      <FilterToolbar
+        searchValue={search}
+        onSearchChange={setSearch}
+        searchPlaceholder="Tìm mã đơn mua (DXM-...), tên hoặc SĐT khách..."
+        filters={chipsWithCount}
+        activeFilterId={statusFilter}
+        onFilterChange={setStatusFilter}
+        extraControls={
+          onOpenPos ? (
+            <Button
+              variant="primary"
+              size="sm"
+              leftIcon={<Plus className="w-3.5 h-3.5" />}
+              onClick={onOpenPos}
+            >
+              Bán tại quầy POS
+            </Button>
+          ) : undefined
+        }
+      />
+
+      <DataTable
+        columns={columns}
+        data={filteredOrders}
+        getRowKey={(r) => r.id}
+        isLoading={isLoading}
+        onRowClick={(row) => setSelectedOrder(row)}
+        emptyTitle="Chưa có đơn bán hàng nào"
+        emptyDescription="Đơn mua online từ Storefront hoặc đơn bán tại quầy POS sẽ hiển thị tại đây."
+      />
+
+      <Drawer
+        isOpen={Boolean(selectedOrder)}
+        onClose={() => setSelectedOrder(null)}
+        side="right"
+        size="md"
+        mobileSheet
+        title={selectedOrder ? `Đơn bán ${selectedOrder.publicCode}` : 'Chi tiết đơn bán'}
+        description={selectedOrder ? formatDateTimeVi(selectedOrder.createdAt) : undefined}
+      >
+        {selectedOrder && (
+          <div className="space-y-5">
+            <div className="flex items-center justify-between gap-2 pb-3 border-b border-border-default">
+              <Badge
+                tone={(SALE_STATUS_META[selectedOrder.status] || SALE_STATUS_META.PENDING_PAYMENT).tone}
+                withDot
+              >
+                {(SALE_STATUS_META[selectedOrder.status] || SALE_STATUS_META.PENDING_PAYMENT).label}
+              </Badge>
+              <span className="text-xs font-mono text-ink-muted">
+                {selectedOrder.channel === 'IN_STORE_POS' ? 'Quầy POS' : 'Storefront Online'}
+              </span>
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-surface-subtle border border-border-default text-xs space-y-1">
+              <p className="font-semibold text-ink">{selectedOrder.customer?.name || 'Khách lẻ'}</p>
+              <p className="font-mono text-ink-muted">{selectedOrder.customer?.phone || '—'}</p>
+              {selectedOrder.deliveryAddress && (
+                <p className="text-ink-muted">Giao đến: {selectedOrder.deliveryAddress}</p>
+              )}
+              {selectedOrder.transferProofRef && (
+                <p className="font-mono text-primary">Mã GD khách báo: {selectedOrder.transferProofRef}</p>
+              )}
+            </div>
+
+            <ul className="divide-y divide-border-subtle text-xs">
+              {selectedOrder.items.map((item) => (
+                <li key={item.id} className="py-2.5 flex items-center justify-between gap-2">
+                  <div>
+                    <p className="font-medium text-ink">{item.productTitle}</p>
+                    <p className="text-[11px] text-ink-muted">
+                      Size {item.sizeLabel || 'Free'} × {item.quantity}
+                    </p>
+                  </div>
+                  <span className="font-mono font-semibold text-ink tabular-nums">
+                    {formatVnd(item.lineTotal)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+
+            <MoneySummaryList
+              items={[
+                { id: 'sub', label: 'Tạm tính', amount: selectedOrder.subtotalAmount },
+                { id: 'ship', label: 'Phí giao hàng', amount: selectedOrder.shippingFee, tone: 'muted' },
+                {
+                  id: 'total',
+                  label: 'Tổng cộng',
+                  amount: selectedOrder.totalAmount,
+                  tone: 'primary',
+                  isTotal: true,
+                  isDividerBefore: true,
+                },
+              ]}
+            />
+
+            <div className="space-y-2.5 pt-2">
+              {selectedOrder.status === 'PENDING_PAYMENT' && (
+                <Button
+                  variant="primary"
+                  size="md"
+                  className="w-full"
+                  isLoading={actionLoading}
+                  leftIcon={<CheckCircle2 className="w-4 h-4" />}
+                  onClick={handleConfirmPayment}
+                >
+                  Xác Nhận Đã Nhận Tiền & Trừ Kho
+                </Button>
+              )}
+
+              {selectedOrder.status === 'PAID' && (
+                <Button
+                  variant="primary"
+                  size="md"
+                  className="w-full"
+                  isLoading={actionLoading}
+                  leftIcon={<PackageCheck className="w-4 h-4" />}
+                  onClick={handleComplete}
+                >
+                  Đánh Dấu Đã Giao Hàng Hoàn Tất
+                </Button>
+              )}
+
+              {canCancelSelected && (
+                <div className="pt-3 border-t border-border-default space-y-2">
+                  <FormField label="Lý do hủy đơn (nếu hủy đơn đã thu tiền sẽ tự động hoàn tồn kho)">
+                    <Textarea
+                      rows={2}
+                      value={cancelReason}
+                      onChange={(e) => setCancelReason(e.target.value)}
+                      placeholder="Khách đổi ý, hết size, sai thông tin..."
+                    />
+                  </FormField>
+                  <Button
+                    variant="destructive"
+                    size="sm"
+                    className="w-full"
+                    isLoading={actionLoading}
+                    leftIcon={<XCircle className="w-4 h-4" />}
+                    onClick={handleCancel}
+                  >
+                    Hủy Đơn Bán
+                  </Button>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </Drawer>
+
+      {onClosePos && (
+        <PosSaleDrawer
+          shopId={shopId}
+          isOpen={isPosOpen}
+          onClose={onClosePos}
+          onCreated={(created) => setOrders((prev) => [created, ...prev])}
+        />
+      )}
+    </div>
+  );
+};

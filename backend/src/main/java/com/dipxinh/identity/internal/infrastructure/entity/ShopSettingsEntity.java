@@ -3,6 +3,8 @@ package com.dipxinh.identity.internal.infrastructure.entity;
 import jakarta.persistence.*;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
+
+import java.math.BigDecimal;
 import java.util.UUID;
 
 @Entity
@@ -27,6 +29,26 @@ public class ShopSettingsEntity {
     @Column(name = "storefront_theme", nullable = false, columnDefinition = "jsonb")
     private String storefrontTheme = "{}";
 
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "business_hours", nullable = false, columnDefinition = "jsonb")
+    private String businessHours = "{\"open\":\"09:00\",\"close\":\"21:00\"}";
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "bank_account_info", nullable = false, columnDefinition = "jsonb")
+    private String bankAccountInfo = "{}";
+
+    @Column(name = "post_return_buffer_hours", nullable = false)
+    private int postReturnBufferHours = 24;
+
+    @Column(name = "late_return_grace_minutes", nullable = false)
+    private int lateReturnGraceMinutes = 60;
+
+    @Column(name = "shipping_fee", nullable = false, precision = 14, scale = 2)
+    private BigDecimal shippingFee = BigDecimal.ZERO;
+
+    @Column(name = "free_shipping_threshold", precision = 14, scale = 2)
+    private BigDecimal freeShippingThreshold;
+
     protected ShopSettingsEntity() {}
 
     public ShopSettingsEntity(
@@ -34,25 +56,49 @@ public class ShopSettingsEntity {
         String currency,
         String timeZone,
         boolean storeEnabled,
-        String storefrontTheme
+        String storefrontTheme,
+        String businessHours,
+        String bankAccountInfo,
+        int postReturnBufferHours,
+        int lateReturnGraceMinutes,
+        BigDecimal shippingFee,
+        BigDecimal freeShippingThreshold
     ) {
         this.shopId = shopId;
         this.currency = currency != null ? currency : "VND";
         this.timeZone = timeZone != null ? timeZone : "Asia/Ho_Chi_Minh";
         this.storeEnabled = storeEnabled;
         this.storefrontTheme = storefrontTheme != null ? storefrontTheme : "{}";
+        this.businessHours = businessHours != null ? businessHours : "{\"open\":\"09:00\",\"close\":\"21:00\"}";
+        this.bankAccountInfo = bankAccountInfo != null ? bankAccountInfo : "{}";
+        this.postReturnBufferHours = postReturnBufferHours;
+        this.lateReturnGraceMinutes = lateReturnGraceMinutes;
+        this.shippingFee = shippingFee != null ? shippingFee : BigDecimal.ZERO;
+        this.freeShippingThreshold = freeShippingThreshold;
     }
 
     public void update(
         String currency,
         String timeZone,
         boolean storeEnabled,
-        String storefrontTheme
+        String storefrontTheme,
+        String businessHours,
+        String bankAccountInfo,
+        int postReturnBufferHours,
+        int lateReturnGraceMinutes,
+        BigDecimal shippingFee,
+        BigDecimal freeShippingThreshold
     ) {
         this.currency = currency;
         this.timeZone = timeZone;
         this.storeEnabled = storeEnabled;
         this.storefrontTheme = storefrontTheme;
+        this.businessHours = businessHours;
+        this.bankAccountInfo = bankAccountInfo;
+        this.postReturnBufferHours = postReturnBufferHours;
+        this.lateReturnGraceMinutes = lateReturnGraceMinutes;
+        this.shippingFee = shippingFee != null ? shippingFee : BigDecimal.ZERO;
+        this.freeShippingThreshold = freeShippingThreshold;
     }
 
     public UUID getShopId() { return shopId; }
@@ -60,4 +106,10 @@ public class ShopSettingsEntity {
     public String getTimeZone() { return timeZone; }
     public boolean isStoreEnabled() { return storeEnabled; }
     public String getStorefrontTheme() { return storefrontTheme; }
+    public String getBusinessHours() { return businessHours; }
+    public String getBankAccountInfo() { return bankAccountInfo; }
+    public int getPostReturnBufferHours() { return postReturnBufferHours; }
+    public int getLateReturnGraceMinutes() { return lateReturnGraceMinutes; }
+    public BigDecimal getShippingFee() { return shippingFee; }
+    public BigDecimal getFreeShippingThreshold() { return freeShippingThreshold; }
 }

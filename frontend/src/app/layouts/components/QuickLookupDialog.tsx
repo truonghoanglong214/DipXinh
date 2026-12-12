@@ -4,7 +4,8 @@ import {
   ArrowRight,
   CalendarClock,
   ClipboardList,
-  QrCode,
+  Package,
+  Plus,
   Search,
   User,
   Wallet,
@@ -21,8 +22,8 @@ export interface QuickLookupDialogProps {
 }
 
 /**
- * Global Command & QR Quick Lookup (`Cmd+K` / `Ctrl+K`) inside Shop Dashboard.
- * Searches across active shop's Rental Orders, QR Units, and Customer Profiles.
+ * Global Command Quick Lookup (`Cmd+K` / `Ctrl+K`) inside Shop Dashboard.
+ * Searches across active shop's Rental Orders, Products/Variants, and Customer Profiles.
  */
 export const QuickLookupDialog: React.FC<QuickLookupDialogProps> = ({
   isOpen,
@@ -44,11 +45,8 @@ export const QuickLookupDialog: React.FC<QuickLookupDialogProps> = ({
 
   const results = useMemo(() => {
     if (!normalizedQuery) {
-      return { orders: [], units: [], customers: [] };
+      return { orders: [], products: [], customers: [] };
     }
-
-    const shopProducts = state.products.filter((p) => p.shopId === shop.id);
-    const productById = new Map(shopProducts.map((p) => [p.id, p]));
 
     const orders = state.orders
       .filter(
@@ -56,24 +54,18 @@ export const QuickLookupDialog: React.FC<QuickLookupDialogProps> = ({
           o.shopId === shop.id &&
           (o.code.toLowerCase().includes(normalizedQuery) ||
             o.customer.name.toLowerCase().includes(normalizedQuery) ||
-            o.customer.phone.replace(/\s+/g, '').includes(normalizedQuery.replace(/\s+/g, '')) ||
-            o.items.some((item) =>
-              (item.assignedQrCode || '').toLowerCase().includes(normalizedQuery)
-            ))
+            o.customer.phone.replace(/\s+/g, '').includes(normalizedQuery.replace(/\s+/g, '')))
       )
       .slice(0, 5);
 
-    const units = state.rentalUnits
-      .filter((u) => {
-        const prod = productById.get(u.productId);
-        if (!prod) return false;
-        return (
-          u.qrCode.toLowerCase().includes(normalizedQuery) ||
-          prod.title.toLowerCase().includes(normalizedQuery) ||
-          u.color.toLowerCase().includes(normalizedQuery)
-        );
-      })
-      .map((unit) => ({ unit, productTitle: productById.get(unit.productId)?.title || '' }))
+    const products = state.products
+      .filter(
+        (p) =>
+          p.shopId === shop.id &&
+          (p.title.toLowerCase().includes(normalizedQuery) ||
+            p.category.toLowerCase().includes(normalizedQuery) ||
+            p.id.toLowerCase().includes(normalizedQuery))
+      )
       .slice(0, 5);
 
     const customers = state.customers
@@ -86,11 +78,11 @@ export const QuickLookupDialog: React.FC<QuickLookupDialogProps> = ({
       )
       .slice(0, 4);
 
-    return { orders, units, customers };
-  }, [normalizedQuery, shop.id, state.customers, state.orders, state.products, state.rentalUnits]);
+    return { orders, products, customers };
+  }, [normalizedQuery, shop.id, state.customers, state.orders, state.products]);
 
   const totalMatches =
-    results.orders.length + results.units.length + results.customers.length;
+    results.orders.length + results.products.length + results.customers.length;
 
   const go = (path: string) => {
     onClose();
@@ -103,7 +95,7 @@ export const QuickLookupDialog: React.FC<QuickLookupDialogProps> = ({
       onClose={onClose}
       maxWidth="lg"
       initialFocusRef={inputRef}
-      title="Tra cứu nhanh QR, Đơn thuê & Khách hàng"
+      title="Tra cứu nhanh Đơn thuê, Sản phẩm & Khách hàng"
       description={`Phạm vi cửa hàng: ${shop.name} · Phím tắt ⌘K / Ctrl+K`}
     >
       <div className="space-y-4">
@@ -111,7 +103,7 @@ export const QuickLookupDialog: React.FC<QuickLookupDialogProps> = ({
           ref={inputRef}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Nhập mã QR (VD: DX-AUR-01), mã đơn (ORD-8801), tên hoặc SĐT khách..."
+          placeholder="Nhập mã đơn (DXR-...), tên sản phẩm, SKU, tên hoặc SĐT khách..."
           leftIcon={<Search className="w-4 h-4 text-primary" />}
         />
 
@@ -123,12 +115,12 @@ export const QuickLookupDialog: React.FC<QuickLookupDialogProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <button
                 type="button"
-                onClick={() => go(`/dashboard/${shop.slug}/orders?mode=fulfilment`)}
+                onClick={() => go(`/dashboard/${shop.slug}/orders?action=walkin`)}
                 className="flex items-center justify-between p-3 rounded-lg border border-border-default bg-surface-subtle hover:bg-surface-hover text-left transition-colors cursor-pointer"
               >
                 <span className="flex items-center gap-2.5 text-xs font-medium text-ink">
-                  <QrCode className="w-4 h-4 text-primary" />
-                  Mở Trạm Quét Giao / Nhận Trả QR
+                  <Plus className="w-4 h-4 text-primary" />
+                  Tạo Đơn Thuê Tại Quầy (Walk-in)
                 </span>
                 <ArrowRight className="w-3.5 h-3.5 text-ink-muted" />
               </button>
@@ -139,7 +131,7 @@ export const QuickLookupDialog: React.FC<QuickLookupDialogProps> = ({
               >
                 <span className="flex items-center gap-2.5 text-xs font-medium text-ink">
                   <CalendarClock className="w-4 h-4 text-primary" />
-                  Kiểm tra Lịch Khả Dụng &amp; Thử Đồ
+                  Lịch Trống &amp; Lịch Thử Đồ
                 </span>
                 <ArrowRight className="w-3.5 h-3.5 text-ink-muted" />
               </button>
@@ -150,18 +142,29 @@ export const QuickLookupDialog: React.FC<QuickLookupDialogProps> = ({
               >
                 <span className="flex items-center gap-2.5 text-xs font-medium text-ink">
                   <ClipboardList className="w-4 h-4 text-primary" />
-                  Danh sách Đơn Thuê &amp; Duyệt Cọc
+                  Danh sách Đơn Thuê &amp; Giao Trả
+                </span>
+                <ArrowRight className="w-3.5 h-3.5 text-ink-muted" />
+              </button>
+              <button
+                type="button"
+                onClick={() => go(`/dashboard/${shop.slug}/inventory`)}
+                className="flex items-center justify-between p-3 rounded-lg border border-border-default bg-surface-subtle hover:bg-surface-hover text-left transition-colors cursor-pointer"
+              >
+                <span className="flex items-center gap-2.5 text-xs font-medium text-ink">
+                  <Package className="w-4 h-4 text-primary" />
+                  Sản Phẩm &amp; Tồn Kho Thuê/Bán
                 </span>
                 <ArrowRight className="w-3.5 h-3.5 text-ink-muted" />
               </button>
               <button
                 type="button"
                 onClick={() => go(`/dashboard/${shop.slug}/finance`)}
-                className="flex items-center justify-between p-3 rounded-lg border border-border-default bg-surface-subtle hover:bg-surface-hover text-left transition-colors cursor-pointer"
+                className="sm:col-span-2 flex items-center justify-between p-3 rounded-lg border border-border-default bg-surface-subtle hover:bg-surface-hover text-left transition-colors cursor-pointer"
               >
                 <span className="flex items-center gap-2.5 text-xs font-medium text-ink">
                   <Wallet className="w-4 h-4 text-primary" />
-                  Sổ Cái Tiền Cọc &amp; Đối Soát
+                  Tài Chính, Tiền Cọc &amp; Đối Soát
                 </span>
                 <ArrowRight className="w-3.5 h-3.5 text-ink-muted" />
               </button>
@@ -169,7 +172,7 @@ export const QuickLookupDialog: React.FC<QuickLookupDialogProps> = ({
           </div>
         ) : totalMatches === 0 ? (
           <div className="py-8 text-center text-xs text-ink-muted">
-            Không tìm thấy mã QR, đơn hàng hoặc khách hàng khớp với{' '}
+            Không tìm thấy đơn thuê, sản phẩm hoặc khách hàng khớp với{' '}
             <strong className="text-ink">&ldquo;{query}&rdquo;</strong>.
           </div>
         ) : (
@@ -207,44 +210,32 @@ export const QuickLookupDialog: React.FC<QuickLookupDialogProps> = ({
               </div>
             )}
 
-            {results.units.length > 0 && (
+            {results.products.length > 0 && (
               <div className="space-y-1.5">
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted block">
-                  Mã QR Thực Thể ({results.units.length})
+                  Sản phẩm / Biến thể ({results.products.length})
                 </span>
-                {results.units.map(({ unit, productTitle }) => (
+                {results.products.map((product) => (
                   <button
-                    key={unit.id}
+                    key={product.id}
                     type="button"
                     onClick={() =>
-                      go(`/dashboard/${shop.slug}/inventory?qr=${encodeURIComponent(unit.qrCode)}`)
+                      go(`/dashboard/${shop.slug}/inventory?search=${encodeURIComponent(product.title)}`)
                     }
                     className="w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg border border-border-subtle hover:bg-surface-subtle text-left transition-colors cursor-pointer"
                   >
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
-                        <span className="font-mono text-xs font-semibold text-primary">
-                          {unit.qrCode}
-                        </span>
                         <span className="text-xs font-medium text-ink truncate">
-                          {productTitle}
+                          {product.title}
                         </span>
                       </div>
                       <span className="text-[11px] text-ink-muted block mt-0.5">
-                        Size {unit.size} · {unit.color}
+                        {product.category} · {product.variants?.length || 0} biến thể
                       </span>
                     </div>
-                    <Badge
-                      tone={
-                        unit.physicalStatus === 'READY'
-                          ? 'success'
-                          : unit.physicalStatus === 'RENTED'
-                            ? 'primary'
-                            : 'warning'
-                      }
-                      size="sm"
-                    >
-                      {unit.physicalStatus}
+                    <Badge tone="success" size="sm">
+                      {formatVnd(product.rentalPrice)}
                     </Badge>
                   </button>
                 ))}

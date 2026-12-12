@@ -25,7 +25,13 @@ public class JpaProductVariantRepositoryAdapter implements ProductVariantReposit
             entity.update(
                 variant.sizeLabel(),
                 variant.colorLabel(),
-                variant.garmentMeasurements()
+                variant.garmentMeasurements(),
+                variant.rentalBasePrice(),
+                variant.rentalBaseDays(),
+                variant.rentalExtraDayPrice(),
+                variant.securityDepositAmount(),
+                variant.salePrice(),
+                variant.compareAtSalePrice()
             );
         } else {
             entity = new ProductVariantEntity(
@@ -34,7 +40,13 @@ public class JpaProductVariantRepositoryAdapter implements ProductVariantReposit
                 variant.variantSku(),
                 variant.sizeLabel(),
                 variant.colorLabel(),
-                variant.garmentMeasurements()
+                variant.garmentMeasurements(),
+                variant.rentalBasePrice(),
+                variant.rentalBaseDays(),
+                variant.rentalExtraDayPrice(),
+                variant.securityDepositAmount(),
+                variant.salePrice(),
+                variant.compareAtSalePrice()
             );
         }
         ProductVariantEntity saved = repository.save(entity);
@@ -44,6 +56,18 @@ public class JpaProductVariantRepositoryAdapter implements ProductVariantReposit
     @Override
     public Optional<ProductVariant> findById(UUID id) {
         return repository.findById(id).map(this::toDomain);
+    }
+
+    @Override
+    public Optional<ProductVariant> findByShopIdAndId(UUID shopId, UUID id) {
+        return repository.findByShopIdAndId(shopId, id).map(this::toDomain);
+    }
+
+    @Override
+    public List<ProductVariant> findAllByShopId(UUID shopId) {
+        return repository.findAllByShopId(shopId).stream()
+            .map(this::toDomain)
+            .toList();
     }
 
     @Override
@@ -73,7 +97,13 @@ public class JpaProductVariantRepositoryAdapter implements ProductVariantReposit
             entity.getVariantSku(),
             entity.getSizeLabel(),
             entity.getColorLabel(),
-            entity.getGarmentMeasurements()
+            entity.getGarmentMeasurements(),
+            entity.getRentalBasePrice(),
+            entity.getRentalBaseDays(),
+            entity.getRentalExtraDayPrice(),
+            entity.getSecurityDepositAmount(),
+            entity.getSalePrice(),
+            entity.getCompareAtSalePrice()
         );
     }
 }

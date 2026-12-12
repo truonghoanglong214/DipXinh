@@ -2,7 +2,7 @@ import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button, Badge } from '@/shared/ui';
 import { ShieldAlert, ArrowLeft, RefreshCw, KeyRound, Lock } from 'lucide-react';
-import { demoStore } from '@/shared/demo/demo-store';
+import { demoStore } from '@/devtools/demo-store';
 
 export interface AccessDeniedPageProps {
   requiredRole?: string;

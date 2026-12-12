@@ -11,4 +11,5 @@ public interface SpringDataShopRepository extends JpaRepository<ShopEntity, UUID
     Optional<ShopEntity> findBySlug(String slug);
     boolean existsBySlug(String slug);
     List<ShopEntity> findAllByOwnerUserIdOrderByCreatedAtDesc(UUID ownerUserId);
+    List<ShopEntity> findAllByOrderByCreatedAtDesc();
 }

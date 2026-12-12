@@ -6,7 +6,6 @@ import {
   LogOut,
   Menu,
   Plus,
-  QrCode,
   Search,
   ShieldCheck,
   Store,
@@ -25,6 +24,7 @@ export interface DashboardAlertSummary {
   id: string;
   label: string;
   path: string;
+  unread?: boolean;
 }
 
 export interface DashboardTopBarProps {
@@ -33,6 +33,9 @@ export interface DashboardTopBarProps {
   currentRole: DomainRole;
   breadcrumbs: BreadcrumbItem[];
   alerts: DashboardAlertSummary[];
+  unreadCount?: number;
+  onAlertClick?: (alert: DashboardAlertSummary) => void;
+  onMarkAllRead?: () => void;
   onOpenMobileSidebar: () => void;
   onOpenQuickLookup: () => void;
   onLogout: () => void;
@@ -52,6 +55,9 @@ export const DashboardTopBar: React.FC<DashboardTopBarProps> = ({
   currentRole,
   breadcrumbs,
   alerts,
+  unreadCount = alerts.length,
+  onAlertClick,
+  onMarkAllRead,
   onOpenMobileSidebar,
   onOpenQuickLookup,
   onLogout,
@@ -60,15 +66,30 @@ export const DashboardTopBar: React.FC<DashboardTopBarProps> = ({
 
   const alertMenuItems: PopoverMenuItem[] =
     alerts.length > 0
-      ? alerts.map((alert) => ({
-          id: alert.id,
-          label: alert.label,
-          onClick: () => navigate(alert.path),
-        }))
+      ? [
+          ...alerts.map((alert) => ({
+            id: alert.id,
+            label: alert.unread ? `• ${alert.label}` : alert.label,
+            onClick: () => {
+              onAlertClick?.(alert);
+              navigate(alert.path);
+            },
+          })),
+          ...(onMarkAllRead && unreadCount > 0
+            ? [
+                { id: 'notif-div', label: '', isDivider: true },
+                {
+                  id: 'mark-all-read',
+                  label: 'Đánh dấu tất cả đã đọc',
+                  onClick: () => onMarkAllRead(),
+                },
+              ]
+            : []),
+        ]
       : [
           {
             id: 'empty-alert',
-            label: 'Không có cảnh báo gấp trong ca trực',
+            label: 'Không có thông báo mới',
             disabled: true,
           },
         ];
@@ -135,7 +156,7 @@ export const DashboardTopBar: React.FC<DashboardTopBarProps> = ({
 
       {/* Center / Right: Command & QR Quick Lookup + Walk-in CTA + Alerts + Profile */}
       <div className="flex items-center gap-2 sm:gap-2.5 flex-1 lg:flex-initial justify-end min-w-0">
-        {/* Global Command / QR Search Trigger */}
+        {/* Global Command Quick Lookup Trigger */}
         <button
           type="button"
           onClick={onOpenQuickLookup}
@@ -143,23 +164,12 @@ export const DashboardTopBar: React.FC<DashboardTopBarProps> = ({
         >
           <span className="flex items-center gap-2 min-w-0">
             <Search className="w-3.5 h-3.5 text-primary shrink-0" />
-            <span className="truncate">Tìm QR, mã đơn, SĐT...</span>
+            <span className="truncate">Tìm mã đơn, tên sản phẩm, SĐT...</span>
           </span>
           <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded bg-surface border border-border-default font-mono text-[10px] text-ink-subtle shrink-0">
             ⌘K
           </kbd>
         </button>
-
-        {/* Quick QR Station Icon (Mobile/Tablet convenience) */}
-        <Button
-          variant="outline"
-          size="iconSm"
-          className="sm:hidden shrink-0"
-          aria-label="Mở Trạm Quét QR"
-          onClick={() => navigate(`/dashboard/${shop.slug}/orders?mode=fulfilment`)}
-        >
-          <QrCode className="w-4 h-4 text-primary" />
-        </Button>
 
         {/* Walk-in POS Primary CTA */}
         <Button
@@ -185,8 +195,10 @@ export const DashboardTopBar: React.FC<DashboardTopBarProps> = ({
               className="relative shrink-0"
             >
               <Bell className="w-4 h-4" />
-              {alerts.length > 0 && (
-                <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-status-danger" />
+              {unreadCount > 0 && (
+                <span className="absolute -top-0.5 -right-0.5 min-w-4 h-4 px-1 rounded-full bg-status-danger text-[10px] font-mono font-bold text-white flex items-center justify-center tabular-nums">
+                  {unreadCount > 9 ? '9+' : unreadCount}
+                </span>
               )}
             </Button>
           }
