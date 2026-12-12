@@ -2,12 +2,14 @@ package com.dipxinh.inventory.internal.application.service;
 
 import com.dipxinh.catalog.api.CatalogQueryApi;
 import com.dipxinh.identity.api.ShopDirectory;
+import com.dipxinh.inventory.api.RentalStockApi;
 import com.dipxinh.inventory.internal.application.port.out.RentalBookingOverlapPort;
 import com.dipxinh.inventory.internal.infrastructure.entity.RentalStockId;
 import com.dipxinh.inventory.internal.infrastructure.repository.SpringDataRentalStockRepository;
 import com.dipxinh.shared.exception.BusinessRuleException;
 import com.dipxinh.shared.exception.ResourceNotFoundException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -21,7 +23,7 @@ import java.util.List;
 import java.util.UUID;
 
 @Service
-public class RentalAvailabilityService {
+public class RentalAvailabilityService implements RentalStockApi {
 
     private static final BigDecimal ADVANCE_DEPOSIT_RATE = new BigDecimal("0.30");
 
@@ -106,6 +108,34 @@ public class RentalAvailabilityService {
         );
     }
 
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public int lockAndGetUsableQuantity(UUID shopId, UUID variantId) {
+        rentalStockRepository.ensureRowExists(shopId, variantId);
+        return rentalStockRepository.findForUpdate(shopId, variantId)
+            .map(s -> Math.max(0, s.getQuantityTotal() - s.getQuantityMaintenance()))
+            .orElse(0);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public int computePeakBookedQuantity(
+        UUID shopId,
+        UUID variantId,
+        Instant windowStart,
+        Instant windowEnd,
+        int defaultBufferHours
+    ) {
+        List<RentalBookingOverlapPort.BookedInterval> overlaps = overlapPort.findActiveOverlappingBookings(
+            shopId,
+            variantId,
+            windowStart,
+            windowEnd,
+            defaultBufferHours
+        );
+        return computePeakConcurrency(overlaps, windowStart, windowEnd);
+    }
+
     private VariantAvailability buildVariantAvailability(
         UUID shopId,
         CatalogQueryApi.VariantCatalogInfo v,
@@ -118,29 +148,15 @@ public class RentalAvailabilityService {
             .map(s -> Math.max(0, s.getQuantityTotal() - s.getQuantityMaintenance()))
             .orElse(0);
 
-        List<RentalBookingOverlapPort.BookedInterval> overlaps = overlapPort.findActiveOverlappingBookings(
-            shopId,
-            v.variantId(),
-            windowStart,
-            windowEnd,
-            bufferHours
-        );
-        int peakBookedQty = computePeakConcurrency(overlaps, windowStart, windowEnd);
+        int peakBookedQty = computePeakBookedQuantity(shopId, v.variantId(), windowStart, windowEnd, bufferHours);
         int availableQty = Math.max(0, usableQty - peakBookedQty);
 
         BigDecimal rentalAmount = null;
         BigDecimal advanceDepositAmount = null;
         if (v.rentalBasePrice() != null) {
-            int baseDays = Math.max(1, v.rentalBaseDays());
-            int extraDays = Math.max(0, rentalDays - baseDays);
-            BigDecimal extraDayPrice = v.rentalExtraDayPrice() != null ? v.rentalExtraDayPrice() : BigDecimal.ZERO;
-            rentalAmount = v.rentalBasePrice()
-                .add(extraDayPrice.multiply(BigDecimal.valueOf(extraDays)))
-                .setScale(2, RoundingMode.HALF_UP);
-            advanceDepositAmount = rentalAmount
-                .multiply(ADVANCE_DEPOSIT_RATE)
-                .setScale(0, RoundingMode.HALF_UP)
-                .setScale(2, RoundingMode.HALF_UP);
+            RentalPriceBreakdown breakdown = calculateVariantPricing(v, rentalDays, 1);
+            rentalAmount = breakdown.unitRentalAmount();
+            advanceDepositAmount = breakdown.unitAdvanceDeposit();
         }
 
         return new VariantAvailability(
@@ -160,12 +176,48 @@ public class RentalAvailabilityService {
         );
     }
 
-    private int calculateRentalDays(Instant pickupAt, Instant returnDueAt) {
+    @Override
+    public int calculateRentalDays(Instant pickupAt, Instant returnDueAt) {
         long minutes = Duration.between(pickupAt, returnDueAt).toMinutes();
         if (minutes <= 0) {
             return 1;
         }
         return (int) Math.max(1L, (minutes + 1439L) / 1440L);
+    }
+
+    @Override
+    public RentalPriceBreakdown calculateVariantPricing(
+        CatalogQueryApi.VariantCatalogInfo v,
+        int rentalDays,
+        int quantity
+    ) {
+        if (v.rentalBasePrice() == null) {
+            throw new BusinessRuleException("VARIANT_NOT_RENTABLE", "Biến thể chưa được cấu hình giá cho thuê");
+        }
+        int baseDays = Math.max(1, v.rentalBaseDays());
+        int extraDays = Math.max(0, rentalDays - baseDays);
+        BigDecimal extraDayPrice = v.rentalExtraDayPrice() != null ? v.rentalExtraDayPrice() : BigDecimal.ZERO;
+        BigDecimal unitRentalAmount = v.rentalBasePrice()
+            .add(extraDayPrice.multiply(BigDecimal.valueOf(extraDays)))
+            .setScale(2, RoundingMode.HALF_UP);
+        BigDecimal lineRentalTotal = unitRentalAmount
+            .multiply(BigDecimal.valueOf(quantity))
+            .setScale(2, RoundingMode.HALF_UP);
+        BigDecimal unitAdvanceDeposit = unitRentalAmount
+            .multiply(ADVANCE_DEPOSIT_RATE)
+            .setScale(0, RoundingMode.HALF_UP)
+            .setScale(2, RoundingMode.HALF_UP);
+        BigDecimal unitDeposit = v.securityDepositAmount() != null ? v.securityDepositAmount() : BigDecimal.ZERO;
+        BigDecimal lineDepositTotal = unitDeposit
+            .multiply(BigDecimal.valueOf(quantity))
+            .setScale(2, RoundingMode.HALF_UP);
+        return new RentalPriceBreakdown(
+            rentalDays,
+            unitRentalAmount,
+            lineRentalTotal,
+            unitAdvanceDeposit,
+            lineDepositTotal
+        );
     }
 
     private int computePeakConcurrency(

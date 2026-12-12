@@ -1,6 +1,7 @@
 package com.dipxinh.identity.internal.infrastructure.repository;
 
 import com.dipxinh.identity.internal.application.port.out.ShopProvisioningPort;
+import jakarta.persistence.EntityManager;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -15,13 +16,17 @@ import java.util.UUID;
 public class JdbcShopProvisioningAdapter implements ShopProvisioningPort {
 
     private final JdbcTemplate jdbcTemplate;
+    private final EntityManager entityManager;
 
-    public JdbcShopProvisioningAdapter(JdbcTemplate jdbcTemplate) {
+    public JdbcShopProvisioningAdapter(JdbcTemplate jdbcTemplate, EntityManager entityManager) {
         this.jdbcTemplate = jdbcTemplate;
+        this.entityManager = entityManager;
     }
 
     @Override
     public void initializeDefaultFittingAndSubscription(UUID shopId, Instant now) {
+        // Flush pending JPA entities (shops, roles, memberships) before raw JDBC inserts
+        entityManager.flush();
         jdbcTemplate.update(
             """
             INSERT INTO fitting_policies (shop_id, slot_minutes, capacity, buffer_minutes, schedule_rules)

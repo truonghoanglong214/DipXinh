@@ -5,7 +5,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 import java.sql.Timestamp;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 
@@ -13,9 +15,11 @@ import java.util.UUID;
 public class JdbcRentalBookingOverlapAdapter implements RentalBookingOverlapPort {
 
     private final JdbcTemplate jdbcTemplate;
+    private final Clock clock;
 
-    public JdbcRentalBookingOverlapAdapter(JdbcTemplate jdbcTemplate) {
+    public JdbcRentalBookingOverlapAdapter(JdbcTemplate jdbcTemplate, Clock clock) {
         this.jdbcTemplate = jdbcTemplate;
+        this.clock = clock;
     }
 
     @Override
@@ -26,30 +30,64 @@ public class JdbcRentalBookingOverlapAdapter implements RentalBookingOverlapPort
         Instant windowEnd,
         int defaultBufferHours
     ) {
+        Instant now = Instant.now(clock);
+        Timestamp nowTs = Timestamp.from(now);
+        Timestamp nowPlusBufferTs = Timestamp.from(now.plus(defaultBufferHours, ChronoUnit.HOURS));
         return jdbcTemplate.query(
             """
             SELECT
                 ro.pickup_at AS start_at,
-                (ro.return_due_at + make_interval(hours => ?)) AS end_at,
+                CASE
+                    WHEN ro.status = 'IN_PROGRESS' AND ro.return_due_at < ?
+                        THEN CAST(? AS timestamptz)
+                    ELSE COALESCE(ro.block_end_at, ro.return_due_at + make_interval(hours => ?))
+                END AS end_at,
                 roi.quantity
             FROM rental_order_items roi
             JOIN rental_orders ro
               ON ro.shop_id = roi.shop_id AND ro.id = roi.order_id
             WHERE roi.shop_id = ?
               AND roi.variant_id = ?
-              AND ro.status IN ('PENDING_PAYMENT', 'CONFIRMED', 'IN_PROGRESS')
+              AND (
+                    ro.status IN ('CONFIRMED', 'IN_PROGRESS')
+                    OR (
+                        ro.status = 'PENDING_PAYMENT'
+                        AND (
+                            ro.hold_stage = 'AWAITING_VERIFICATION'
+                            OR (ro.hold_stage = 'AWAITING_TRANSFER' AND ro.hold_expires_at > ?)
+                        )
+                    )
+                    OR (
+                        ro.status = 'COMPLETED'
+                        AND ro.block_end_at IS NOT NULL
+                        AND ro.block_end_at > ?
+                        AND ro.block_end_at > ro.pickup_at
+                    )
+              )
               AND ro.pickup_at < ?
-              AND (ro.return_due_at + make_interval(hours => ?)) > ?
+              AND (
+                    CASE
+                        WHEN ro.status = 'IN_PROGRESS' AND ro.return_due_at < ?
+                            THEN CAST(? AS timestamptz)
+                        ELSE COALESCE(ro.block_end_at, ro.return_due_at + make_interval(hours => ?))
+                    END
+              ) > ?
             """,
             (rs, rowNum) -> new BookedInterval(
                 rs.getTimestamp("start_at").toInstant(),
                 rs.getTimestamp("end_at").toInstant(),
                 rs.getInt("quantity")
             ),
+            nowTs,
+            nowPlusBufferTs,
             defaultBufferHours,
             shopId,
             variantId,
+            nowTs,
+            nowTs,
             Timestamp.from(windowEnd),
+            nowTs,
+            nowPlusBufferTs,
             defaultBufferHours,
             Timestamp.from(windowStart)
         );
