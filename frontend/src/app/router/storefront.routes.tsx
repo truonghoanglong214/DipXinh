@@ -4,19 +4,39 @@ import { Navigate, Route } from 'react-router-dom';
 const StorefrontLayout = lazy(() =>
   import('@/app/layouts/StorefrontLayout').then((m) => ({ default: m.StorefrontLayout }))
 );
-const StorefrontHomeView = lazy(() =>
-  import('@/features/storefront/views/StorefrontHomeView').then((m) => ({
-    default: m.StorefrontHomeView,
+const StorefrontHomePage = lazy(() =>
+  import('@/features/storefront/home/StorefrontHomePage').then((m) => ({
+    default: m.StorefrontHomePage,
   }))
 );
-const StorefrontCatalogView = lazy(() =>
-  import('@/features/storefront/views/StorefrontCatalogView').then((m) => ({
-    default: m.StorefrontCatalogView,
+const StorefrontAboutPage = lazy(() =>
+  import('@/features/storefront/home/StorefrontAboutPage').then((m) => ({
+    default: m.StorefrontAboutPage,
   }))
 );
-const DashboardSubpagePlaceholder = lazy(() =>
-  import('@/features/shop-dashboard/views/ShopDashboardHomeView').then((m) => ({
-    default: m.DashboardSubpagePlaceholder,
+const ProductListPage = lazy(() =>
+  import('@/features/storefront/catalog/ProductListPage').then((m) => ({
+    default: m.ProductListPage,
+  }))
+);
+const ProductDetailPage = lazy(() =>
+  import('@/features/storefront/catalog/ProductDetailPage').then((m) => ({
+    default: m.ProductDetailPage,
+  }))
+);
+const RentCheckoutPage = lazy(() =>
+  import('@/features/storefront/booking/RentCheckoutPage').then((m) => ({
+    default: m.RentCheckoutPage,
+  }))
+);
+const FittingBookingPage = lazy(() =>
+  import('@/features/storefront/booking/FittingBookingPage').then((m) => ({
+    default: m.FittingBookingPage,
+  }))
+);
+const SaleCheckoutPage = lazy(() =>
+  import('@/features/storefront/cart-sales/SaleCheckoutPage').then((m) => ({
+    default: m.SaleCheckoutPage,
   }))
 );
 
@@ -24,26 +44,14 @@ export function renderStorefrontRoutes(defaultShopSlug: string) {
   return (
     <>
       <Route path="/shop/:slug" element={<StorefrontLayout />}>
-        <Route index element={<StorefrontHomeView />} />
-        <Route path="catalog" element={<StorefrontCatalogView />} />
-        <Route
-          path="fitting"
-          element={
-            <DashboardSubpagePlaceholder
-              title="Đặt Lịch Hẹn Thử Đồ Trực Tiếp"
-              description="Chọn ngày và khung giờ để đến showroom thử trang phục trực tiếp cùng nhân viên."
-            />
-          }
-        />
-        <Route
-          path="about"
-          element={
-            <DashboardSubpagePlaceholder
-              title="Về Thương Hiệu Cửa Hàng"
-              description="Câu chuyện thương hiệu, chính sách cọc và quy trình chăm sóc trang phục."
-            />
-          }
-        />
+        <Route index element={<StorefrontHomePage />} />
+        <Route path="products" element={<ProductListPage />} />
+        <Route path="products/:productId" element={<ProductDetailPage />} />
+        <Route path="checkout/rent" element={<RentCheckoutPage />} />
+        <Route path="checkout/buy" element={<SaleCheckoutPage />} />
+        <Route path="catalog" element={<Navigate to="../products" replace />} />
+        <Route path="fitting" element={<FittingBookingPage />} />
+        <Route path="about" element={<StorefrontAboutPage />} />
       </Route>
 
       <Route path="/shop" element={<Navigate to={`/shop/${defaultShopSlug}`} replace />} />

@@ -7,33 +7,43 @@ const ShopDashboardLayout = lazy(() =>
   import('@/app/layouts/ShopDashboardLayout').then((m) => ({ default: m.ShopDashboardLayout }))
 );
 const ShopSelectorPage = lazy(() =>
-  import('@/features/shop-dashboard/pages/ShopSelectorPage').then((m) => ({
+  import('@/features/dashboard/customers-staff/ShopSelectorPage').then((m) => ({
     default: m.ShopSelectorPage,
   }))
 );
-const ShopDashboardHomeView = lazy(() =>
-  import('@/features/shop-dashboard/views/ShopDashboardHomeView').then((m) => ({
-    default: m.ShopDashboardHomeView,
+const TodayDeskPage = lazy(() =>
+  import('@/features/dashboard/overview/TodayDeskPage').then((m) => ({
+    default: m.TodayDeskPage,
   }))
 );
-const DashboardSubpagePlaceholder = lazy(() =>
-  import('@/features/shop-dashboard/views/ShopDashboardHomeView').then((m) => ({
-    default: m.DashboardSubpagePlaceholder,
+const OrdersPage = lazy(() =>
+  import('@/features/dashboard/orders/OrdersPage').then((m) => ({
+    default: m.OrdersPage,
   }))
 );
-const ShopInventoryView = lazy(() =>
-  import('@/features/shop-dashboard/views/inventory/ShopInventoryView').then((m) => ({
-    default: m.ShopInventoryView,
+const InventoryPage = lazy(() =>
+  import('@/features/dashboard/inventory/InventoryPage').then((m) => ({
+    default: m.InventoryPage,
   }))
 );
-const RentalPoliciesView = lazy(() =>
-  import('@/features/shop-dashboard/views/policies/RentalPoliciesView').then((m) => ({
-    default: m.RentalPoliciesView,
+const FinancePage = lazy(() =>
+  import('@/features/dashboard/finance/FinancePage').then((m) => ({
+    default: m.FinancePage,
   }))
 );
-const AvailabilityInspectorView = lazy(() =>
-  import('@/features/shop-dashboard/views/availability/AvailabilityInspectorView').then((m) => ({
-    default: m.AvailabilityInspectorView,
+const CustomersStaffPage = lazy(() =>
+  import('@/features/dashboard/customers-staff/CustomersStaffPage').then((m) => ({
+    default: m.CustomersStaffPage,
+  }))
+);
+const ShopSettingsPage = lazy(() =>
+  import('@/features/dashboard/settings/ShopSettingsPage').then((m) => ({
+    default: m.ShopSettingsPage,
+  }))
+);
+const SchedulePage = lazy(() =>
+  import('@/features/dashboard/schedule/SchedulePage').then((m) => ({
+    default: m.SchedulePage,
   }))
 );
 
@@ -67,49 +77,25 @@ export function renderDashboardRoutes(defaultShopSlug: string) {
         }
       >
         {/* 1. Bàn làm việc ca trực */}
-        <Route index element={<ShopDashboardHomeView />} />
+        <Route index element={<TodayDeskPage />} />
 
-        {/* 2. Đơn hàng & Giao nhận QR */}
-        <Route
-          path="orders"
-          element={
-            <DashboardSubpagePlaceholder
-              title="Đơn Hàng & Giao Nhận QR"
-              description="Quản lý vòng đời đơn thuê (Hold 2 chặng 1A, Staff Review Hold 2A, No-Show 3A), Trạm Quét QR Giao/Trả và Đơn Bán."
-            />
-          }
-        />
+        {/* 2. Đơn hàng Cho thuê & Giao nhận */}
+        <Route path="orders" element={<OrdersPage />} />
 
-        {/* 3. Lịch khả dụng QR & Phòng thử đồ */}
-        <Route path="schedule" element={<AvailabilityInspectorView />} />
+        {/* 3. Lịch trống & Phòng thử đồ */}
+        <Route path="schedule" element={<SchedulePage />} />
 
-        {/* 4. Sản phẩm & Kho QR / Kho Bán */}
-        <Route path="inventory" element={<ShopInventoryView />} />
+        {/* 4. Sản phẩm & Tồn kho (Không QR) */}
+        <Route path="inventory" element={<InventoryPage />} />
 
-        {/* 5. Tài chính, Sổ cái Cọc & Sự cố */}
-        <Route
-          path="finance"
-          element={
-            <DashboardSubpagePlaceholder
-              title="Tài Chính, Sổ Cái Cọc & Sự Cố"
-              description="Hàng đợi đối soát chuyển khoản, xử lý sự cố DISPUTED (5A) và lệnh hoàn cọc 2 bước có bảo vệ open_incident_exposure."
-            />
-          }
-        />
+        {/* 5. Tài chính, Doanh thu & Tiền cọc */}
+        <Route path="finance" element={<FinancePage />} />
 
         {/* 6. Khách hàng & Nhân sự */}
-        <Route
-          path="customers-staff"
-          element={
-            <DashboardSubpagePlaceholder
-              title="Khách Hàng & Nhân Sự"
-              description="Hồ sơ khách hàng (số đo 3 vòng, lịch sử thuê/mua, waitlist), mời nhân viên và ma trận phân quyền RBAC."
-            />
-          }
-        />
+        <Route path="customers-staff" element={<CustomersStaffPage />} />
 
         {/* 7. Cấu hình cửa hàng & Gói cước */}
-        <Route path="settings" element={<RentalPoliciesView />} />
+        <Route path="settings" element={<ShopSettingsPage />} />
 
         {/* Legacy Route Redirects (Zero Broken Links) */}
         <Route path="products" element={<Navigate to="../inventory" replace />} />

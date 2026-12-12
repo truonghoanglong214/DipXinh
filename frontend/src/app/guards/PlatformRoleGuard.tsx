@@ -1,6 +1,6 @@
 import React from 'react';
 import { Outlet } from 'react-router-dom';
-import { useAuth } from '@/features/auth/context/AuthContext';
+import { useAuth } from '@/domains/auth';
 import { AccessDeniedPage } from '../pages/AccessDeniedPage';
 
 export interface PlatformRoleGuardProps {

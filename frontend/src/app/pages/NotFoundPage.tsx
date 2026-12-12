@@ -2,7 +2,7 @@ import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '@/shared/ui';
 import { HelpCircle, ArrowLeft, Home } from 'lucide-react';
-import { demoStore } from '@/shared/demo/demo-store';
+import { demoStore } from '@/devtools/demo-store';
 
 export const NotFoundPage: React.FC = () => {
   const navigate = useNavigate();

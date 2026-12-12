@@ -37,7 +37,6 @@ import {
   FilterToolbar,
   MoneySummaryList,
   PageHeader,
-  QrScannerInput,
 } from '@/shared/patterns';
 import {
   Sparkles,
@@ -1101,7 +1100,7 @@ export const UIShowcasePage: React.FC = () => {
         <section className="rounded-2xl border border-border-default bg-surface p-6 sm:p-8 shadow-card space-y-6">
           <PageHeader
             title="12. Bộ Linh Kiện Vận Hành (RD-03 Operational Kit)"
-            subtitle="DataTable tự chuyển Card-Row theo @container (< 640px), MoneyInput VND, Tabs, SegmentedControl, QrScannerInput và MoneySummaryList."
+            subtitle="DataTable tự chuyển Card-Row theo @container (< 640px), MoneyInput VND, Tabs, SegmentedControl và MoneySummaryList."
             badge={
               <Badge tone="primary" size="sm">
                 @container Responsive
@@ -1169,17 +1168,6 @@ export const UIShowcasePage: React.FC = () => {
                   onChange={setRd03Published}
                   label="Hiển thị trên Storefront"
                   description="Bật để khách có thể đặt thuê online"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <Label>Quét hoặc nhập mã QR (QrScannerInput)</Label>
-                <QrScannerInput
-                  onScan={(code) =>
-                    toast.success(`Đã quét mã QR: ${code}`, {
-                      description: 'Sẵn sàng mở bảng bàn giao / nhận trả nhanh.',
-                    })
-                  }
                 />
               </div>
             </div>

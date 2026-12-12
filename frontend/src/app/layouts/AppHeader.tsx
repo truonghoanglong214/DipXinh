@@ -10,7 +10,7 @@ import {
   Store,
 } from 'lucide-react';
 import type { Shop, UserRole } from '@/shared/model/domain';
-import { useAuth } from '@/features/auth/context/AuthContext';
+import { useAuth } from '@/domains/auth';
 import { Button, Drawer } from '@/shared/ui';
 
 export interface AppHeaderProps {

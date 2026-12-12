@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { demoStore } from '@/devtools/demo-store';
-import { useAuth } from '@/features/auth/context/AuthContext';
+import { useAuth } from '@/domains/auth';
 import { Button, LoadingState, ErrorState } from '@/shared/ui';
 import {
   Server,
@@ -41,7 +41,7 @@ export const PlatformAdminLayout: React.FC<PlatformAdminLayoutProps> = ({
   const currentRole = demoStore.getState().currentRole;
   const currentShop = demoStore.getCurrentShop();
 
-  // Platform admin navigation items mapped to F04 specification
+  // Platform admin navigation items
   const platformNavItems = [
     {
       label: 'Tổng Quan Nền Tảng',
@@ -55,30 +55,6 @@ export const PlatformAdminLayout: React.FC<PlatformAdminLayoutProps> = ({
       path: '/platform/shops',
       icon: <Building2 className="w-4 h-4" />,
       description: 'Khảo sát shop, Duyệt, Đình chỉ & Kích hoạt lại',
-    },
-    {
-      label: 'Gói Dịch Vụ & Quota',
-      path: '/platform/plans',
-      icon: <PackageCheck className="w-4 h-4" />,
-      description: 'Cấu hình giá gói Trial, Starter, Growth',
-    },
-    {
-      label: 'Đăng Ký Thuê Bao',
-      path: '/platform/subscriptions',
-      icon: <Activity className="w-4 h-4" />,
-      description: 'Vòng đời gói, Gia hạn & Quản lý Grace Period',
-    },
-    {
-      label: 'Hóa Đơn SaaS & Đối Soát',
-      path: '/platform/invoices',
-      icon: <CreditCard className="w-4 h-4" />,
-      description: 'Xác minh thanh toán chuyển khoản ngân hàng',
-    },
-    {
-      label: 'Sự Kiện Outbox & Retry',
-      path: '/platform/system',
-      icon: <FileCheck className="w-4 h-4" />,
-      description: 'Theo dõi hàng đợi Outbox và Audit logs',
     },
   ];
 
