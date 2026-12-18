@@ -7,7 +7,7 @@
 > - **Giữ Lịch hẹn thử đồ (`Fitting`) hiển thị trực quan các khung giờ trống theo sức chứa** để khách chọn giờ trên Storefront không cần đăng nhập.
 > - **Giữ Bán hàng cơ bản (`Sales`)** (giỏ hàng tách theo `:slug` + bán tại quầy POS) và **3 Role cố định (`OWNER`, `MANAGER`, `STAFF`)**.
 >
-> **Cập nhật lần cuối:** 2026-12-06 | **Trạng thái hiện tại:** **Xong trọn Giai đoạn 1 & 2 (`RD-01` → `RD-06`)** trên nhánh `LongTH_FE` · Tiếp theo: **`RD-07` → `RD-12`** (song hành 1–1 với 8 Phase Backend).
+> **Cập nhật lần cuối:** 2026-12-13 | **Trạng thái hiện tại:** **Xong trọn `RD-01` → `RD-12`** trên nhánh `LongTH` · Tiếp theo: **`RD-13` (Phase 8 — Production Cutoff: Xóa sạch `devtools/`, vá Contract & Luồng Email/Reset/Invite)** theo [DipXinh_Phase8_Hardening_Email_Production_Plan.md](./DipXinh_Phase8_Hardening_Email_Production_Plan.md).
 > **Tài liệu nguồn đối chiếu:** [DipXinh_Phased_BE_FE_Implementation_Plan.md](./DipXinh_Phased_BE_FE_Implementation_Plan.md) · [DESIGN_SYSTEM.md](../docs/frontend/DESIGN_SYSTEM.md) · [PROJECT_STATE.md](../.agents/memory/PROJECT_STATE.md)
 
 ---
@@ -81,12 +81,13 @@
 | **`RD-04`** | GĐ 2 — Khung 5 tầng | `shared/http`, cô lập `src/devtools/`, tách Lazy Router theo 4 cổng | Phase 0 / 1 BE | **DONE** (`3cab911`) |
 | **`RD-05`** | GĐ 2 — Khung 5 tầng | `domains/auth` + `domains/tenant`, fix `ROLE_SHOP_MANAGER`, Redesign cụm Auth | Phase 1 / 2 BE | **DONE** (`4fc2b14`) |
 | **`RD-06`** | GĐ 2 — Khung 5 tầng | Redesign `ShopDashboardLayout` (Sidebar 6 nhóm + Top Lookup Bar `⌘K`) | Phase 2 BE | **DONE** (`45bf395`) |
-| **`RD-07`** | GĐ 3 — Vận hành Đơn | Đồng bộ Lean No-QR (`auth/sidebar`) + `domains/rental` + `TodayDeskPage`, `OrdersPage`, `RentalOrderDetailDrawer` (Tất toán 1 bước) & `WalkInPosDrawer` | Phase 1 & Phase 4 BE | **NEXT** |
-| **`RD-08`** | GĐ 3 — Sản phẩm & Kho | `domains/catalog` + `InventoryPage` 3 tab (Sản phẩm & Giá trực tiếp · Tồn Thuê · Tồn Bán — không QR) | Phase 3 BE | Pending |
-| **`RD-09`** | GĐ 4 — Lịch, Thu chi & Cài đặt | `SchedulePage` (Lịch tồn trống theo Size + `FittingCalendarTab`), `FinancePage` gọn, `CustomersStaffPage` (3 Role) & `ShopSettingsPage` (`V10`) + xóa `shop-dashboard/` cũ | Phase 2 / 4 / 5 / 6 BE | Pending |
-| **`RD-10`** | GĐ 5 — Storefront Catalog | `StorefrontHomePage`, `ProductListPage`, `ProductDetailPage` (chọn Size + Ngày xem số lượng trống & giá) + sửa lộ đơn Header | Phase 3 BE | Pending |
-| **`RD-11`** | GĐ 5 — Đặt Thuê & Thử Đồ | `RentCheckoutPage` (Hold 15p + báo CK), **`FittingBookingPage` (chọn khung giờ trống)** & `CustomerOrdersPage` | Phase 4 / 5 BE | Pending |
-| **`RD-12`** | GĐ 6 — Bán Hàng & Admin | `domains/sales` (`SaleCartDrawer`, `SaleCheckoutPage`, `SaleOrdersTab`), Chuông thông báo `notifications`, `MarketingHomePage` & `PlatformAdmin` gọn + dọn shim | Phase 2 / 6 BE | Pending |
+| **`RD-07`** | GĐ 3 — Vận hành Đơn | Đồng bộ Lean No-QR (`auth/sidebar`) + `domains/rental` + `TodayDeskPage`, `OrdersPage`, `RentalOrderDetailDrawer` (Tất toán 1 bước) & `WalkInPosDrawer` | Phase 1 & Phase 4 BE | **DONE** (`7221725`) |
+| **`RD-08`** | GĐ 3 — Sản phẩm & Kho | `domains/catalog` + `InventoryPage` 3 tab (Sản phẩm & Giá trực tiếp · Tồn Thuê · Tồn Bán — không QR) | Phase 3 BE | **DONE** (`7221725`) |
+| **`RD-09`** | GĐ 4 — Lịch, Thu chi & Cài đặt | `SchedulePage` (Lịch tồn trống theo Size + `FittingCalendarTab`), `FinancePage` gọn, `CustomersStaffPage` (3 Role) & `ShopSettingsPage` (`V10`) + xóa `shop-dashboard/` cũ | Phase 2 / 4 / 5 / 6 BE | **DONE** (`b737249`, `dc11cd8`) |
+| **`RD-10`** | GĐ 5 — Storefront Catalog | `StorefrontHomePage`, `ProductListPage`, `ProductDetailPage` (chọn Size + Ngày xem số lượng trống & giá) + sửa lộ đơn Header | Phase 3 BE | **DONE** (`b737249`) |
+| **`RD-11`** | GĐ 5 — Đặt Thuê & Thử Đồ | `RentCheckoutPage` (Hold 15p + báo CK), **`FittingBookingPage` (chọn khung giờ trống)** & `CustomerOrdersPage` | Phase 4 / 5 BE | **DONE** (`b737249`) |
+| **`RD-12`** | GĐ 6 — Bán Hàng & Admin | `domains/sales` (`SaleCartDrawer`, `SaleCheckoutPage`, `SaleOrdersTab`), Chuông thông báo `notifications`, `MarketingHomePage` & `PlatformAdmin` gọn + dọn shim | Phase 2 / 6 BE | **DONE** (`dc11cd8`) |
+| **`RD-13`** | GĐ 7 — Production Cutoff (Phase 8) | **Xóa sạch `frontend/src/devtools/`**, gỡ `demoStore`/`DEMO_ACCOUNTS`/`aurora-boutique`/`shared/model/domain.ts`, vá `client.ts` & contract FE–BE, thêm `/verify-email` · `/reset-password` · `/invitations/accept`, vá RBAC/múi giờ/phí ship | Phase 8 (`H-05` → `H-07`) | **NEXT** |
 
 > **Gợi ý thứ tự chạy khi làm song hành từng Phase Backend (Phương án A):**
 > - **Khi đang mở BE Phase 1–2:** Làm phần đồng bộ Auth/Sidebar trong `RD-07` + Nhân sự/Cài đặt (`RD-09`).
@@ -380,6 +381,17 @@
   - `rg "devtools/demo-store" frontend/src/features` → **0 kết quả** (chỉ `domains/*` được fallback).
   - `rg "alert\(|SubpagePlaceholder" frontend/src` → **0 kết quả**.
 - Demo tay: Test trọn 4 cổng (`/`, `/shop/:slug`, `/dashboard/:shopSlug`, `/platform`) ở cả Desktop `1440px` và Mobile `390px`.
+
+---
+
+### `RD-13` — Production Cutoff: Xóa Sạch `devtools/`, Vá Contract & Luồng Email / Reset / Invite `[NEXT — Phase 8]`
+
+- **Chi tiết thực thi đầy đủ:** Xem Tasks **`H-05`**, **`H-06`**, **`H-07`** và mục FE trong **`H-08`** tại [DipXinh_Phase8_Hardening_Email_Production_Plan.md](./DipXinh_Phase8_Hardening_Email_Production_Plan.md).
+- **Trọng tâm:**
+  1. Xóa hoàn toàn `frontend/src/devtools/`, `shared/http/demoFallback.ts`, `shared/api/shop.api.ts`, `shared/model/domain.ts`; chuyển sang kiến trúc 4 tầng production thuần (`app / domains / features / shared`).
+  2. Gỡ toàn bộ phụ thuộc `demoStore`/`DEMO_ACCOUNTS`/`aurora-boutique` ở `app/` & `domains/`, xóa nút Demo ở `AccessDeniedPage` và cửa hậu `?role=PLATFORM_ADMIN` ở `PlatformRoleGuard`, nối `QuickLookupDialog` (`⌘K`) sang API thật.
+  3. Vá `client.ts` (`202` empty body, `401` loop, `failedQueue` deadlock, `AbortError`, `upload` multipart), vòng lặp vô hạn `ShopSelectorPage`, `switchShop` cập nhật role, contract `recordedAt` / `logout-all` / `change-password` / `shopBankAccountInfo`, phí ship `RentCheckoutPage`/`PosSaleDrawer`/`SaleCartDrawer`, múi giờ local ở `TodayDeskPage`/`FinancePage`, và RBAC UI `STAFF`.
+  4. Bổ sung 3 màn hình: `VerifyEmailPage` (`/verify-email`), `ResetPasswordPage` (`/reset-password`), `AcceptInvitationPage` (`/invitations/accept`).
 
 ---
 

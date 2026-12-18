@@ -1,6 +1,7 @@
 # DịpXinh — Kế hoạch Triển khai Tinh gọn (Lean MVP: Không QR · Thuê + Thử đồ + Bán)
 
 > **Cập nhật lớn:** `06/12/2026` — **Chốt phạm vi Lean MVP** (cắt bỏ ~60% nghiệp vụ ERP rườm rà, **bỏ hoàn toàn định danh/quét mã QR từng chiếc**, giữ **Lịch hẹn thử đồ hiển thị khung giờ trống**, gom **Tất toán tiền cọc về 1 bước lúc trả đồ**, giữ **Bán hàng cơ bản**).  
+> **Cập nhật bổ sung (`16/12/2026` — Hướng 2):** Đã chốt nâng cấp kho thuê sang **Quản lý Từng Chiếc Vật Lý (`rental_units`)** kết hợp đồng bộ `rental_stock` (tái kích hoạt `rental_units` từ `V4` + migration tiến `V16`) để theo dõi chính xác từng chiếc đang cho thuê, đang giặt ủi, bảo trì và lịch trống từng chiếc. Xem kế hoạch chi tiết tại [DipXinh_Rental_Unit_Tracking_Implementation_Plan.md](./DipXinh_Rental_Unit_Tracking_Implementation_Plan.md).
 > **Đích phát hành:** Hệ thống SaaS đa cửa hàng (`/shop/{slug}`) gọn nhẹ, thực chiến cho tiệm thời trang Việt Nam 3–15 nhân viên: **Cho thuê theo Số lượng Size/Màu × Khoảng ngày + Đặt lịch thử đồ chọn khung giờ trống + Bán hàng Online/Tại quầy**. *(AI A01/A02 giữ làm phần mở rộng tùy chọn sau khi xong Core).*  
 > **Chính sách kiểm thử & DB (đã khóa):**
 > - **Phase 0–6:** Không viết thêm automated test mới; chỉ chạy biên dịch/build (`./mvnw -DskipTests package`, `npm run typecheck && npm run build`) và demo thủ công trên trình duyệt + đối chiếu PostgreSQL. Toàn bộ automated test trọng tâm viết ở **Phase 7**.
@@ -39,7 +40,7 @@ flowchart LR
 
 | Mảng | Quy tắc đã chốt (Lean MVP) | Những phần rườm rà ĐÃ CẮT BỎ |
 |---|---|---|
-| **1. Tài khoản, Phân quyền & SaaS** | - Đăng ký/Đăng nhập bằng JWT `15 phút` (RAM) + Refresh Cookie `HttpOnly` xoay vòng (`idle 7 ngày`, `absolute 30 ngày`, chống replay); Đăng xuất 1 thiết bị / mọi thiết bị; Đổi & Quên mật khẩu cơ bản.<br/>- Mở shop `/shop/{slug}`, mời nhân viên qua email với **3 Role cố định (`OWNER`, `MANAGER`, `STAFF`)**.<br/>- Mỗi shop có giới hạn gói cơ bản (`staff_limit`, `product_limit`) và trạng thái `ACTIVE / SUSPENDED` cho `SystemAdmin` bật/tắt. | - Bỏ bật/tắt từng permission lẻ (`role_permissions` động).<br/>- Bỏ chuyển nhượng Owner 2 bước.<br/>- Bỏ đổi `slug` kèm bảng redirect lịch sử.<br/>- Bỏ hóa đơn SaaS, grace period 3 ngày, nâng/hạ gói chờ kỳ sau. |
+| **1. Tài khoản, Phân quyền & SaaS** | - Đăng ký có **xác minh email** (`/verify-email?token=...`, chặn login tới khi kích hoạt kèm gửi lại link); Đăng nhập bằng JWT `15 phút` (RAM) + Refresh Cookie `HttpOnly` xoay vòng (`idle 7 ngày`, `absolute 30 ngày`, chống replay); Đăng xuất 1 thiết bị / mọi thiết bị; Đổi & Quên mật khẩu (`/reset-password?token=...`) lưu hash token trong DB.<br/>- Khởi tạo tài khoản `PlatformAdmin` trên production qua **Env Bootstrap** (`PLATFORM_ADMIN_BOOTSTRAP_EMAIL` / `PLATFORM_ADMIN_BOOTSTRAP_PASSWORD` — `DataInitializer` chỉ chạy ở `dev`/`local`).<br/>- Mở shop `/shop/{slug}`, mời nhân viên qua email kèm link kích hoạt (`/invitations/accept?token=...`) với **3 Role cố định (`OWNER`, `MANAGER`, `STAFF`)**.<br/>- Mỗi shop có giới hạn gói cơ bản (`staff_limit`, `product_limit`), trạng thái `ACTIVE / SUSPENDED` cho `PlatformAdmin` bật/tắt; đồng thời `PlatformAdmin` có quyền quản lý người dùng (xác minh email thủ công, khóa/mở khóa, buộc đăng xuất), CRUD gói dịch vụ (`saas_plans`), gia hạn ngày dùng (`shop_subscriptions`), gửi thông báo sàn (`IN_APP`) và test gửi Email SMTP *(chi tiết tại `DipXinh_Platform_Admin_Expansion_Plan.md`)*. | - Bỏ bật/tắt từng permission lẻ (`role_permissions` động).<br/>- Bỏ chuyển nhượng Owner 2 bước.<br/>- Bỏ đổi `slug` kèm bảng redirect lịch sử.<br/>- Bỏ hóa đơn SaaS & cổng thanh toán tự động, Impersonation (đăng nhập hộ), Feature Flags. |
 | **2. Sản phẩm & Tồn kho (Không QR)** | - Danh mục → Sản phẩm (`supports_rental`, `supports_sale`, `is_published`, checklist `included_accessories` như quần lụa, mấn) → Biến thể (`size_label`, `color_label`, số đo cm).<br/>- **Tồn kho thuê (`rental_stock`):** Quản lý theo số lượng biến thể (`quantity_total`, `quantity_maintenance` → số chiếc dùng được = `quantity_total - quantity_maintenance`).<br/>- **Tồn kho bán (`sale_stock`):** `quantity_on_hand`, `quantity_reserved`. Mọi lần nhập/chỉnh kho ghi `inventory_movements`. | - **Bỏ hẳn `RentalUnit` gắn mã QR từng chiếc**, in tem QR, quét camera QR, đổi QR nguyên tử, chuyển đổi QR sang bán.<br/>- Bỏ Combo động (`GarmentBundle`) và Import CSV. |
 | **3. Định giá Trực tiếp** | - Khai báo trực tiếp trên biến thể:<br/>  • **Thuê:** `rental_base_price` (cho gói `rental_base_days`, mặc định 1 ngày), `rental_extra_day_price`, `security_deposit_amount`.<br/>  • **Bán:** `sale_price` (và `compare_at_sale_price` gạch ngang tùy chọn).<br/>- Lưu snapshot đơn giá và tiền cọc vào đơn ngay lúc tạo để sửa giá sau này không ảnh hưởng đơn cũ. | - Bỏ bảng chính sách giá JSONB đa phiên bản, hệ số mùa cao điểm tự động, thuật toán so gói 1/3/5 ngày chồng chéo. |
 | **4. Đặt Thuê & Giữ Chỗ** | - **Thuật toán chống đặt lố không cần QR:** Mỗi đơn thuê chiếm khoảng `[pickup_at, return_due_at + buffer_hours)` (mặc định `+24h` giặt ủi; khi trả đồ nhân viên bấm *Đã giặt xong* thì giải phóng sớm về thời điểm hiện tại). Khi đặt `qty` chiếc của `variant_id`, khóa dòng `rental_stock(shop_id, variant_id)` `FOR UPDATE`, giải phóng các đơn giữ chỗ đã hết hạn, kiểm tra tổng số lượng đặt trùng cao nhất trong khoảng đó `+ qty <= (quantity_total - quantity_maintenance)`.<br/>- **Khách đặt trên Web (bắt buộc login):** Giữ chỗ tạm `15 phút` để khách chuyển khoản cọc trước `30%` tiền thuê & bấm *"Tôi đã chuyển khoản"* (kèm mã GD/ảnh) → bảo lưu chờ nhân viên đối soát sao kê xác nhận sang `CONFIRMED`.<br/>- **Đơn tại Quầy / Zalo (Walk-in):** Nhân viên nhập Tên + SĐT (`customer_profiles`), chọn mẫu/size/ngày, ghi chú số đo/sửa đồ (`alteration_note`) và địa chỉ/phí ship nếu giao tận nơi, xác nhận ngay.<br/>- Hủy trước `48h` miễn phí hủy; hủy sát giờ hoặc quá hẹn nhận không tới (`No-Show`) nhân viên hủy đơn (`CANCELLED`, nhả tồn thuê) và giữ lại cọc đặt trước theo quy định shop. | - Bỏ nhánh `PENDING_REVIEW` / `STAFF_REVIEW_HOLD`.<br/>- Bỏ nút gia hạn hold `+15p`.<br/>- Bỏ bảng lịch sử sửa hợp đồng `OrderAmendment`.<br/>- Bỏ `Waitlist` tự động báo tin. |
@@ -60,14 +61,15 @@ flowchart LR
 - **Frontend (`frontend/` — nhánh `LongTH_FE`):**
   - Đã hoàn thành trọn vẹn **`RD-01 → RD-06`**: Design System *"Modern Atelier Precision"*, bộ UI primitives (`Dialog`, `Drawer`, `PopoverMenu`, `DataTable`, `Tabs`, `MoneyInput`...), cô lập `devtools/`, Lazy Router 4 cổng, `domains/auth` + `domains/tenant`, cụm trang Auth và `ShopDashboardLayout` 6 phân hệ.
 
-### 2.2. Quy hoạch 4 Migration Tiến Gọn Nhẹ (`V10` → `V13`)
+### 2.2. Quy hoạch 5 Migration Tiến Gọn Nhẹ (`V10` → `V14`)
 
 | Version | Phase | Tên file migration | Nội dung DDL chính (Không sửa `V1–V9`) |
 |---|---|---|---|
 | **`V10`** | Phase 2 | `V10__lean_tenant_invitations_and_settings.sql` | Tạo bảng `shop_invitations` (`shop_id`, `email`, `role_code`, `token_hash`, `status`, `expires_at` — vì `V3` đặt `shop_memberships.user_id NOT NULL`); thêm vào `shop_settings`: `business_hours jsonb` (`{"open":"09:00","close":"21:00"}`), `bank_account_info jsonb`, `post_return_buffer_hours int DEFAULT 24`, `late_return_grace_minutes int DEFAULT 60`, `shipping_fee numeric(14,2) DEFAULT 0`, `free_shipping_threshold numeric(14,2)`; đổi default `fitting_policies.slot_minutes` về `30`, `capacity` mặc định `2`. |
 | **`V11`** | Phase 3 | `V11__lean_catalog_pricing_and_rental_stock.sql` | Bổ sung cột giá trực tiếp lên `product_variants`: `rental_base_price`, `rental_base_days DEFAULT 1`, `rental_extra_day_price`, `security_deposit_amount`, `sale_price`, `compare_at_sale_price`; thêm `included_accessories jsonb DEFAULT '[]'` và `images jsonb DEFAULT '[]'` (hoặc bảng `media_assets` gọn) vào `products`; tạo bảng **`rental_stock(shop_id, variant_id, quantity_total, quantity_maintenance, version, PRIMARY KEY(shop_id, variant_id))`**. |
 | **`V12`** | Phase 4 | `V12__lean_rental_order_lifecycle.sql` | Mở rộng `rental_orders` để xử lý trọn gói trên đơn không cần bảng phụ rườm rà: `order_channel` (`STOREFRONT` / `IN_STORE_POS`), `hold_stage` (`AWAITING_TRANSFER` / `AWAITING_VERIFICATION` / `CONFIRMED` / `RELEASED`), `hold_expires_at`, `transfer_proof_ref`, `block_end_at timestamptz` (mặc định `return_due_at + buffer`, cập nhật khi giặt xong sớm), `delivery_address text`, `delivery_fee numeric(14,2) DEFAULT 0`, `alteration_note text`, `accessories_checklist jsonb DEFAULT '[]'`, `deposit_required numeric(14,2) DEFAULT 0`, `advance_paid numeric(14,2) DEFAULT 0`, `rental_paid numeric(14,2) DEFAULT 0`, `deposit_collected numeric(14,2) DEFAULT 0`, `late_fee numeric(14,2) DEFAULT 0`, `damage_fee numeric(14,2) DEFAULT 0`, `deposit_refunded numeric(14,2) DEFAULT 0`, `settlement_note text`, `handed_over_at timestamptz`, `returned_at timestamptz`, `settled_at timestamptz`, `idempotency_key varchar(120)`. |
-| **`V13`** | Phase 6 | `V13__lean_sales_orders.sql` | Tạo bộ bảng bán hàng gọn nhẹ: `sale_carts`, `sale_cart_items`, `sale_orders` (liên kết `customer_profiles(shop_id, id)`, `order_channel`, `order_status`, `payment_status`, `hold_expires_at`, `transfer_proof_ref`, `delivery_address`, `delivery_fee`, `total_amount`, `idempotency_key`), `sale_order_items` (`variant_id`, `quantity`, `unit_price_snapshot`). |
+| **`V13`** | Phase 6 | `V13__lean_sales_orders.sql` | Tạo bộ bảng bán hàng gọn nhẹ: `sale_orders` (liên kết `customer_profiles(shop_id, id)`, `order_channel`, `order_status`, `payment_status`, `hold_expires_at`, `transfer_proof_ref`, `delivery_address`, `delivery_fee`, `total_amount`, `idempotency_key`), `sale_order_items` (`variant_id`, `quantity`, `unit_price_snapshot`), `sale_idempotency_keys`. *(Giỏ hàng lưu theo `shopSlug` trên client).* |
+| **`V14`** | Phase 8 | `V14__email_verification_tokens_and_idempotency_scope.sql` | Thêm `email_verified_at timestamptz` trên `app_users` (backfill user cũ); tạo `user_action_tokens` (`EMAIL_VERIFY`, `PASSWORD_RESET`) lưu SHA-256 hash bền vững trong DB thay cho map trong RAM; thêm `actor_user_id` & `target_order_id` lên `order_idempotency_keys` & `sale_idempotency_keys` để chặn rò PII và replay nhầm đơn. |
 
 ---
 
@@ -81,7 +83,8 @@ flowchart TD
     P3 --> P5["Phase 5: Lịch Hẹn Thử Đồ Hiển thị Khung Giờ Trống (V6 sẵn có)"]
     P4 --> P6["Phase 6: Giỏ hàng, Bán Hàng Cơ bản & Thống kê Doanh thu (V13)"]
     P5 --> P6
-    P6 --> P7["Phase 7: Gỡ Demo Fallback, Automated Tests Trọng tâm & Deploy Pilot"]
+    P6 --> P7["Phase 7: Automated Tests Trọng tâm & Docker Pilot"]
+    P7 --> P8["Phase 8: Production Hardening, Admin Bootstrap, SMTP Email & 100% Clean FE (V14)"]
 ```
 
 ---
@@ -199,11 +202,22 @@ flowchart TD
 
 ---
 
+### Phase 8 — Production Hardening, Admin Bootstrap, SMTP Email & 100% Clean Production FE (`V14`)
+
+- **Bối cảnh (2026-12-13):** Sau khi hoàn thành Phase 0–7 và rà soát toàn diện mã nguồn BE/FE/Infra, bổ sung Phase 8 để khóa chặt toàn bộ lỗi P0/P1/P2 trước khi chạy Pilot thật.
+- **Kế hoạch thực thi chi tiết từng task (`H-01` → `H-10`):** Xem trọn bộ tại **[DipXinh_Phase8_Hardening_Email_Production_Plan.md](./DipXinh_Phase8_Hardening_Email_Production_Plan.md)**.
+- **Trọng tâm chốt cứng:**
+  1. **Platform Admin Env Bootstrap (Cách A):** Gắn `@Profile({"dev", "local"})` cho `DataInitializer`; tạo `PlatformAdminBootstrap` đọc `PLATFORM_ADMIN_BOOTSTRAP_EMAIL` & `PLATFORM_ADMIN_BOOTSTRAP_PASSWORD` từ `.env.prod` (chỉ tạo đúng 1 lần nếu chưa có, không hardcode mật khẩu).
+  2. **Email SMTP & Xác minh Tài khoản (`V14` + `outbox_events`):** Tích hợp `spring-boot-starter-mail` qua `EmailOutboxWorker` chạy nền có retry; bắt buộc xác minh email khi đăng ký (kèm nút gửi lại), gửi mail đặt lại mật khẩu (`/reset-password`), mời nhân sự (`/invitations/accept`), và email xác nhận đơn thuê/mua/lịch thử/tất toán cọc cho khách hàng.
+  3. **Vá P0 Backend:** Sửa self-invocation & self-deadlock `sales`, thêm job expire thuê 15p & khóa `FOR UPDATE` ở `reportTransfer`, sửa âm sổ cái tiền cọc khi `fees > deposit`, gắn `actor_user_id`/`target_order_id` vào `Idempotency-Key`, vá PII leak Fitting ẩn danh, tách quyền doanh thu `STAFF`, thêm `AuthenticationEntryPoint` (`401`), cắt `User-Agent <= 120`, mở `multipart` 5MB và `forward-headers-strategy: native`.
+  4. **Frontend 100% Production sạch:** Xóa hoàn toàn `frontend/src/devtools/`, gỡ `demoStore`/`DEMO_ACCOUNTS`/`aurora-boutique` và cửa hậu `?role=PLATFORM_ADMIN`, nối `QuickLookupDialog` API thật, vá 4 lỗi `client.ts`, vòng lặp `ShopSelectorPage`, lệch contract (`202`, `recordedAt`, `role`, phí ship, múi giờ local) và bổ sung 3 trang `/verify-email`, `/reset-password`, `/invitations/accept`.
+  5. **Chuẩn hóa kiến trúc & Hạ tầng:** Chuẩn hóa Hexagonal + ArchUnit layer rules trong `ArchitectureTest`, cứng hóa `Dockerfile` (`exec`), `nginx.conf` (`X-Forwarded-Proto` + security headers), `compose.prod.yaml` (cấu hình sẵn biến `SMTP_*`), và `backup-postgres.sh` (atomic + `gzip -t` + backup `uploads_pilot_data`).
+
+---
+
 ## 4. Việc Cần Bắt Tay Làm Ngay Bây Giờ
 
-1. **Bước 1 (Backend Phase 0 & 1):** Kiểm tra build các file đang mở trong `backend/`, sửa `AuthService` tách đúng `idle 7 ngày / absolute 30 ngày` + `Clock`, mở CORS cổng Vite `5173` và thêm `logout-all` / `change-password` để đóng trọn Phase 1.
-2. **Bước 2 (Backend Phase 2 — `V10`):** Tạo `V10__lean_tenant_invitations_and_settings.sql`, hoàn thiện tạo Shop sinh đủ 3 Role cố định (`OWNER`, `MANAGER`, `STAFF`) + `fitting_policies` và API nhân sự/cài đặt.
-3. **Bước 3 (Backend Phase 3 — `V11`):** Tạo `rental_stock` + cột giá trực tiếp trên `product_variants` và mở API Sản phẩm / Kho số lượng (không QR).
+Thực thi tuần tự **`H-01` → `H-10`** trong [DipXinh_Phase8_Hardening_Email_Production_Plan.md](./DipXinh_Phase8_Hardening_Email_Production_Plan.md) trước khi deploy VPS Pilot.
 
 ### Lệnh Chạy Nhanh trên Linux (Bash)
 
