@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useOutletContext, useSearchParams } from 'react-router-dom';
-import { Edit2, Package, Plus, RefreshCw, SlidersHorizontal } from 'lucide-react';
+import { Edit2, Layers, Package, Plus, RefreshCw, SlidersHorizontal } from 'lucide-react';
 import {
   catalogApi,
   inventoryApi,
@@ -9,7 +9,8 @@ import {
   type InventoryRowDto,
   type ProductDto,
 } from '@/domains/catalog';
-import type { Shop } from '@/shared/model/domain';
+import type { DomainRole } from '@/domains/auth';
+import type { Shop } from '@/domains/tenant';
 import { FilterToolbar, PageHeader } from '@/shared/patterns';
 import {
   Badge,
@@ -24,6 +25,7 @@ import { formatDateTimeVi, formatVnd } from '@/shared/utils';
 import { AdjustRentalStockModal } from './AdjustRentalStockModal';
 import { AdjustSaleStockModal } from './AdjustSaleStockModal';
 import { ProductFormDrawer } from './ProductFormDrawer';
+import { RentalUnitsDrawer } from './RentalUnitsDrawer';
 
 const CATALOG_FILTERS = [
   { id: 'ALL', label: 'Tất cả' },
@@ -34,7 +36,8 @@ const CATALOG_FILTERS = [
 ];
 
 export const InventoryPage: React.FC = () => {
-  const { shop } = useOutletContext<{ shop: Shop }>();
+  const { shop, currentRole } = useOutletContext<{ shop: Shop; currentRole?: DomainRole }>();
+  const canManageInventory = currentRole !== 'SHOP_STAFF';
   const [searchParams] = useSearchParams();
   const { toast } = useToast();
 
@@ -51,6 +54,7 @@ export const InventoryPage: React.FC = () => {
   const [editingProduct, setEditingProduct] = useState<ProductDto | null>(null);
   const [isProductFormOpen, setIsProductFormOpen] = useState(false);
   const [adjustRentalRow, setAdjustRentalRow] = useState<InventoryRowDto | null>(null);
+  const [unitsDrawerRow, setUnitsDrawerRow] = useState<InventoryRowDto | null>(null);
   const [adjustSaleRow, setAdjustSaleRow] = useState<InventoryRowDto | null>(null);
 
   const loadAll = useCallback(async () => {
@@ -224,31 +228,36 @@ export const InventoryPage: React.FC = () => {
         <div onClick={(e) => e.stopPropagation()}>
           <Switch
             checked={p.isPublished}
+            disabled={!canManageInventory}
             onChange={() => handleTogglePublish(p)}
             label={p.isPublished ? 'Đang mở' : 'Nháp'}
           />
         </div>
       ),
     },
-    {
-      id: 'actions',
-      header: '',
-      align: 'right',
-      cell: (p) => (
-        <Button
-          variant="ghost"
-          size="sm"
-          leftIcon={<Edit2 className="w-3.5 h-3.5" />}
-          onClick={(e) => {
-            e.stopPropagation();
-            setEditingProduct(p);
-            setIsProductFormOpen(true);
-          }}
-        >
-          Sửa
-        </Button>
-      ),
-    },
+    ...(canManageInventory
+      ? [
+          {
+            id: 'actions',
+            header: '',
+            align: 'right' as const,
+            cell: (p: ProductDto) => (
+              <Button
+                variant="ghost"
+                size="sm"
+                leftIcon={<Edit2 className="w-3.5 h-3.5" />}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setEditingProduct(p);
+                  setIsProductFormOpen(true);
+                }}
+              >
+                Sửa
+              </Button>
+            ),
+          },
+        ]
+      : []),
   ];
 
   const rentalColumns: DataTableColumn<InventoryRowDto>[] = [
@@ -295,16 +304,28 @@ export const InventoryPage: React.FC = () => {
     {
       id: 'act',
       header: '',
-      align: 'right',
-      cell: (r) => (
-        <Button
-          variant="outline"
-          size="sm"
-          leftIcon={<SlidersHorizontal className="w-3.5 h-3.5" />}
-          onClick={() => setAdjustRentalRow(r)}
-        >
-          Điều chỉnh tồn
-        </Button>
+      align: 'right' as const,
+      cell: (r: InventoryRowDto) => (
+        <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+          <Button
+            variant="secondary"
+            size="sm"
+            leftIcon={<Layers className="w-3.5 h-3.5" />}
+            onClick={() => setUnitsDrawerRow(r)}
+          >
+            Từng chiếc ({r.rentalStock.quantityTotal})
+          </Button>
+          {canManageInventory && (
+            <Button
+              variant="outline"
+              size="sm"
+              leftIcon={<SlidersHorizontal className="w-3.5 h-3.5" />}
+              onClick={() => setAdjustRentalRow(r)}
+            >
+              Điều chỉnh tồn
+            </Button>
+          )}
+        </div>
       ),
     },
   ];
@@ -350,21 +371,25 @@ export const InventoryPage: React.FC = () => {
         </Badge>
       ),
     },
-    {
-      id: 'act',
-      header: '',
-      align: 'right',
-      cell: (r) => (
-        <Button
-          variant="outline"
-          size="sm"
-          leftIcon={<SlidersHorizontal className="w-3.5 h-3.5" />}
-          onClick={() => setAdjustSaleRow(r)}
-        >
-          Nhập / Kiểm kê
-        </Button>
-      ),
-    },
+    ...(canManageInventory
+      ? [
+          {
+            id: 'act',
+            header: '',
+            align: 'right' as const,
+            cell: (r: InventoryRowDto) => (
+              <Button
+                variant="outline"
+                size="sm"
+                leftIcon={<SlidersHorizontal className="w-3.5 h-3.5" />}
+                onClick={() => setAdjustSaleRow(r)}
+              >
+                Nhập / Kiểm kê
+              </Button>
+            ),
+          },
+        ]
+      : []),
   ];
 
   const movementColumns: DataTableColumn<InventoryMovementDto>[] = [
@@ -372,19 +397,24 @@ export const InventoryPage: React.FC = () => {
       id: 'time',
       header: 'Thời gian',
       isMobilePrimary: true,
-      cell: (m) => <span className="font-mono text-xs text-ink-muted">{formatDateTimeVi(m.createdAt)}</span>,
+      cell: (m) => (
+        <span className="font-mono text-xs text-ink-muted">{formatDateTimeVi(m.recordedAt)}</span>
+      ),
     },
     {
       id: 'type',
       header: 'Kho / Loại',
-      cell: (m) => (
-        <div className="flex items-center gap-1.5">
-          <Badge tone={m.stockType === 'RENTAL' ? 'primary' : 'info'} size="sm">
-            {m.stockType}
-          </Badge>
-          <span className="text-xs text-ink-muted">{m.movementType}</span>
-        </div>
-      ),
+      cell: (m) => {
+        const isRental = m.movementType.toUpperCase().includes('RENTAL');
+        return (
+          <div className="flex items-center gap-1.5">
+            <Badge tone={isRental ? 'primary' : 'info'} size="sm">
+              {isRental ? 'RENTAL' : 'SALE'}
+            </Badge>
+            <span className="text-xs text-ink-muted">{m.movementType}</span>
+          </div>
+        );
+      },
     },
     {
       id: 'delta',
@@ -423,17 +453,19 @@ export const InventoryPage: React.FC = () => {
             >
               Làm mới
             </Button>
-            <Button
-              variant="primary"
-              size="sm"
-              leftIcon={<Plus className="w-4 h-4" />}
-              onClick={() => {
-                setEditingProduct(null);
-                setIsProductFormOpen(true);
-              }}
-            >
-              Thêm sản phẩm
-            </Button>
+            {canManageInventory && (
+              <Button
+                variant="primary"
+                size="sm"
+                leftIcon={<Plus className="w-4 h-4" />}
+                onClick={() => {
+                  setEditingProduct(null);
+                  setIsProductFormOpen(true);
+                }}
+              >
+                Thêm sản phẩm
+              </Button>
+            )}
           </div>
         }
       />
@@ -463,10 +495,14 @@ export const InventoryPage: React.FC = () => {
             data={filteredProducts}
             getRowKey={(p) => p.id}
             isLoading={isLoading}
-            onRowClick={(p) => {
-              setEditingProduct(p);
-              setIsProductFormOpen(true);
-            }}
+            onRowClick={
+              canManageInventory
+                ? (p) => {
+                    setEditingProduct(p);
+                    setIsProductFormOpen(true);
+                  }
+                : undefined
+            }
             emptyTitle="Chưa có sản phẩm nào"
             emptyDescription="Bấm 'Thêm sản phẩm' để tạo mẫu áo dài/đầm và cấu hình bảng giá trực tiếp."
           />
@@ -526,6 +562,15 @@ export const InventoryPage: React.FC = () => {
         isOpen={Boolean(adjustRentalRow)}
         onClose={() => setAdjustRentalRow(null)}
         onAdjusted={loadAll}
+      />
+
+      <RentalUnitsDrawer
+        shopId={shop.id}
+        row={unitsDrawerRow}
+        canManage={canManageInventory}
+        isOpen={Boolean(unitsDrawerRow)}
+        onClose={() => setUnitsDrawerRow(null)}
+        onChanged={loadAll}
       />
 
       <AdjustSaleStockModal

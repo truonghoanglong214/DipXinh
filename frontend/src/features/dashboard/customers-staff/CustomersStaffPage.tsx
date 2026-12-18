@@ -7,12 +7,13 @@ import {
   type CustomerSummaryDto,
   type RentalOrderDto,
 } from '@/domains/rental';
+import type { DomainRole } from '@/domains/auth';
 import {
   staffApi,
+  type Shop,
   type ShopInvitationItem,
   type ShopMemberItem,
 } from '@/domains/tenant';
-import type { Shop, UserRole as DomainRole } from '@/shared/model/domain';
 import { AuditConfirmDialog, FilterToolbar, PageHeader } from '@/shared/patterns';
 import {
   Badge,
@@ -99,6 +100,17 @@ export const CustomersStaffPage: React.FC = () => {
   }, [canManageStaff, shop.id, toast]);
 
   useEffect(() => {
+    if (!canManageStaff && activeTab === 'staff') {
+      setActiveTab('customers');
+    }
+  }, [activeTab, canManageStaff]);
+
+  useEffect(() => {
+    setSelectedCustomer(null);
+    setCustomerOrders([]);
+  }, [shop.id]);
+
+  useEffect(() => {
     loadCustomers();
     loadStaff();
   }, [loadCustomers, loadStaff]);
@@ -158,12 +170,13 @@ export const CustomersStaffPage: React.FC = () => {
     }
   };
 
-  const handleToggleMemberStatus = async () => {
+  const handleToggleMemberStatus = async ({ reason }: { reason: string }) => {
     if (!memberToToggle) return;
     const nextStatus = memberToToggle.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE';
     try {
       const updated = await staffApi.updateMember(shop.id, memberToToggle.id, {
         status: nextStatus,
+        reason,
       });
       setMembers((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
       toast.success(
@@ -172,6 +185,21 @@ export const CustomersStaffPage: React.FC = () => {
       setMemberToToggle(null);
     } catch (err) {
       toast.error('Không thể cập nhật trạng thái nhân sự', {
+        description: err instanceof Error ? err.message : undefined,
+      });
+    }
+  };
+
+  const handleSwitchMemberRole = async (member: ShopMemberItem) => {
+    const nextRole = member.roleCode === 'MANAGER' ? 'STAFF' : 'MANAGER';
+    try {
+      const updated = await staffApi.updateMember(shop.id, member.id, {
+        roleCode: nextRole,
+      });
+      setMembers((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
+      toast.success(`Đã chuyển vai trò sang ${ROLE_LABEL[nextRole] || nextRole}`);
+    } catch (err) {
+      toast.error('Không thể đổi vai trò nhân sự', {
         description: err instanceof Error ? err.message : undefined,
       });
     }
@@ -241,13 +269,24 @@ export const CustomersStaffPage: React.FC = () => {
       align: 'right',
       cell: (m) =>
         m.roleCode !== 'OWNER' ? (
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setMemberToToggle(m)}
-          >
-            {m.status === 'ACTIVE' ? 'Ngưng quyền' : 'Mở lại'}
-          </Button>
+          <div className="inline-flex items-center gap-1.5">
+            {currentRole === 'SHOP_OWNER' && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => handleSwitchMemberRole(m)}
+              >
+                {m.roleCode === 'MANAGER' ? 'Hạ xuống STAFF' : 'Nâng lên MANAGER'}
+              </Button>
+            )}
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setMemberToToggle(m)}
+            >
+              {m.status === 'ACTIVE' ? 'Ngưng quyền' : 'Mở lại'}
+            </Button>
+          </div>
         ) : null,
     },
   ];
@@ -462,18 +501,21 @@ export const CustomersStaffPage: React.FC = () => {
           {lastInviteToken && (
             <div className="p-3 rounded-lg bg-status-success-soft border border-status-success-border text-xs space-y-1.5">
               <p className="font-semibold text-status-success-text">
-                Mã lời mời (gửi cho nhân sự để kích hoạt):
+                Liên kết lời mời (gửi cho nhân sự để kích hoạt):
               </p>
               <div className="flex items-center justify-between gap-2">
-                <code className="font-mono text-[11px] break-all">{lastInviteToken}</code>
+                <code className="font-mono text-[11px] break-all">
+                  {`${window.location.origin}/invitations/accept?token=${lastInviteToken}`}
+                </code>
                 <Button
                   type="button"
                   variant="ghost"
                   size="sm"
                   leftIcon={<Copy className="w-3.5 h-3.5" />}
                   onClick={() => {
-                    navigator.clipboard?.writeText(lastInviteToken);
-                    toast.success('Đã sao chép mã lời mời');
+                    const inviteUrl = `${window.location.origin}/invitations/accept?token=${lastInviteToken}`;
+                    navigator.clipboard?.writeText(inviteUrl);
+                    toast.success('Đã sao chép liên kết lời mời');
                   }}
                 >
                   Copy

@@ -47,7 +47,7 @@ const SchedulePage = lazy(() =>
   }))
 );
 
-export function renderDashboardRoutes(defaultShopSlug: string) {
+export function renderDashboardRoutes(defaultShopSlug?: string) {
   return (
     <>
       <Route
@@ -89,13 +89,27 @@ export function renderDashboardRoutes(defaultShopSlug: string) {
         <Route path="inventory" element={<InventoryPage />} />
 
         {/* 5. Tài chính, Doanh thu & Tiền cọc */}
-        <Route path="finance" element={<FinancePage />} />
+        <Route
+          path="finance"
+          element={
+            <RoleGuard allowedRoles={['ROLE_SHOP_OWNER', 'ROLE_SHOP_MANAGER', 'ROLE_PLATFORM_ADMIN']}>
+              <FinancePage />
+            </RoleGuard>
+          }
+        />
 
         {/* 6. Khách hàng & Nhân sự */}
         <Route path="customers-staff" element={<CustomersStaffPage />} />
 
         {/* 7. Cấu hình cửa hàng & Gói cước */}
-        <Route path="settings" element={<ShopSettingsPage />} />
+        <Route
+          path="settings"
+          element={
+            <RoleGuard allowedRoles={['ROLE_SHOP_OWNER', 'ROLE_SHOP_MANAGER', 'ROLE_PLATFORM_ADMIN']}>
+              <ShopSettingsPage />
+            </RoleGuard>
+          }
+        />
 
         {/* Legacy Route Redirects (Zero Broken Links) */}
         <Route path="products" element={<Navigate to="../inventory" replace />} />
@@ -107,7 +121,15 @@ export function renderDashboardRoutes(defaultShopSlug: string) {
         <Route path="settings/policies" element={<Navigate to="../settings" replace />} />
       </Route>
 
-      <Route path="/dashboard" element={<Navigate to={`/dashboard/${defaultShopSlug}`} replace />} />
+      <Route
+        path="/dashboard"
+        element={
+          <Navigate
+            to={defaultShopSlug ? `/dashboard/${defaultShopSlug}` : '/dashboard/select-shop'}
+            replace
+          />
+        }
+      />
     </>
   );
 }

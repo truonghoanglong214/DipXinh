@@ -75,6 +75,12 @@ public class DefaultSaleStockApi implements SaleStockApi {
         }
         SaleStockEntity entity = lockSaleStock(shopId, variantId);
         if (releaseReserved) {
+            if (entity.getQuantityReserved() < quantity) {
+                throw new ConflictException(
+                    "RESERVATION_EXPIRED_OR_MISMATCH",
+                    "Giữ chỗ tồn kho cho đơn " + orderPublicCode + " không đủ hoặc đã hết hạn."
+                );
+            }
             if (entity.getQuantityOnHand() < quantity) {
                 throw new ConflictException("INSUFFICIENT_SALE_STOCK", "Tồn kho bán không đủ để xuất đơn " + orderPublicCode);
             }

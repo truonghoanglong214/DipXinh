@@ -1,6 +1,7 @@
 package com.dipxinh.booking.internal.web.dto;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
@@ -20,6 +21,7 @@ public record CreateStorefrontRentalOrderRequest(
     @Size(max = 40)
     String customerPhone,
 
+    @Email(message = "Email khách hàng không hợp lệ")
     @Size(max = 320)
     String customerEmail,
 
@@ -33,6 +35,7 @@ public record CreateStorefrontRentalOrderRequest(
     String returnMethod,
     String deliveryAddress,
     String alterationNote,
+    Boolean acceptedTerms,
 
     @NotEmpty(message = "Đơn thuê phải có ít nhất 1 sản phẩm")
     @Valid

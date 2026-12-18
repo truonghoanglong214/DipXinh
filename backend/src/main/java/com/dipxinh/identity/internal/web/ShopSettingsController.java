@@ -6,6 +6,7 @@ import com.dipxinh.identity.internal.security.UserPrincipal;
 import com.dipxinh.identity.internal.web.dto.ShopSettingsResponse;
 import com.dipxinh.identity.internal.web.dto.ShopSubscriptionQuotaResponse;
 import com.dipxinh.identity.internal.web.dto.UpdateShopSettingsRequest;
+import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
@@ -34,7 +35,7 @@ public class ShopSettingsController {
     public ResponseEntity<ShopSettingsResponse> updateSettings(
         @PathVariable UUID shopId,
         @AuthenticationPrincipal UserPrincipal principal,
-        @RequestBody UpdateShopSettingsRequest request
+        @Valid @RequestBody UpdateShopSettingsRequest request
     ) {
         var updated = shopSettingsService.updateSettings(
             shopId,

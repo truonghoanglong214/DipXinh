@@ -10,7 +10,7 @@ import {
   type FittingStatus,
   type RentalOrderDto,
 } from '@/domains/rental';
-import type { Shop } from '@/shared/model/domain';
+import type { Shop } from '@/domains/tenant';
 import { PageHeader } from '@/shared/patterns';
 import { Button, Tabs, useToast } from '@/shared/ui';
 import { WalkInPosDrawer } from '../orders/WalkInPosDrawer';
@@ -43,6 +43,7 @@ export const SchedulePage: React.FC = () => {
     name?: string;
     phone?: string;
     email?: string;
+    variantId?: string;
   } | null>(null);
 
   const loadData = useCallback(async () => {
@@ -117,7 +118,9 @@ export const SchedulePage: React.FC = () => {
 
       {activeTab === 'stock' ? (
         <RentalStockCalendarTab
+          shopId={shop.id}
           shopSlug={shop.slug}
+          postReturnBufferHours={shop.postReturnBufferHours ?? 24}
           rentalRows={rentalRows}
           orders={orders}
         />
@@ -134,6 +137,7 @@ export const SchedulePage: React.FC = () => {
               name: app.customer?.contactName,
               phone: app.customer?.contactPhone || undefined,
               email: app.customer?.contactEmail || undefined,
+              variantId: app.items?.[0]?.variantId,
             })
           }
         />

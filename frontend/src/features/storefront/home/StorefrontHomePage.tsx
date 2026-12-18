@@ -4,7 +4,7 @@ import gsap from 'gsap';
 import { useGSAP } from '@gsap/react';
 import { ArrowRight, Calendar, CheckCircle2, ShieldCheck, Sparkles } from 'lucide-react';
 import { catalogApi, type ProductDto } from '@/domains/catalog';
-import type { Shop } from '@/shared/model/domain';
+import type { Shop } from '@/domains/tenant';
 import { Button, LoadingState } from '@/shared/ui';
 import { StorefrontProductCard } from '../catalog/StorefrontProductCard';
 

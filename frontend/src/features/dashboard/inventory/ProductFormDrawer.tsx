@@ -169,6 +169,25 @@ export const ProductFormDrawer: React.FC<ProductFormDrawerProps> = ({
       setErrorMsg('Sản phẩm phải có ít nhất 1 biến thể Size / Màu.');
       return;
     }
+    for (const v of variants) {
+      if (supportsRental && (!v.rentalBasePrice || v.rentalBasePrice <= 0)) {
+        setErrorMsg('Mỗi biến thể cho thuê phải có giá thuê cơ bản > 0.');
+        return;
+      }
+      if (supportsSale && (!v.salePrice || v.salePrice <= 0)) {
+        setErrorMsg('Mỗi biến thể bán phải có giá bán > 0.');
+        return;
+      }
+      if (
+        supportsSale &&
+        v.compareAtSalePrice != null &&
+        v.salePrice != null &&
+        v.compareAtSalePrice < v.salePrice
+      ) {
+        setErrorMsg('Giá gốc (so sánh) phải lớn hơn hoặc bằng giá bán.');
+        return;
+      }
+    }
 
     setIsSubmitting(true);
     try {
@@ -335,7 +354,7 @@ export const ProductFormDrawer: React.FC<ProductFormDrawerProps> = ({
               <span>{isUploading ? 'Đang tải...' : 'Tải ảnh lên'}</span>
               <input
                 type="file"
-                accept="image/*"
+                accept="image/jpeg,image/png,image/webp"
                 onChange={handleUploadImage}
                 disabled={isUploading}
                 className="sr-only"

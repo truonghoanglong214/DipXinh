@@ -7,7 +7,7 @@ import {
   generateIdempotencyKey,
   type RentalOrderDto,
 } from '@/domains/rental';
-import type { Shop } from '@/shared/model/domain';
+import type { Shop } from '@/domains/tenant';
 import { MoneySummaryList, type MoneySummaryItem } from '@/shared/patterns';
 import {
   Badge,
@@ -40,7 +40,7 @@ export const RentCheckoutPage: React.FC = () => {
   const { user, isAuthenticated, isLoading: isAuthLoading } = useAuth();
   const { toast } = useToast();
 
-  const [draft] = useState<RentCheckoutDraft | null>(() => {
+  const [rawDraft] = useState<RentCheckoutDraft | null>(() => {
     try {
       const raw = window.sessionStorage.getItem(RENT_DRAFT_STORAGE_KEY);
       return raw ? (JSON.parse(raw) as RentCheckoutDraft) : null;
@@ -48,6 +48,8 @@ export const RentCheckoutPage: React.FC = () => {
       return null;
     }
   });
+  const draft = rawDraft && rawDraft.shopSlug === shop.slug ? rawDraft : null;
+  const [idempotencyKey] = useState(() => generateIdempotencyKey('sf-rent'));
 
   const [customerName, setCustomerName] = useState(() => user?.displayName || '');
   const [customerPhone, setCustomerPhone] = useState('');
@@ -91,7 +93,14 @@ export const RentCheckoutPage: React.FC = () => {
   const draftSummaryItems = useMemo<MoneySummaryItem[]>(() => {
     if (!draft) return [];
     const rentalTotal = draft.unitRentalAmount * draft.quantity;
-    const advance30 = Math.round(rentalTotal * 0.3);
+    const baseShip = shop.shippingFee ?? 0;
+    const shippingPreview =
+      pickupMethod === 'LOCAL_DELIVERY'
+        ? shop.freeShippingThreshold != null && rentalTotal >= shop.freeShippingThreshold
+          ? 0
+          : baseShip
+        : 0;
+    const advance30 = Math.round((rentalTotal + shippingPreview) * 0.3);
     const depositTotal = draft.depositPerUnit * draft.quantity;
     return [
       {
@@ -99,6 +108,16 @@ export const RentCheckoutPage: React.FC = () => {
         label: `Tiền thuê (${draft.rentalDays} ngày × ${draft.quantity} bộ)`,
         amount: rentalTotal,
       },
+      ...(pickupMethod === 'LOCAL_DELIVERY'
+        ? [
+            {
+              id: 'shipping',
+              label: 'Phí giao hàng dự kiến',
+              amount: shippingPreview,
+              tone: 'muted' as const,
+            },
+          ]
+        : []),
       {
         id: 'advance',
         label: 'Cọc đặt trước 30% giữ chỗ ngay',
@@ -114,7 +133,7 @@ export const RentCheckoutPage: React.FC = () => {
         tone: 'muted',
       },
     ];
-  }, [draft]);
+  }, [draft, pickupMethod, shop.freeShippingThreshold, shop.shippingFee]);
 
   if (isAuthLoading) {
     return (
@@ -165,7 +184,7 @@ export const RentCheckoutPage: React.FC = () => {
           alterationNote: alterationNote.trim() || undefined,
           items: [{ variantId: draft.variantId, quantity: draft.quantity }],
         },
-        generateIdempotencyKey('sf-rent')
+        idempotencyKey
       );
       setCreatedOrder(order);
       try {

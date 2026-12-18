@@ -12,6 +12,7 @@ public record MyShopResponse(
     ShopStatus status,
     UUID ownerUserId,
     String roleCode,
+    String storefrontTheme,
     Instant createdAt
 ) {
 }

@@ -1,10 +1,12 @@
 package com.dipxinh.identity.internal.web;
 
+import com.dipxinh.identity.api.ShopDirectory;
 import com.dipxinh.identity.internal.application.service.ShopService;
 import com.dipxinh.identity.internal.domain.Shop;
 import com.dipxinh.identity.internal.security.UserPrincipal;
 import com.dipxinh.identity.internal.web.dto.CreateShopRequest;
 import com.dipxinh.identity.internal.web.dto.ShopResponse;
+import com.dipxinh.identity.internal.web.dto.StorefrontShopResponse;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -14,10 +16,12 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 public class ShopController {
     private final ShopService shopService;
+    private final ShopDirectory shopDirectory;
 
-    public ShopController(ShopService shopService)
+    public ShopController(ShopService shopService, ShopDirectory shopDirectory)
     {
         this.shopService = shopService;
+        this.shopDirectory = shopDirectory;
     }
 
     @PostMapping("/v1/shops")
@@ -31,12 +35,24 @@ public class ShopController {
     }
 
     @GetMapping("/v1/storefront/shops/{slug}")
-    public ResponseEntity<ShopResponse> getBySlug(
+    public ResponseEntity<StorefrontShopResponse> getBySlug(
         @PathVariable String slug
     )
     {
-        return shopService.getBySlug(slug)
-            .map(shop -> ResponseEntity.ok(toResponse(shop)))
+        return shopDirectory.findActiveStorefrontOperationalBySlug(slug)
+            .map(info -> ResponseEntity.ok(new StorefrontShopResponse(
+                info.id(),
+                info.slug(),
+                info.name(),
+                "ACTIVE",
+                info.timeZone(),
+                info.storefrontTheme(),
+                info.businessHours(),
+                info.postReturnBufferHours(),
+                info.lateReturnGraceMinutes(),
+                info.shippingFee(),
+                info.freeShippingThreshold()
+            )))
             .orElseGet(() -> ResponseEntity.notFound().build());
     }
 

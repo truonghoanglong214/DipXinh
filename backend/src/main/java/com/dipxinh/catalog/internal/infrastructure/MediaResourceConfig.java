@@ -18,7 +18,11 @@ public class MediaResourceConfig implements WebMvcConfigurer {
 
     @Override
     public void addResourceHandlers(ResourceHandlerRegistry registry) {
+        String location = uploadRoot.toUri().toString();
+        if (!location.endsWith("/")) {
+            location = location + "/";
+        }
         registry.addResourceHandler("/uploads/**")
-            .addResourceLocations(uploadRoot.toUri().toString());
+            .addResourceLocations(location);
     }
 }

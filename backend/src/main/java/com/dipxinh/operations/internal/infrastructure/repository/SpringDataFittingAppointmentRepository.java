@@ -46,9 +46,10 @@ public interface SpringDataFittingAppointmentRepository extends JpaRepository<Fi
 
     List<FittingAppointmentEntity> findAllByShopIdOrderByStartsAtAsc(UUID shopId);
 
-    long countByShopIdAndCustomerIdAndStatusIn(
+    long countByShopIdAndCustomerIdAndStatusInAndEndsAtAfter(
         UUID shopId,
         UUID customerId,
-        Collection<FittingAppointmentStatus> statuses
+        Collection<FittingAppointmentStatus> statuses,
+        Instant now
     );
 }

@@ -12,7 +12,7 @@ import { formatVnd } from '@/shared/utils';
 export interface SaleCartDrawerProps {
   shopSlug: string;
   shopName: string;
-  freeShippingThreshold?: number;
+  freeShippingThreshold?: number | null;
   isOpen: boolean;
   onClose: () => void;
 }
@@ -20,7 +20,7 @@ export interface SaleCartDrawerProps {
 export const SaleCartDrawer: React.FC<SaleCartDrawerProps> = ({
   shopSlug,
   shopName,
-  freeShippingThreshold = 1000000,
+  freeShippingThreshold = null,
   isOpen,
   onClose,
 }) => {
@@ -40,7 +40,8 @@ export const SaleCartDrawer: React.FC<SaleCartDrawerProps> = ({
   }, [shopSlug]);
 
   const subtotal = items.reduce((sum, i) => sum + i.unitSalePrice * i.quantity, 0);
-  const remainingForFreeShip = Math.max(0, freeShippingThreshold - subtotal);
+  const remainingForFreeShip =
+    freeShippingThreshold != null ? Math.max(0, freeShippingThreshold - subtotal) : 0;
 
   return (
     <Drawer
@@ -75,7 +76,7 @@ export const SaleCartDrawer: React.FC<SaleCartDrawerProps> = ({
       ) : (
         <div className="flex flex-col h-full justify-between gap-5">
           <div className="space-y-4">
-            {freeShippingThreshold > 0 && (
+            {freeShippingThreshold != null && (
               <div className="p-3 rounded-xl bg-surface-subtle border border-border-default text-xs">
                 {remainingForFreeShip > 0 ? (
                   <p className="text-ink-muted">

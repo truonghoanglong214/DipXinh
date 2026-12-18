@@ -1,121 +1,67 @@
-import React, { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { ApiClientError, tokenManager } from '@/shared/http';
 import { shopApi, type BackendShopResponse } from '@/domains/tenant';
-import { demoStore } from '@/devtools/demo-store';
 import { authApi } from './auth.api';
-import {
-  inferRoleFromEmail,
-  mapAuthRoleToDomainRole,
-  type AuthUser,
-  type LoginResponseDto,
-  type UserRole,
-} from './auth.types';
+import type { AuthUser, UserRole } from './auth.types';
 
 export interface AuthContextValue {
   user: AuthUser | null;
+  shops: BackendShopResponse[];
   isAuthenticated: boolean;
   isLoading: boolean;
   login: (email: string, password: string) => Promise<AuthUser>;
   logout: () => Promise<void>;
   switchShop: (shopSlug: string) => void;
-  setDemoRole: (role: UserRole, shopSlug?: string) => void;
   refreshShops: () => Promise<BackendShopResponse[]>;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
-interface DemoAccountSeed {
-  email: string;
-  password: string;
-  role: UserRole;
-  displayName: string;
-  shopSlug: string;
-  shopIds: string[];
-}
-
-export const DEMO_ACCOUNTS: Record<string, DemoAccountSeed> = {
-  'owner@dipxinh.vn': {
-    email: 'owner@dipxinh.vn',
-    password: 'Owner@123456',
-    role: 'ROLE_SHOP_OWNER',
-    displayName: 'Lê Thu Thảo (Chủ Shop)',
-    shopSlug: 'aurora-boutique',
-    shopIds: ['aurora-boutique', 'shop-1'],
-  },
-  'manager@dipxinh.vn': {
-    email: 'manager@dipxinh.vn',
-    password: 'Manager@123456',
-    role: 'ROLE_SHOP_MANAGER',
-    displayName: 'Trần Hoàng Nam (Quản Lý)',
-    shopSlug: 'aurora-boutique',
-    shopIds: ['aurora-boutique', 'shop-1'],
-  },
-  'staff@dipxinh.vn': {
-    email: 'staff@dipxinh.vn',
-    password: 'Staff@123456',
-    role: 'ROLE_SHOP_STAFF',
-    displayName: 'Nguyễn Thùy Linh (Nhân Viên Quầy)',
-    shopSlug: 'aurora-boutique',
-    shopIds: ['aurora-boutique'],
-  },
-  'customer@dipxinh.vn': {
-    email: 'customer@dipxinh.vn',
-    password: 'Customer@123456',
-    role: 'ROLE_CUSTOMER',
-    displayName: 'Phạm Khánh Vy (Khách Hàng)',
-    shopSlug: 'aurora-boutique',
-    shopIds: [],
-  },
-  'admin@dipxinh.vn': {
-    email: 'admin@dipxinh.vn',
-    password: 'Admin@123456',
-    role: 'ROLE_PLATFORM_ADMIN',
-    displayName: 'Quản Trị Viên Sàn',
-    shopSlug: 'aurora-boutique',
-    shopIds: ['aurora-boutique', 'shop-1', 'shop-2'],
-  },
-};
-
-const ACCEPTED_OFFLINE_PASSWORDS = new Set([
-  '123456',
-  'Demo@123',
-  'Owner@123456',
-  'Manager@123456',
-  'Staff@123456',
-  'Customer@123456',
-  'Admin@123456',
-]);
-
-function mapShopRoleCode(roleCode?: 'OWNER' | 'MANAGER' | 'STAFF', fallbackRole: UserRole = 'ROLE_SHOP_OWNER'): UserRole {
+function mapShopRoleCode(roleCode?: 'OWNER' | 'MANAGER' | 'STAFF'): UserRole {
   if (roleCode === 'OWNER') return 'ROLE_SHOP_OWNER';
   if (roleCode === 'MANAGER') return 'ROLE_SHOP_MANAGER';
   if (roleCode === 'STAFF') return 'ROLE_SHOP_STAFF';
-  return fallbackRole;
+  return 'ROLE_CUSTOMER';
+}
+
+function resolveUserRole(
+  isPlatformAdmin: boolean,
+  shops: BackendShopResponse[],
+  activeSlug: string
+): UserRole {
+  if (isPlatformAdmin) return 'ROLE_PLATFORM_ADMIN';
+  const activeShop = shops.find((s) => s.slug === activeSlug) || shops[0];
+  if (activeShop) return mapShopRoleCode(activeShop.roleCode);
+  return 'ROLE_CUSTOMER';
 }
 
 export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<AuthUser | null>(null);
+  const [shops, setShops] = useState<BackendShopResponse[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
-  const fetchUserShops = async (): Promise<BackendShopResponse[]> => {
+  const fetchUserShops = useCallback(async (): Promise<BackendShopResponse[]> => {
     try {
       const backendShops = await shopApi.getMyShops();
-      if (backendShops && backendShops.length > 0) {
-        demoStore.syncBackendShops(backendShops);
-        setUser((prev) => {
-          if (!prev) return null;
-          return {
-            ...prev,
-            shopIds: backendShops.map((s) => s.id),
-            currentShopSlug: prev.currentShopSlug || backendShops[0].slug,
-          };
-        });
-      }
+      setShops(backendShops || []);
+      setUser((prev) => {
+        if (!prev) return null;
+        const activeSlug =
+          prev.currentShopSlug && backendShops.some((s) => s.slug === prev.currentShopSlug)
+            ? prev.currentShopSlug
+            : backendShops[0]?.slug || '';
+        return {
+          ...prev,
+          shopIds: backendShops.map((s) => s.id),
+          currentShopSlug: activeSlug,
+          role: resolveUserRole(prev.platformAdmin, backendShops, activeSlug),
+        };
+      });
       return backendShops || [];
     } catch {
       return [];
     }
-  };
+  }, []);
 
   useEffect(() => {
     const restoreSession = async () => {
@@ -123,35 +69,33 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         const data = await authApi.refresh();
         if (data?.accessToken && data?.user) {
           tokenManager.setAccessToken(data.accessToken);
-          const role = data.user.role || inferRoleFromEmail(data.user.email);
+          const isPlatformAdmin = Boolean(data.user.platformAdmin);
 
+          let backendShops: BackendShopResponse[] = [];
+          try {
+            backendShops = await shopApi.getMyShops();
+          } catch {
+            backendShops = [];
+          }
+          setShops(backendShops);
+
+          const activeSlug = backendShops[0]?.slug || '';
           const authenticatedUser: AuthUser = {
             id: String(data.user.id),
             email: data.user.email,
             displayName: data.user.displayName || data.user.email,
-            role,
-            shopIds: ['aurora-boutique'],
-            currentShopSlug: 'aurora-boutique',
+            platformAdmin: isPlatformAdmin,
+            emailVerified: data.user.emailVerified ?? true,
+            role: resolveUserRole(isPlatformAdmin, backendShops, activeSlug),
+            shopIds: backendShops.map((s) => s.id),
+            currentShopSlug: activeSlug,
           };
 
-          try {
-            const backendShops = await shopApi.getMyShops();
-            if (backendShops && backendShops.length > 0) {
-              demoStore.syncBackendShops(backendShops);
-              authenticatedUser.shopIds = backendShops.map((s) => s.id);
-              authenticatedUser.currentShopSlug = backendShops[0].slug;
-              authenticatedUser.role = mapShopRoleCode(backendShops[0].roleCode, authenticatedUser.role);
-              demoStore.setShop(backendShops[0].id);
-            }
-          } catch {
-            // Keep default local shop if backend shops endpoint is unavailable
-          }
-
           setUser(authenticatedUser);
-          demoStore.setRole(mapAuthRoleToDomainRole(authenticatedUser.role));
         }
       } catch {
         setUser(null);
+        setShops([]);
       } finally {
         setIsLoading(false);
       }
@@ -161,6 +105,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
     const handleUnauthorized = () => {
       setUser(null);
+      setShops([]);
       tokenManager.clearAccessToken();
     };
 
@@ -175,65 +120,36 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     const trimmedEmail = email.trim().toLowerCase();
 
     try {
-      let loginData: LoginResponseDto | null = null;
+      const loginData = await authApi.login({ email: trimmedEmail, password });
+      if (!loginData?.accessToken) {
+        throw new ApiClientError({ message: 'Phản hồi từ máy chủ không hợp lệ.' });
+      }
+
+      tokenManager.setAccessToken(loginData.accessToken);
+      const isPlatformAdmin = Boolean(loginData.user.platformAdmin);
+
+      let backendShops: BackendShopResponse[] = [];
       try {
-        loginData = await authApi.login({ email: trimmedEmail, password });
-      } catch (err) {
-        const isOfflineFallback =
-          err instanceof ApiClientError && (err.isNetworkError || err.status >= 502);
-        if (isOfflineFallback) {
-          const demoMatch = DEMO_ACCOUNTS[trimmedEmail];
-          if (demoMatch && (password === demoMatch.password || ACCEPTED_OFFLINE_PASSWORDS.has(password))) {
-            const fallbackUser: AuthUser = {
-              id: `demo-${demoMatch.role.toLowerCase()}`,
-              email: trimmedEmail,
-              displayName: demoMatch.displayName,
-              role: demoMatch.role,
-              shopIds: demoMatch.shopIds,
-              currentShopSlug: demoMatch.shopSlug,
-            };
-            tokenManager.setAccessToken(`mock-jwt-token-for-${demoMatch.role}`);
-            setUser(fallbackUser);
-            demoStore.setShop(demoMatch.shopSlug);
-            demoStore.setRole(mapAuthRoleToDomainRole(demoMatch.role));
-            return fallbackUser;
-          }
-        }
-        throw err;
+        backendShops = await shopApi.getMyShops();
+      } catch {
+        backendShops = [];
       }
+      setShops(backendShops);
 
-      if (loginData?.accessToken) {
-        tokenManager.setAccessToken(loginData.accessToken);
-        const role = loginData.user.role || inferRoleFromEmail(trimmedEmail);
+      const activeSlug = backendShops[0]?.slug || '';
+      const authenticatedUser: AuthUser = {
+        id: String(loginData.user.id),
+        email: loginData.user.email,
+        displayName: loginData.user.displayName || trimmedEmail,
+        platformAdmin: isPlatformAdmin,
+        emailVerified: loginData.user.emailVerified ?? true,
+        role: resolveUserRole(isPlatformAdmin, backendShops, activeSlug),
+        shopIds: backendShops.map((s) => s.id),
+        currentShopSlug: activeSlug,
+      };
 
-        const authenticatedUser: AuthUser = {
-          id: String(loginData.user.id),
-          email: loginData.user.email,
-          displayName: loginData.user.displayName || trimmedEmail,
-          role,
-          shopIds: ['aurora-boutique'],
-          currentShopSlug: 'aurora-boutique',
-        };
-
-        try {
-          const backendShops = await shopApi.getMyShops();
-          if (backendShops && backendShops.length > 0) {
-            demoStore.syncBackendShops(backendShops);
-            authenticatedUser.shopIds = backendShops.map((s) => s.id);
-            authenticatedUser.currentShopSlug = backendShops[0].slug;
-            authenticatedUser.role = mapShopRoleCode(backendShops[0].roleCode, authenticatedUser.role);
-            demoStore.setShop(backendShops[0].id);
-          }
-        } catch {
-          // Keep default shop if backend shop fetch fails
-        }
-
-        setUser(authenticatedUser);
-        demoStore.setRole(mapAuthRoleToDomainRole(authenticatedUser.role));
-        return authenticatedUser;
-      }
-
-      throw new ApiClientError({ message: 'Phản hồi từ máy chủ không hợp lệ.' });
+      setUser(authenticatedUser);
+      return authenticatedUser;
     } finally {
       setIsLoading(false);
     }
@@ -245,39 +161,34 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     } finally {
       tokenManager.clearAccessToken();
       setUser(null);
+      setShops([]);
     }
   };
 
-  const switchShop = (shopSlug: string): void => {
-    if (!user) return;
-    setUser({ ...user, currentShopSlug: shopSlug });
-    demoStore.setShop(shopSlug);
-  };
-
-  const setDemoRole = (role: UserRole, shopSlug: string = 'aurora-boutique'): void => {
-    const demoInfo = Object.values(DEMO_ACCOUNTS).find((acc) => acc.role === role);
-    const updatedUser: AuthUser = {
-      id: `user-${role.toLowerCase()}`,
-      email: demoInfo?.email || `${role.toLowerCase()}@dipxinh.vn`,
-      displayName: demoInfo?.displayName || `Người dùng ${role}`,
-      role,
-      shopIds: ['aurora-boutique', 'shop-1', 'shop-2'],
-      currentShopSlug: shopSlug,
-    };
-    setUser(updatedUser);
-    demoStore.setRole(mapAuthRoleToDomainRole(role));
-  };
+  const switchShop = useCallback(
+    (shopSlug: string): void => {
+      setUser((prev) => {
+        if (!prev) return null;
+        return {
+          ...prev,
+          currentShopSlug: shopSlug,
+          role: resolveUserRole(prev.platformAdmin, shops, shopSlug),
+        };
+      });
+    },
+    [shops]
+  );
 
   return (
     <AuthContext.Provider
       value={{
         user,
+        shops,
         isAuthenticated: Boolean(user),
         isLoading,
         login,
         logout,
         switchShop,
-        setDemoRole,
         refreshShops: fetchUserShops,
       }}
     >

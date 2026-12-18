@@ -4,6 +4,7 @@ import jakarta.validation.constraints.DecimalMin;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.UUID;
 
 public record ReturnAndSettleRequest(
     @DecimalMin(value = "0.0", message = "Phí trả trễ không được âm")
@@ -14,5 +15,12 @@ public record ReturnAndSettleRequest(
 
     String settlementNote,
     String refundMethod,
-    List<AccessoryCheckItem> accessoriesChecklist
-) {}
+    List<AccessoryCheckItem> accessoriesChecklist,
+    List<UnitOutcomeSelection> unitOutcomes
+) {
+    public record UnitOutcomeSelection(
+        UUID rentalUnitId,
+        String returnCondition,
+        String notes
+    ) {}
+}

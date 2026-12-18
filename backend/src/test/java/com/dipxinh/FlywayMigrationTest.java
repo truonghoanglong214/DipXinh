@@ -52,21 +52,24 @@ class FlywayMigrationTest {
             .validateOnMigrate(true)
             .load();
 
-        // 3. Áp dụng lần đầu: V1 đến V13
+        // 3. Áp dụng lần đầu: V1 đến V17
         var firstMigration = flyway.migrate();
 
-        assertEquals(13, firstMigration.migrationsExecuted,
-            "Expected 13 migrations on an empty database");
+        assertEquals(17, firstMigration.migrationsExecuted,
+            "Expected 17 migrations on an empty database");
 
         // 4. Kiểm tra schema thật trong PostgreSQL
         try (Connection connection =
                  DriverManager.getConnection(jdbcUrl, username, password)) {
 
-            assertEquals(13, count(connection, """
+            assertEquals(17, count(connection, """
                     SELECT COUNT(*)
                     FROM flyway_schema_history
                     WHERE success = TRUE
                     """));
+
+            assertTrue(exists(connection,
+                "SELECT to_regclass('public.user_action_tokens') IS NOT NULL"));
 
             assertTrue(exists(connection,
                 "SELECT to_regclass('public.app_users') IS NOT NULL"));
@@ -96,6 +99,9 @@ class FlywayMigrationTest {
                 "SELECT to_regclass('public.order_idempotency_keys') IS NOT NULL"));
 
             assertTrue(exists(connection,
+                "SELECT to_regclass('public.rental_order_unit_assignments') IS NOT NULL"));
+
+            assertTrue(exists(connection,
                 "SELECT to_regclass('public.sale_orders') IS NOT NULL"));
 
             assertTrue(exists(connection,
@@ -103,6 +109,26 @@ class FlywayMigrationTest {
 
             assertTrue(exists(connection,
                 "SELECT to_regclass('public.sale_idempotency_keys') IS NOT NULL"));
+
+            assertTrue(exists(connection, """
+                    SELECT EXISTS (
+                        SELECT 1
+                        FROM information_schema.columns
+                        WHERE table_schema = 'public'
+                          AND table_name = 'customer_profiles'
+                          AND column_name = 'normalized_phone'
+                    )
+                    """));
+
+            assertTrue(exists(connection, """
+                    SELECT EXISTS (
+                        SELECT 1
+                        FROM information_schema.columns
+                        WHERE table_schema = 'public'
+                          AND table_name = 'sale_orders'
+                          AND column_name = 'tracking_token_hash'
+                    )
+                    """));
 
             // Extension chống overlap của PostgreSQL
             assertTrue(exists(connection, """

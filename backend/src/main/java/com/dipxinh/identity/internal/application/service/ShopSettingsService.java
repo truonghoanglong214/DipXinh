@@ -9,8 +9,10 @@ import com.dipxinh.shared.exception.BusinessRuleException;
 import com.dipxinh.shared.exception.ResourceNotFoundException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.ObjectMapper;
 
 import java.math.BigDecimal;
+import java.time.ZoneId;
 import java.util.UUID;
 
 @Service
@@ -32,15 +34,18 @@ public class ShopSettingsService {
     private final TenantGuard tenantGuard;
     private final ShopSettingRepository shopSettingRepository;
     private final ShopProvisioningPort shopProvisioningPort;
+    private final ObjectMapper objectMapper;
 
     public ShopSettingsService(
         TenantGuard tenantGuard,
         ShopSettingRepository shopSettingRepository,
-        ShopProvisioningPort shopProvisioningPort
+        ShopProvisioningPort shopProvisioningPort,
+        ObjectMapper objectMapper
     ) {
         this.tenantGuard = tenantGuard;
         this.shopSettingRepository = shopSettingRepository;
         this.shopProvisioningPort = shopProvisioningPort;
+        this.objectMapper = objectMapper;
     }
 
     @Transactional(readOnly = true)
@@ -76,21 +81,41 @@ public class ShopSettingsService {
             throw new BusinessRuleException("INVALID_SHIPPING_FEE", "Phí giao hàng không được âm");
         }
 
-        BigDecimal freeShippingThreshold = cmd.freeShippingThreshold() != null
-            ? cmd.freeShippingThreshold()
-            : current.freeShippingThreshold();
+        BigDecimal freeShippingThreshold = cmd.freeShippingThreshold();
         if (freeShippingThreshold != null && freeShippingThreshold.compareTo(BigDecimal.ZERO) < 0) {
             throw new BusinessRuleException("INVALID_FREE_SHIPPING_THRESHOLD", "Ngưỡng miễn phí giao hàng không được âm");
         }
 
+        String currency = cmd.currency() != null && !cmd.currency().isBlank() ? cmd.currency().trim().toUpperCase() : current.currency();
+        if (currency.length() != 3) {
+            throw new BusinessRuleException("INVALID_CURRENCY", "Mã tiền tệ phải gồm đúng 3 ký tự (VD: VND)");
+        }
+
+        String timeZone = cmd.timeZone() != null && !cmd.timeZone().isBlank() ? cmd.timeZone().trim() : current.timeZone();
+        try {
+            ZoneId.of(timeZone);
+        } catch (Exception ex) {
+            throw new BusinessRuleException("INVALID_TIME_ZONE", "Múi giờ không hợp lệ: " + timeZone);
+        }
+
+        String theme = cmd.storefrontTheme() != null && !cmd.storefrontTheme().isBlank()
+            ? validateJsonString(cmd.storefrontTheme(), "storefrontTheme")
+            : current.storefrontTheme();
+        String businessHours = cmd.businessHours() != null && !cmd.businessHours().isBlank()
+            ? validateJsonString(cmd.businessHours(), "businessHours")
+            : current.businessHours();
+        String bankAccountInfo = cmd.bankAccountInfo() != null && !cmd.bankAccountInfo().isBlank()
+            ? validateJsonString(cmd.bankAccountInfo(), "bankAccountInfo")
+            : current.bankAccountInfo();
+
         ShopSettings updated = new ShopSettings(
             shopId,
-            cmd.currency() != null && !cmd.currency().isBlank() ? cmd.currency().trim() : current.currency(),
-            cmd.timeZone() != null && !cmd.timeZone().isBlank() ? cmd.timeZone().trim() : current.timeZone(),
+            currency,
+            timeZone,
             cmd.storeEnabled() != null ? cmd.storeEnabled() : current.storeEnabled(),
-            cmd.storefrontTheme() != null && !cmd.storefrontTheme().isBlank() ? cmd.storefrontTheme() : current.storefrontTheme(),
-            cmd.businessHours() != null && !cmd.businessHours().isBlank() ? cmd.businessHours() : current.businessHours(),
-            cmd.bankAccountInfo() != null && !cmd.bankAccountInfo().isBlank() ? cmd.bankAccountInfo() : current.bankAccountInfo(),
+            theme,
+            businessHours,
+            bankAccountInfo,
             bufferHours,
             graceMinutes,
             shippingFee,
@@ -98,6 +123,15 @@ public class ShopSettingsService {
         );
 
         return shopSettingRepository.save(updated);
+    }
+
+    private String validateJsonString(String raw, String fieldName) {
+        try {
+            objectMapper.readTree(raw);
+            return raw;
+        } catch (Exception ex) {
+            throw new BusinessRuleException("INVALID_JSON", "Trường " + fieldName + " phải là chuỗi JSON hợp lệ");
+        }
     }
 
     @Transactional(readOnly = true)

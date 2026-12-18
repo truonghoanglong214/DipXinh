@@ -2,7 +2,7 @@ import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '@/shared/ui';
 import { ServerCrash, RefreshCw, Home } from 'lucide-react';
-import { demoStore } from '@/devtools/demo-store';
+import { useAuth } from '@/domains/auth';
 
 interface ServerErrorPageProps {
   error?: Error;
@@ -11,7 +11,8 @@ interface ServerErrorPageProps {
 
 export const ServerErrorPage: React.FC<ServerErrorPageProps> = ({ error, resetErrorBoundary }) => {
   const navigate = useNavigate();
-  const currentShop = demoStore.getCurrentShop();
+  const { user, shops } = useAuth();
+  const fallbackSlug = user?.currentShopSlug || shops[0]?.slug;
 
   const handleRetry = () => {
     if (resetErrorBoundary) {
@@ -45,8 +46,13 @@ export const ServerErrorPage: React.FC<ServerErrorPageProps> = ({ error, resetEr
           <Button variant="outline" size="sm" leftIcon={<RefreshCw className="w-3.5 h-3.5" />} onClick={handleRetry}>
             Thử Lại Ngay
           </Button>
-          <Button variant="primary" size="sm" leftIcon={<Home className="w-3.5 h-3.5" />} onClick={() => navigate(`/shop/${currentShop.slug}`)}>
-            Về Cửa Hàng
+          <Button
+            variant="primary"
+            size="sm"
+            leftIcon={<Home className="w-3.5 h-3.5" />}
+            onClick={() => navigate(fallbackSlug ? `/shop/${fallbackSlug}` : '/')}
+          >
+            {fallbackSlug ? 'Về Cửa Hàng' : 'Về Trang Chủ'}
           </Button>
         </div>
       </div>

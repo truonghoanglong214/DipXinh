@@ -11,8 +11,8 @@ import {
   Store,
   User,
 } from 'lucide-react';
-import type { AuthUser } from '@/domains/auth';
-import type { Shop, UserRole as DomainRole } from '@/shared/model/domain';
+import type { AuthUser, DomainRole } from '@/domains/auth';
+import type { Shop } from '@/domains/tenant';
 import { Button, PopoverMenu, type PopoverMenuItem } from '@/shared/ui';
 
 export interface BreadcrumbItem {
@@ -120,7 +120,7 @@ export const DashboardTopBar: React.FC<DashboardTopBarProps> = ({
   return (
     <header className="sticky top-0 z-30 h-16 bg-surface/95 backdrop-blur-md border-b border-border-default px-4 sm:px-6 flex items-center justify-between gap-3">
       {/* Left: Mobile Sidebar Toggle + Breadcrumbs */}
-      <div className="flex items-center gap-2.5 min-w-0">
+      <div className="flex items-center gap-2.5 min-w-0 md:hidden lg:flex">
         <Button
           variant="ghost"
           size="iconSm"
@@ -160,7 +160,7 @@ export const DashboardTopBar: React.FC<DashboardTopBarProps> = ({
         <button
           type="button"
           onClick={onOpenQuickLookup}
-          className="flex items-center justify-between gap-2.5 h-9 px-3 rounded-lg border border-border-default bg-surface-subtle hover:bg-surface-hover text-xs text-ink-muted transition-colors cursor-pointer w-full max-w-[260px] sm:max-w-[300px]"
+          className="flex items-center justify-between gap-2 h-9 px-3 rounded-lg border border-border-default bg-surface-subtle hover:bg-surface-hover text-xs text-ink-muted transition-colors cursor-pointer min-w-0 flex-1 max-w-[300px]"
         >
           <span className="flex items-center gap-2 min-w-0">
             <Search className="w-3.5 h-3.5 text-primary shrink-0" />
@@ -217,7 +217,7 @@ export const DashboardTopBar: React.FC<DashboardTopBarProps> = ({
               <span className="w-6 h-6 rounded-full bg-primary-soft text-primary flex items-center justify-center shrink-0">
                 <User className="w-3.5 h-3.5" />
               </span>
-              <span className="hidden md:block text-left leading-tight max-w-[120px]">
+              <span className="hidden lg:block text-left leading-tight max-w-[120px]">
                 <span className="block text-xs font-semibold text-ink truncate">
                   {user?.displayName || 'Nhân sự'}
                 </span>

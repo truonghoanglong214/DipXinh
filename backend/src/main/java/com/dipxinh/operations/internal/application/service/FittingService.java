@@ -5,6 +5,7 @@ import com.dipxinh.catalog.api.CatalogQueryApi;
 import com.dipxinh.identity.api.ShopDirectory;
 import com.dipxinh.identity.api.ShopRoleCode;
 import com.dipxinh.identity.api.TenantGuard;
+import com.dipxinh.notification.api.EmailOutboxApi;
 import com.dipxinh.notification.api.ShopNotificationApi;
 import com.dipxinh.operations.internal.domain.FittingAppointmentStatus;
 import com.dipxinh.operations.internal.infrastructure.entity.FittingAppointmentEntity;
@@ -51,6 +52,7 @@ public class FittingService {
     private final CatalogQueryApi catalogQueryApi;
     private final CustomerDirectoryApi customerDirectoryApi;
     private final ShopNotificationApi shopNotificationApi;
+    private final EmailOutboxApi emailOutboxApi;
     private final SpringDataFittingPolicyRepository policyRepo;
     private final SpringDataFittingAppointmentRepository appointmentRepo;
     private final SpringDataFittingItemRepository itemRepo;
@@ -63,6 +65,7 @@ public class FittingService {
         CatalogQueryApi catalogQueryApi,
         CustomerDirectoryApi customerDirectoryApi,
         ShopNotificationApi shopNotificationApi,
+        EmailOutboxApi emailOutboxApi,
         SpringDataFittingPolicyRepository policyRepo,
         SpringDataFittingAppointmentRepository appointmentRepo,
         SpringDataFittingItemRepository itemRepo,
@@ -74,6 +77,7 @@ public class FittingService {
         this.catalogQueryApi = catalogQueryApi;
         this.customerDirectoryApi = customerDirectoryApi;
         this.shopNotificationApi = shopNotificationApi;
+        this.emailOutboxApi = emailOutboxApi;
         this.policyRepo = policyRepo;
         this.appointmentRepo = appointmentRepo;
         this.itemRepo = itemRepo;
@@ -109,6 +113,8 @@ public class FittingService {
 
         Instant now = Instant.now(clock);
         int slotMinutes = Math.max(15, policy.getSlotMinutes());
+        int bufferMinutes = Math.max(0, policy.getBufferMinutes());
+        int stepMinutes = slotMinutes + bufferMinutes;
         int capacity = Math.max(1, policy.getCapacity());
 
         List<FittingSlotsDayResponse.FittingSlotItem> slots = new ArrayList<>();
@@ -137,7 +143,7 @@ public class FittingService {
                 isAvailable
             ));
 
-            cursor = slotEnd;
+            cursor = cursor.plusMinutes(stepMinutes);
         }
 
         return new FittingSlotsDayResponse(date.toString(), slotMinutes, capacity, zoneId.getId(), slots);
@@ -161,6 +167,8 @@ public class FittingService {
             .orElseThrow(() -> new ResourceNotFoundException("SHOP_NOT_FOUND", "Không tìm thấy cấu hình phòng thử"));
 
         int slotMinutes = Math.max(15, policy.getSlotMinutes());
+        int bufferMinutes = Math.max(0, policy.getBufferMinutes());
+        int stepMinutes = slotMinutes + bufferMinutes;
         int capacity = Math.max(1, policy.getCapacity());
 
         Instant startsAt = request.startsAt();
@@ -178,6 +186,10 @@ public class FittingService {
             || localEnd.toLocalTime().isAfter(hours[1])) {
             throw new BusinessRuleException("OUTSIDE_BUSINESS_HOURS", "Khung giờ chọn nằm ngoài giờ mở cửa của cửa hàng");
         }
+        long minutesSinceOpen = java.time.Duration.between(hours[0], localStart.toLocalTime()).toMinutes();
+        if (localStart.getSecond() != 0 || localStart.getNano() != 0 || minutesSinceOpen < 0 || minutesSinceOpen % stepMinutes != 0) {
+            throw new BusinessRuleException("INVALID_FITTING_SLOT", "Khung giờ thử đồ không khớp với lưới khung giờ của cửa hàng");
+        }
 
         List<FittingAppointmentEntity> overlapping = appointmentRepo.findOverlappingByStatuses(
             shopId,
@@ -189,17 +201,18 @@ public class FittingService {
             throw new ConflictException("FITTING_SLOT_FULL", "Khung giờ này vừa kín chỗ, vui lòng chọn khung giờ khác");
         }
 
-        CustomerDirectoryApi.CustomerInfo customer = customerDirectoryApi.findOrCreateWalkInCustomer(
+        CustomerDirectoryApi.CustomerInfo customer = customerDirectoryApi.findOrCreateAnonymousFittingCustomer(
             shopId,
             request.customerName(),
             request.customerPhone(),
             request.customerEmail()
         );
 
-        long activeForCustomer = appointmentRepo.countByShopIdAndCustomerIdAndStatusIn(
+        long activeForCustomer = appointmentRepo.countByShopIdAndCustomerIdAndStatusInAndEndsAtAfter(
             shopId,
             customer.id(),
-            ACTIVE_STATUSES
+            ACTIVE_STATUSES,
+            now
         );
         if (activeForCustomer >= MAX_ACTIVE_PER_CUSTOMER) {
             throw new TooManyRequestsException(
@@ -247,7 +260,25 @@ public class FittingService {
             )
         );
 
-        return buildAppointmentResponse(saved, shop.name(), customer, uniqueVariantIds, variantMap);
+        if (request.customerEmail() != null && !request.customerEmail().isBlank()) {
+            String timeText = localStart.toLocalTime().format(HH_MM) + " ngày " + localStart.toLocalDate();
+            String subject = "[" + shop.name() + "] Xác nhận lịch hẹn thử đồ lúc " + timeText;
+            String text = "Xin chào " + request.customerName().trim() + ", lịch hẹn thử đồ của bạn tại " + shop.name()
+                + " vào lúc " + timeText + " đã được xác nhận.";
+            String html = "<p>Xin chào <strong>" + request.customerName().trim() + "</strong>,</p><p>Lịch hẹn thử đồ của bạn tại <strong>"
+                + shop.name() + "</strong> vào lúc <strong>" + timeText + "</strong> đã được xác nhận.</p>";
+            emailOutboxApi.enqueueEmail(shopId, "FITTING_APPOINTMENT_CONFIRMED", saved.getId(), request.customerEmail().trim(), subject, html, text);
+        }
+
+        CustomerDirectoryApi.CustomerInfo publicCustomer = new CustomerDirectoryApi.CustomerInfo(
+            customer.id(),
+            customer.shopId(),
+            null,
+            request.customerName().trim(),
+            request.customerPhone().trim(),
+            null
+        );
+        return buildAppointmentResponse(saved, shop.name(), publicCustomer, uniqueVariantIds, variantMap);
     }
 
     @Transactional(readOnly = true)
@@ -314,7 +345,8 @@ public class FittingService {
             return toSingleResponse(entity, shop);
         }
         if (entity.getStatus() == FittingAppointmentStatus.COMPLETED
-            || entity.getStatus() == FittingAppointmentStatus.CANCELLED) {
+            || entity.getStatus() == FittingAppointmentStatus.CANCELLED
+            || entity.getStatus() == FittingAppointmentStatus.NO_SHOW) {
             throw new BusinessRuleException("INVALID_FITTING_STATUS", "Lịch hẹn đã kết thúc hoặc đã hủy, không thể chuyển trạng thái");
         }
 
@@ -403,9 +435,19 @@ public class FittingService {
         if (clientIp == null || clientIp.isBlank()) {
             return;
         }
+        Instant cutoff = now.minus(RATE_LIMIT_WINDOW);
+        if (ipBurstTracker.size() > 1000) {
+            ipBurstTracker.entrySet().removeIf(entry -> {
+                synchronized (entry.getValue()) {
+                    while (!entry.getValue().isEmpty() && entry.getValue().peekFirst().isBefore(cutoff)) {
+                        entry.getValue().pollFirst();
+                    }
+                    return entry.getValue().isEmpty();
+                }
+            });
+        }
         Deque<Instant> timestamps = ipBurstTracker.computeIfAbsent(clientIp, k -> new ArrayDeque<>());
         synchronized (timestamps) {
-            Instant cutoff = now.minus(RATE_LIMIT_WINDOW);
             while (!timestamps.isEmpty() && timestamps.peekFirst().isBefore(cutoff)) {
                 timestamps.pollFirst();
             }

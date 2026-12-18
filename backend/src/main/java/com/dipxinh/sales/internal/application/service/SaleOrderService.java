@@ -6,6 +6,7 @@ import com.dipxinh.identity.api.ShopDirectory;
 import com.dipxinh.identity.api.ShopRoleCode;
 import com.dipxinh.identity.api.TenantGuard;
 import com.dipxinh.inventory.api.SaleStockApi;
+import com.dipxinh.notification.api.EmailOutboxApi;
 import com.dipxinh.notification.api.ShopNotificationApi;
 import com.dipxinh.sales.internal.domain.SaleChannel;
 import com.dipxinh.sales.internal.domain.SaleOrderStatus;
@@ -18,8 +19,11 @@ import com.dipxinh.sales.internal.infrastructure.repository.SpringDataSaleOrderI
 import com.dipxinh.sales.internal.infrastructure.repository.SpringDataSaleOrderRepository;
 import com.dipxinh.sales.internal.web.dto.*;
 import com.dipxinh.shared.exception.BusinessRuleException;
+import com.dipxinh.shared.exception.ConflictException;
+import com.dipxinh.shared.exception.ExpiredHoldException;
 import com.dipxinh.shared.exception.ForbiddenException;
 import com.dipxinh.shared.exception.ResourceNotFoundException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -47,6 +51,7 @@ public class SaleOrderService {
     private final SaleStockApi saleStockApi;
     private final CustomerDirectoryApi customerDirectoryApi;
     private final ShopNotificationApi shopNotificationApi;
+    private final EmailOutboxApi emailOutboxApi;
     private final SaleHoldExpirationService holdExpirationService;
     private final SpringDataSaleOrderRepository orderRepo;
     private final SpringDataSaleOrderItemRepository itemRepo;
@@ -60,6 +65,7 @@ public class SaleOrderService {
         SaleStockApi saleStockApi,
         CustomerDirectoryApi customerDirectoryApi,
         ShopNotificationApi shopNotificationApi,
+        EmailOutboxApi emailOutboxApi,
         SaleHoldExpirationService holdExpirationService,
         SpringDataSaleOrderRepository orderRepo,
         SpringDataSaleOrderItemRepository itemRepo,
@@ -72,6 +78,7 @@ public class SaleOrderService {
         this.saleStockApi = saleStockApi;
         this.customerDirectoryApi = customerDirectoryApi;
         this.shopNotificationApi = shopNotificationApi;
+        this.emailOutboxApi = emailOutboxApi;
         this.holdExpirationService = holdExpirationService;
         this.orderRepo = orderRepo;
         this.itemRepo = itemRepo;
@@ -89,10 +96,12 @@ public class SaleOrderService {
         ShopDirectory.ShopOperationalInfo shop = shopDirectory.findActiveStorefrontOperationalBySlug(slug)
             .orElseThrow(() -> new ResourceNotFoundException("SHOP_NOT_FOUND", "Không tìm thấy cửa hàng"));
 
-        Optional<SaleOrderResponse> replay = findIdempotentOrder(shop.id(), "STOREFRONT_SALE_CHECKOUT", idempotencyKey, shop);
+        Optional<SaleOrderResponse> replay = findIdempotentOrder(shop.id(), "STOREFRONT_SALE_CHECKOUT", idempotencyKey, userId, null, shop);
         if (replay.isPresent()) {
             return replay.get();
         }
+
+        holdExpirationService.expireExpiredForShopInCurrentTx(shop.id(), Instant.now(clock));
 
         CustomerDirectoryApi.CustomerInfo customer = customerDirectoryApi.findOrCreateStorefrontCustomer(
             shop.id(),
@@ -142,7 +151,7 @@ public class SaleOrderService {
         ));
 
         List<SaleOrderItemEntity> savedItems = saveOrderItems(shop.id(), savedOrder.getId(), lines, variants);
-        recordIdempotencyKey(shop.id(), "STOREFRONT_SALE_CHECKOUT", idempotencyKey, savedOrder.getId(), now);
+        recordIdempotencyKey(shop.id(), "STOREFRONT_SALE_CHECKOUT", idempotencyKey, savedOrder.getId(), userId, savedOrder.getId(), now);
 
         shopNotificationApi.notifyShopStaff(
             shop.id(),
@@ -153,9 +162,17 @@ public class SaleOrderService {
                 "message", customer.contactName() + " vừa đặt mua hàng (" + totalAmount.toPlainString() + " đ).",
                 "orderId", savedOrder.getId().toString(),
                 "publicCode", savedOrder.getPublicCode(),
-                "targetPath", "/dashboard/" + shop.slug() + "/orders"
+                "targetPath", "/dashboard/" + shop.slug() + "/orders?tab=sales"
             )
         );
+
+        if (customer.contactEmail() != null && !customer.contactEmail().isBlank()) {
+            String subject = "[" + shop.name() + "] Giữ hàng đơn mua #" + savedOrder.getPublicCode();
+            String text = "Đơn mua #" + savedOrder.getPublicCode() + " tổng " + totalAmount.toPlainString()
+                + " đ đang được giữ hàng trong 30 phút. Vui lòng chuyển khoản và xác nhận trên mục Đơn hàng của tôi.";
+            String html = "<p>Xin chào <strong>" + escapeHtml(customer.contactName()) + "</strong>,</p><p>" + escapeHtml(text) + "</p>";
+            emailOutboxApi.enqueueEmail(shop.id(), "SALE_ORDER_CREATED", savedOrder.getId(), customer.contactEmail(), subject, html, text);
+        }
 
         return toResponse(savedOrder, savedItems, customer, shop);
     }
@@ -170,10 +187,12 @@ public class SaleOrderService {
         tenantGuard.requireRole(shopId, actorUserId, ShopRoleCode.STAFF);
         ShopDirectory.ShopOperationalInfo shop = loadShopOperationalInfo(shopId);
 
-        Optional<SaleOrderResponse> replay = findIdempotentOrder(shopId, "POS_SALE", idempotencyKey, shop);
+        Optional<SaleOrderResponse> replay = findIdempotentOrder(shopId, "POS_SALE", idempotencyKey, actorUserId, null, shop);
         if (replay.isPresent()) {
             return replay.get();
         }
+
+        holdExpirationService.expireExpiredForShopInCurrentTx(shopId, Instant.now(clock));
 
         CustomerDirectoryApi.CustomerInfo customer = customerDirectoryApi.findOrCreateWalkInCustomer(
             shopId,
@@ -229,12 +248,21 @@ public class SaleOrderService {
 
         SaleOrderEntity savedOrder = orderRepo.save(order);
         List<SaleOrderItemEntity> savedItems = saveOrderItems(shopId, savedOrder.getId(), lines, variants);
-        recordIdempotencyKey(shopId, "POS_SALE", idempotencyKey, savedOrder.getId(), now);
+        recordIdempotencyKey(shopId, "POS_SALE", idempotencyKey, savedOrder.getId(), actorUserId, savedOrder.getId(), now);
+
+        if (customer.contactEmail() != null && !customer.contactEmail().isBlank()) {
+            String subject = "[" + shop.name() + "] Xác nhận hóa đơn mua hàng #" + savedOrder.getPublicCode();
+            String methodLabel = "BANK_TRANSFER".equals(paymentMethod) ? "Chuyển khoản" : "Tiền mặt";
+            String text = "Đơn mua tại quầy #" + savedOrder.getPublicCode() + " đã thanh toán "
+                + totalAmount.toPlainString() + " đ (" + methodLabel + "). Cảm ơn quý khách đã mua sắm tại " + shop.name() + "!";
+            String html = "<p>Xin chào <strong>" + escapeHtml(customer.contactName()) + "</strong>,</p><p>" + escapeHtml(text) + "</p>";
+            emailOutboxApi.enqueueEmail(shop.id(), "SALE_POS_RECEIPT", savedOrder.getId(), customer.contactEmail(), subject, html, text);
+        }
 
         return toResponse(savedOrder, savedItems, customer, shop);
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = ExpiredHoldException.class)
     public SaleOrderResponse reportTransfer(UUID orderId, UUID userId, ReportSaleTransferRequest request) {
         SaleOrderEntity order = orderRepo.findForUpdateById(orderId)
             .orElseThrow(() -> new ResourceNotFoundException("SALE_ORDER_NOT_FOUND", "Không tìm thấy đơn mua hàng"));
@@ -259,8 +287,8 @@ public class SaleOrderService {
         }
 
         if (order.getHoldExpiresAt() != null && !now.isBefore(order.getHoldExpiresAt())) {
-            holdExpirationService.expireSingleOrder(order.getId());
-            throw new BusinessRuleException("HOLD_EXPIRED", "Thời gian giữ hàng 30 phút đã hết hạn, vui lòng đặt lại đơn mới");
+            holdExpirationService.expireLockedOrderInCurrentTx(order, now);
+            throw new ExpiredHoldException("Thời gian giữ hàng 30 phút đã hết hạn, vui lòng đặt lại đơn mới");
         }
 
         String proofRef = request != null ? trimOrNull(request.transferProofRef()) : null;
@@ -277,7 +305,7 @@ public class SaleOrderService {
                     + (proofRef != null ? " (" + proofRef + ")" : "") + ".",
                 "orderId", saved.getId().toString(),
                 "publicCode", saved.getPublicCode(),
-                "targetPath", "/dashboard/" + shop.slug() + "/orders"
+                "targetPath", "/dashboard/" + shop.slug() + "/orders?tab=sales"
             )
         );
 
@@ -285,7 +313,7 @@ public class SaleOrderService {
         return toResponse(saved, items, customer, shop);
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = ExpiredHoldException.class)
     public SaleOrderResponse confirmPayment(
         UUID shopId,
         UUID orderId,
@@ -296,7 +324,7 @@ public class SaleOrderService {
         tenantGuard.requireRole(shopId, actorUserId, ShopRoleCode.STAFF);
         ShopDirectory.ShopOperationalInfo shop = loadShopOperationalInfo(shopId);
 
-        Optional<SaleOrderResponse> replay = findIdempotentOrder(shopId, "CONFIRM_SALE_PAYMENT", idempotencyKey, shop);
+        Optional<SaleOrderResponse> replay = findIdempotentOrder(shopId, "CONFIRM_SALE_PAYMENT", idempotencyKey, actorUserId, orderId, shop);
         if (replay.isPresent()) {
             return replay.get();
         }
@@ -316,8 +344,8 @@ public class SaleOrderService {
         if (order.getTransferReportedAt() == null
             && order.getHoldExpiresAt() != null
             && !now.isBefore(order.getHoldExpiresAt())) {
-            holdExpirationService.expireSingleOrder(order.getId());
-            throw new BusinessRuleException("HOLD_EXPIRED", "Đơn mua đã quá hạn giữ hàng 30 phút");
+            holdExpirationService.expireLockedOrderInCurrentTx(order, now);
+            throw new ExpiredHoldException("Đơn mua đã quá hạn giữ hàng 30 phút");
         }
 
         List<SaleOrderItemEntity> items = itemRepo.findAllByShopIdAndOrderId(shopId, orderId).stream()
@@ -335,9 +363,16 @@ public class SaleOrderService {
 
         order.markPaid(method, proofRef, actorUserId, now);
         SaleOrderEntity saved = orderRepo.save(order);
-        recordIdempotencyKey(shopId, "CONFIRM_SALE_PAYMENT", idempotencyKey, orderId, now);
+        recordIdempotencyKey(shopId, "CONFIRM_SALE_PAYMENT", idempotencyKey, orderId, actorUserId, orderId, now);
 
-        return loadSingleResponse(saved, shop);
+        SaleOrderResponse response = loadSingleResponse(saved, shop);
+        if (response.customer() != null && response.customer().email() != null && !response.customer().email().isBlank()) {
+            String subject = "[" + shop.name() + "] Đã xác nhận thanh toán đơn mua #" + saved.getPublicCode();
+            String text = "Đơn mua #" + saved.getPublicCode() + " đã được xác nhận thanh toán (" + saved.getTotalAmount().toPlainString() + " đ).";
+            String html = "<p>Xin chào <strong>" + response.customer().name() + "</strong>,</p><p>" + text + "</p>";
+            emailOutboxApi.enqueueEmail(shopId, "SALE_PAYMENT_CONFIRMED", saved.getId(), response.customer().email(), subject, html, text);
+        }
+        return response;
     }
 
     @Transactional
@@ -472,27 +507,69 @@ public class SaleOrderService {
         UUID shopId,
         String operation,
         String idempotencyKey,
+        UUID actorUserId,
+        UUID targetOrderId,
         ShopDirectory.ShopOperationalInfo shop
     ) {
         if (idempotencyKey == null || idempotencyKey.isBlank()) {
             return Optional.empty();
         }
-        return idempotencyRepo.findById(new SaleIdempotencyKeyId(shopId, operation, idempotencyKey.trim()))
-            .flatMap(k -> orderRepo.findByShopIdAndId(shopId, k.getOrderId()))
-            .map(o -> loadSingleResponse(o, shop));
+        String trimmed = validateIdempotencyKey(idempotencyKey);
+        return idempotencyRepo.findById(new SaleIdempotencyKeyId(shopId, operation, trimmed))
+            .map(k -> {
+                if (k.getActorUserId() != null && !Objects.equals(k.getActorUserId(), actorUserId)) {
+                    throw new ConflictException("IDEMPOTENCY_KEY_CONFLICT", "Idempotency-Key đã được sử dụng bởi tài khoản khác.");
+                }
+                if (targetOrderId != null && k.getTargetOrderId() != null && !Objects.equals(k.getTargetOrderId(), targetOrderId)) {
+                    throw new ConflictException("IDEMPOTENCY_KEY_CONFLICT", "Idempotency-Key đã được sử dụng cho đơn hàng khác.");
+                }
+                return orderRepo.findByShopIdAndId(shopId, k.getOrderId())
+                    .map(o -> loadSingleResponse(o, shop))
+                    .orElse(null);
+            });
     }
 
-    private void recordIdempotencyKey(UUID shopId, String operation, String key, UUID orderId, Instant now) {
+    private void recordIdempotencyKey(
+        UUID shopId,
+        String operation,
+        String key,
+        UUID orderId,
+        UUID actorUserId,
+        UUID targetOrderId,
+        Instant now
+    ) {
         if (key == null || key.isBlank()) {
             return;
         }
-        idempotencyRepo.save(new SaleIdempotencyKeyEntity(shopId, operation, key.trim(), orderId, now));
+        String trimmed = validateIdempotencyKey(key);
+        try {
+            idempotencyRepo.saveAndFlush(new SaleIdempotencyKeyEntity(
+                shopId, operation, trimmed, orderId, actorUserId, targetOrderId, now
+            ));
+        } catch (DataIntegrityViolationException ex) {
+            throw new ConflictException("IDEMPOTENCY_KEY_CONFLICT", "Yêu cầu trùng lặp đang được xử lý, vui lòng thử lại.");
+        }
+    }
+
+    private String validateIdempotencyKey(String key) {
+        String trimmed = key.trim();
+        if (trimmed.length() > 80) {
+            throw new BusinessRuleException("INVALID_IDEMPOTENCY_KEY", "Idempotency-Key tối đa 80 ký tự.");
+        }
+        return trimmed;
     }
 
     private List<AggregatedLine> aggregateAndSort(List<AggregatedLine> rawLines) {
         Map<UUID, Integer> qtyByVariant = new HashMap<>();
         for (AggregatedLine l : rawLines) {
-            qtyByVariant.merge(l.variantId(), l.quantity(), Integer::sum);
+            if (l.quantity() <= 0) {
+                throw new BusinessRuleException("INVALID_QUANTITY", "Số lượng sản phẩm phải lớn hơn 0.");
+            }
+            try {
+                qtyByVariant.merge(l.variantId(), l.quantity(), Math::addExact);
+            } catch (ArithmeticException ex) {
+                throw new BusinessRuleException("INVALID_QUANTITY", "Tổng số lượng sản phẩm vượt quá giới hạn cho phép.");
+            }
         }
         return qtyByVariant.entrySet().stream()
             .sorted(Map.Entry.comparingByKey())
@@ -690,6 +767,16 @@ public class SaleOrderService {
         if (raw == null) return null;
         String trimmed = raw.trim();
         return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    private static String escapeHtml(String raw) {
+        if (raw == null) return "";
+        return raw
+            .replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+            .replace("\"", "&quot;")
+            .replace("'", "&#39;");
     }
 
     private static String generatePublicCode() {

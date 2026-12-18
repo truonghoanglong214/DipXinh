@@ -40,7 +40,7 @@ const SaleCheckoutPage = lazy(() =>
   }))
 );
 
-export function renderStorefrontRoutes(defaultShopSlug: string) {
+export function renderStorefrontRoutes(defaultShopSlug?: string) {
   return (
     <>
       <Route path="/shop/:slug" element={<StorefrontLayout />}>
@@ -54,7 +54,10 @@ export function renderStorefrontRoutes(defaultShopSlug: string) {
         <Route path="about" element={<StorefrontAboutPage />} />
       </Route>
 
-      <Route path="/shop" element={<Navigate to={`/shop/${defaultShopSlug}`} replace />} />
+      <Route
+        path="/shop"
+        element={<Navigate to={defaultShopSlug ? `/shop/${defaultShopSlug}` : '/'} replace />}
+      />
     </>
   );
 }

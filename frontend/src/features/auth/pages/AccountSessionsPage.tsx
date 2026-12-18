@@ -30,7 +30,7 @@ import { formatDateTimeVi } from '@/shared/utils';
  */
 export const AccountSessionsPage: React.FC = () => {
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, logout } = useAuth();
   const { toast } = useToast();
 
   const [sessions, setSessions] = useState<AuthSessionItem[]>([]);
@@ -85,9 +85,10 @@ export const AccountSessionsPage: React.FC = () => {
   const handleRevokeOthers = async () => {
     setRevokingId('ALL');
     try {
-      await authApi.revokeOtherSessions();
-      setSessions((prev) => prev.filter((s) => s.isCurrent));
-      toast.success('Đã đăng xuất tất cả các thiết bị khác.');
+      await authApi.logoutAllSessions();
+      toast.success('Đã đăng xuất tất cả phiên đăng nhập. Vui lòng đăng nhập lại.');
+      await logout();
+      navigate('/login', { replace: true });
     } catch (err) {
       toast.error('Không thể đăng xuất các thiết bị khác', {
         description: err instanceof Error ? err.message : undefined,
@@ -101,8 +102,8 @@ export const AccountSessionsPage: React.FC = () => {
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
     setPasswordError(null);
-    if (newPassword.length < 6) {
-      setPasswordError('Mật khẩu mới phải có ít nhất 6 ký tự.');
+    if (newPassword.length < 8) {
+      setPasswordError('Mật khẩu mới phải có ít nhất 8 ký tự.');
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -116,8 +117,10 @@ export const AccountSessionsPage: React.FC = () => {
       setNewPassword('');
       setConfirmPassword('');
       toast.success('Đổi mật khẩu thành công', {
-        description: 'Các phiên đăng nhập cũ sẽ được yêu cầu xác thực lại.',
+        description: 'Mọi phiên đăng nhập cũ đã được thu hồi. Vui lòng đăng nhập lại.',
       });
+      await logout();
+      navigate('/login', { replace: true });
     } catch (err) {
       setPasswordError(err instanceof Error ? err.message : 'Đổi mật khẩu thất bại.');
     } finally {

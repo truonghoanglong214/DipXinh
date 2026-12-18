@@ -44,6 +44,14 @@ public class RentalStockEntity {
         this.quantityMaintenance = newMaintenance;
     }
 
+    public void syncCounts(int total, int maintenance) {
+        if (total < 0 || maintenance < 0 || maintenance > total) {
+            throw new IllegalArgumentException("Số liệu đồng bộ tồn kho thuê không hợp lệ");
+        }
+        this.quantityTotal = total;
+        this.quantityMaintenance = maintenance;
+    }
+
     public RentalStockId getId() { return id; }
     public int getQuantityTotal() { return quantityTotal; }
     public int getQuantityMaintenance() { return quantityMaintenance; }

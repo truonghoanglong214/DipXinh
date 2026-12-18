@@ -2,9 +2,7 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AlertCircle, CheckCircle2, Store } from 'lucide-react';
 import { useAuth } from '@/domains/auth';
-import { shopApi, type BackendShopResponse } from '@/domains/tenant';
-import { ApiClientError } from '@/shared/http';
-import type { Shop } from '@/shared/model/domain';
+import { ApiClientError, shopApi, type BackendShopResponse, type Shop } from '@/domains/tenant';
 import {
   Button,
   Dialog,
@@ -83,7 +81,7 @@ export const CreateShopDialog: React.FC<CreateShopDialogProps> = ({
 
     if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(normalizedSlug)) {
       setErrorMessage(
-        'Slug chỉ chứa chữ thường không dấu, số và dấu gạch nối (ví dụ: aurora-boutique).'
+        'Slug chỉ chứa chữ thường không dấu, số và dấu gạch nối (ví dụ: lua-viet-atelier).'
       );
       return;
     }
@@ -132,14 +130,16 @@ export const CreateShopDialog: React.FC<CreateShopDialogProps> = ({
           description.trim() || 'Cửa hàng bán và cho thuê trang phục sự kiện.',
         accentColor,
         plan: 'TRIAL',
-        bannerUrl: '/images/demo/hero-fashion-rental.jpg',
       });
 
-      onSuccess?.(createdShop);
       await refreshShops().catch(() => {});
       switchShop(createdShop.slug);
-      onClose();
-      navigate(`/dashboard/${createdShop.slug}`);
+      if (onSuccess) {
+        onSuccess(createdShop);
+      } else {
+        onClose();
+        navigate(`/dashboard/${createdShop.slug}`);
+      }
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : 'Có lỗi xảy ra khi tạo cửa hàng.');
     } finally {
@@ -160,7 +160,7 @@ export const CreateShopDialog: React.FC<CreateShopDialogProps> = ({
           Khởi tạo cửa hàng DịpXinh
         </span>
       }
-      description="Kích hoạt gói dùng thử Trial 14 ngày miễn phí (tối đa 50 mã QR và 3 nhân sự)."
+      description="Kích hoạt gói dùng thử Trial 30 ngày miễn phí (tối đa 50 sản phẩm và 5 nhân sự)."
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         {errorMessage && (
@@ -271,7 +271,7 @@ export const CreateShopDialog: React.FC<CreateShopDialogProps> = ({
         <div className="p-3 rounded-xl bg-status-success-soft border border-status-success-border flex items-start gap-2.5 text-xs text-status-success-text">
           <CheckCircle2 className="w-4 h-4 text-status-success shrink-0 mt-0.5" />
           <span>
-            <strong>Gói Trial 14 ngày miễn phí:</strong> Tự động khởi tạo 3 vai trò chuẩn (Owner / Manager / Staff), chính sách thuê 1A–8A mặc định và trang Storefront riêng.
+            <strong>Gói Trial 30 ngày miễn phí:</strong> Tự động khởi tạo 3 vai trò chuẩn (Owner / Manager / Staff), chính sách thuê mặc định và trang Storefront riêng.
           </span>
         </div>
 

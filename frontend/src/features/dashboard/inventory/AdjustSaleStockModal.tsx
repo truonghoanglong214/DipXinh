@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import { inventoryApi, type InventoryRowDto } from '@/domains/catalog';
-import { generateIdempotencyKey } from '@/domains/rental';
 import { Button, Dialog, FormField, Input, useToast } from '@/shared/ui';
 
 export interface AdjustSaleStockModalProps {
@@ -40,6 +39,14 @@ export const AdjustSaleStockModal: React.FC<AdjustSaleStockModalProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
+    if (!Number.isFinite(quantityDelta) || quantityDelta === 0) {
+      setErrorMsg('Số lượng điều chỉnh phải khác 0.');
+      return;
+    }
+    if (previewOnHand < row.saleStock.quantityReserved) {
+      setErrorMsg('Tồn thực tế sau điều chỉnh không được nhỏ hơn số lượng đang giữ đơn.');
+      return;
+    }
     if (!reason.trim()) {
       setErrorMsg('Vui lòng nhập lý do nhập/kiểm kê kho bán.');
       return;
@@ -49,7 +56,6 @@ export const AdjustSaleStockModal: React.FC<AdjustSaleStockModalProps> = ({
       await inventoryApi.adjustSaleStock(shopId, row.variantId, {
         quantityDelta,
         reason: reason.trim(),
-        idempotencyKey: generateIdempotencyKey('sale-adj'),
       });
       toast.success('Đã cập nhật tồn kho bán');
       onAdjusted();

@@ -56,7 +56,7 @@ public class ShopSaleOrderController {
         @PathVariable UUID orderId,
         @AuthenticationPrincipal AuthenticatedUser principal,
         @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
-        @RequestBody(required = false) ConfirmSalePaymentRequest request
+        @Valid @RequestBody(required = false) ConfirmSalePaymentRequest request
     ) {
         return ResponseEntity.ok(saleOrderService.confirmPayment(shopId, orderId, principal.userId(), request, idempotencyKey));
     }
@@ -75,7 +75,7 @@ public class ShopSaleOrderController {
         @PathVariable UUID shopId,
         @PathVariable UUID orderId,
         @AuthenticationPrincipal AuthenticatedUser principal,
-        @RequestBody(required = false) CancelSaleOrderRequest request
+        @Valid @RequestBody(required = false) CancelSaleOrderRequest request
     ) {
         return ResponseEntity.ok(saleOrderService.cancelOrder(shopId, orderId, principal.userId(), request));
     }

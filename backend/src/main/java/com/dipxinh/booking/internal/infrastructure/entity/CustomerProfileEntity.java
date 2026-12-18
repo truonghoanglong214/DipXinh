@@ -1,5 +1,6 @@
 package com.dipxinh.booking.internal.infrastructure.entity;
 
+import com.dipxinh.shared.util.PhoneNormalizer;
 import jakarta.persistence.*;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
@@ -35,6 +36,9 @@ public class CustomerProfileEntity {
     @Column(name = "contact_phone", length = 40)
     private String contactPhone;
 
+    @Column(name = "normalized_phone", length = 32)
+    private String normalizedPhone;
+
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "measurements", nullable = false, columnDefinition = "jsonb")
     private String measurements = "{}";
@@ -53,6 +57,7 @@ public class CustomerProfileEntity {
         this.contactName = contactName;
         this.contactEmail = contactEmail;
         this.contactPhone = contactPhone;
+        this.normalizedPhone = PhoneNormalizer.normalize(contactPhone);
         this.measurements = "{}";
     }
 
@@ -65,6 +70,13 @@ public class CustomerProfileEntity {
         }
         if (contactPhone != null && !contactPhone.isBlank()) {
             this.contactPhone = contactPhone.trim();
+            this.normalizedPhone = PhoneNormalizer.normalize(this.contactPhone);
+        }
+    }
+
+    public void linkUserId(UUID userId) {
+        if (this.userId == null && userId != null) {
+            this.userId = userId;
         }
     }
 
@@ -74,5 +86,6 @@ public class CustomerProfileEntity {
     public String getContactName() { return contactName; }
     public String getContactEmail() { return contactEmail; }
     public String getContactPhone() { return contactPhone; }
+    public String getNormalizedPhone() { return normalizedPhone; }
     public String getMeasurements() { return measurements; }
 }

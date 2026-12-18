@@ -4,6 +4,8 @@ import com.dipxinh.catalog.api.CatalogQueryApi;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -17,6 +19,26 @@ public interface RentalStockApi {
         BigDecimal lineRentalTotal,
         BigDecimal unitAdvanceDeposit,
         BigDecimal lineDepositTotal
+    ) {}
+
+    record ItemUnitAssignmentCommand(
+        UUID orderItemId,
+        UUID variantId,
+        int quantity,
+        List<UUID> rentalUnitIds
+    ) {}
+
+    record UnitReturnOutcome(
+        UUID rentalUnitId,
+        String returnCondition,
+        String notes
+    ) {}
+
+    record AssignedUnitInfo(
+        UUID unitId,
+        String unitCode,
+        String physicalCondition,
+        String returnCondition
     ) {}
 
     /**
@@ -44,4 +66,22 @@ public interface RentalStockApi {
         int rentalDays,
         int quantity
     );
+
+    void assignUnitsForHandover(
+        UUID shopId,
+        UUID orderId,
+        UUID actorUserId,
+        List<ItemUnitAssignmentCommand> items
+    );
+
+    boolean releaseUnitsOnReturn(
+        UUID shopId,
+        UUID orderId,
+        Instant readyAt,
+        List<UnitReturnOutcome> outcomes
+    );
+
+    void releaseOrderUnitsFromCleaning(UUID shopId, UUID orderId);
+
+    Map<UUID, List<AssignedUnitInfo>> findAssignedUnitsByOrder(UUID shopId, UUID orderId);
 }

@@ -3,13 +3,14 @@ import { Link, useNavigate, useOutletContext, useParams } from 'react-router-dom
 import { ArrowLeft, CheckCircle2, Clock, Copy, ShieldCheck, ShoppingBag } from 'lucide-react';
 import { useAuth } from '@/domains/auth';
 import {
+  SALE_CART_UPDATED_EVENT,
   SALE_STATUS_META,
   saleCartStore,
   salesApi,
   type SaleCartItem,
   type SaleOrderDto,
 } from '@/domains/sales';
-import type { Shop } from '@/shared/model/domain';
+import type { Shop } from '@/domains/tenant';
 import { MoneySummaryList } from '@/shared/patterns';
 import {
   Badge,
@@ -40,7 +41,22 @@ export const SaleCheckoutPage: React.FC = () => {
   const { toast } = useToast();
 
   const shopSlug = slug || shop.slug;
-  const [cartItems] = useState<SaleCartItem[]>(() => saleCartStore.getItems(shopSlug));
+  const [cartItems, setCartItems] = useState<SaleCartItem[]>(() =>
+    saleCartStore.getItems(shopSlug)
+  );
+  const [idempotencyKey] = useState(() => `sf-sale-${Date.now()}`);
+
+  useEffect(() => {
+    setCartItems(saleCartStore.getItems(shopSlug));
+    const handleSync = (e: Event) => {
+      const detail = (e as CustomEvent<{ shopSlug?: string }>).detail;
+      if (!detail?.shopSlug || detail.shopSlug === shopSlug) {
+        setCartItems(saleCartStore.getItems(shopSlug));
+      }
+    };
+    window.addEventListener(SALE_CART_UPDATED_EVENT, handleSync);
+    return () => window.removeEventListener(SALE_CART_UPDATED_EVENT, handleSync);
+  }, [shopSlug]);
 
   const [customerName, setCustomerName] = useState(() => user?.displayName || '');
   const [customerPhone, setCustomerPhone] = useState('');
@@ -93,15 +109,19 @@ export const SaleCheckoutPage: React.FC = () => {
 
     setIsSubmitting(true);
     try {
-      const order = await salesApi.checkoutStorefrontSale(shopSlug, {
-        customerName: customerName.trim(),
-        customerPhone: customerPhone.trim(),
-        customerEmail: customerEmail.trim() || undefined,
-        pickupMethod,
-        deliveryAddress: pickupMethod === 'LOCAL_DELIVERY' ? deliveryAddress.trim() : undefined,
-        customerNote: customerNote.trim() || undefined,
-        items: cartItems.map((i) => ({ variantId: i.variantId, quantity: i.quantity })),
-      });
+      const order = await salesApi.checkoutStorefrontSale(
+        shopSlug,
+        {
+          customerName: customerName.trim(),
+          customerPhone: customerPhone.trim(),
+          customerEmail: customerEmail.trim() || undefined,
+          pickupMethod,
+          deliveryAddress: pickupMethod === 'LOCAL_DELIVERY' ? deliveryAddress.trim() : undefined,
+          customerNote: customerNote.trim() || undefined,
+          items: cartItems.map((i) => ({ variantId: i.variantId, quantity: i.quantity })),
+        },
+        idempotencyKey
+      );
       saleCartStore.clear(shopSlug);
       setCreatedOrder(order);
       toast.success(`Đã tạo đơn mua ${order.publicCode} — giữ hàng 30 phút`);
@@ -232,9 +252,24 @@ export const SaleCheckoutPage: React.FC = () => {
               <p className="font-mono font-semibold text-primary">
                 DIPXINH {createdOrder.publicCode}
               </p>
-              {createdOrder.shopBankAccountInfo && createdOrder.shopBankAccountInfo !== '{}' && (
-                <p className="text-ink-muted">Thông tin NH shop: {createdOrder.shopBankAccountInfo}</p>
-              )}
+              {createdOrder.shopBankAccountInfo && createdOrder.shopBankAccountInfo !== '{}' && (() => {
+                try {
+                  const bank = JSON.parse(createdOrder.shopBankAccountInfo) as {
+                    bankName?: string;
+                    accountNumber?: string;
+                    accountName?: string;
+                  };
+                  return (
+                    <p className="text-ink-muted">
+                      Ngân hàng: <strong>{bank.bankName || '—'}</strong> · STK:{' '}
+                      <span className="font-mono font-semibold text-ink">{bank.accountNumber || '—'}</span> ·{' '}
+                      {bank.accountName || ''}
+                    </p>
+                  );
+                } catch {
+                  return <p className="text-ink-muted">Thông tin NH shop: {createdOrder.shopBankAccountInfo}</p>;
+                }
+              })()}
             </div>
 
             {createdOrder.status === 'PENDING_PAYMENT' && !createdOrder.transferReportedAt ? (
@@ -248,10 +283,11 @@ export const SaleCheckoutPage: React.FC = () => {
                   variant="primary"
                   size="md"
                   isLoading={isReporting}
+                  disabled={countdown === '00:00'}
                   onClick={handleReportTransfer}
                   className="shrink-0"
                 >
-                  Tôi Đã Chuyển Khoản
+                  {countdown === '00:00' ? 'Đã hết hạn giữ hàng' : 'Tôi Đã Chuyển Khoản'}
                 </Button>
               </div>
             ) : (

@@ -42,6 +42,18 @@ export const AdjustRentalStockModal: React.FC<AdjustRentalStockModalProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
+    if (!Number.isFinite(totalDelta) || !Number.isFinite(maintenanceDelta)) {
+      setErrorMsg('Giá trị điều chỉnh không hợp lệ.');
+      return;
+    }
+    if (totalDelta === 0 && maintenanceDelta === 0) {
+      setErrorMsg('Vui lòng nhập số lượng thay đổi khác 0.');
+      return;
+    }
+    if (previewTotal < 0 || previewMaint < 0 || previewMaint > previewTotal) {
+      setErrorMsg('Tồn tổng và số lượng bảo trì phải >= 0 và bảo trì không vượt quá tổng tồn.');
+      return;
+    }
     if (!reason.trim()) {
       setErrorMsg('Vui lòng nhập lý do điều chỉnh tồn kho.');
       return;

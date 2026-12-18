@@ -28,4 +28,16 @@ public class StorefrontAvailabilityController {
             availabilityService.checkProductAvailability(slug, productId, pickupAt, returnDueAt)
         );
     }
+
+    @GetMapping("/rental-calendar")
+    public ResponseEntity<RentalAvailabilityService.ProductRentalCalendar> getRentalCalendar(
+        @PathVariable String slug,
+        @PathVariable UUID productId,
+        @RequestParam(required = false) Instant from,
+        @RequestParam(required = false) Instant to
+    ) {
+        return ResponseEntity.ok(
+            availabilityService.getProductRentalCalendar(slug, productId, from, to)
+        );
+    }
 }

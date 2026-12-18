@@ -1,4 +1,4 @@
-import { apiClient, ApiClientError } from '@/shared/http';
+import { apiClient } from '@/shared/http';
 import type {
   AuthSessionItem,
   ChangePasswordRequestDto,
@@ -20,33 +20,6 @@ interface BackendSessionItem {
   isCurrent: boolean;
 }
 
-const DEMO_FALLBACK_ENABLED = import.meta.env.VITE_ENABLE_DEMO_FALLBACK !== 'false';
-
-const MOCK_SESSIONS: AuthSessionItem[] = [
-  {
-    id: 'sess-current',
-    deviceLabel: 'Chrome trên Desktop (Phiên hiện tại)',
-    ipAddress: '113.161.72.14',
-    userAgent: 'Mozilla/5.0 Chrome/131',
-    createdAt: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
-    lastUsedAt: new Date(Date.now() - 2 * 60 * 1000).toISOString(),
-    expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
-    isCurrent: true,
-  },
-  {
-    id: 'sess-mobile-pos',
-    deviceLabel: 'Safari trên iPhone 15 (Quầy lễ tân)',
-    ipAddress: '113.161.72.19',
-    userAgent: 'Mozilla/5.0 Mobile Safari',
-    createdAt: new Date(Date.now() - 28 * 60 * 60 * 1000).toISOString(),
-    lastUsedAt: new Date(Date.now() - 45 * 60 * 1000).toISOString(),
-    expiresAt: new Date(Date.now() + 6 * 24 * 60 * 60 * 1000).toISOString(),
-    isCurrent: false,
-  },
-];
-
-let localFallbackSessions: AuthSessionItem[] = [...MOCK_SESSIONS];
-
 export const authApi = {
   login: async (payload: LoginRequestDto): Promise<LoginResponseDto> => {
     return apiClient.post<LoginResponseDto>('/v1/auth/login', payload, { skipAuth: true });
@@ -54,6 +27,14 @@ export const authApi = {
 
   register: async (payload: RegisterRequestDto): Promise<void> => {
     await apiClient.post('/v1/auth/register', payload, { skipAuth: true });
+  },
+
+  verifyEmail: async (token: string): Promise<void> => {
+    await apiClient.post('/v1/auth/verify-email', { token }, { skipAuth: true });
+  },
+
+  resendVerification: async (email: string): Promise<void> => {
+    await apiClient.post('/v1/auth/resend-verification', { email }, { skipAuth: true });
   },
 
   refresh: async (): Promise<LoginResponseDto> => {
@@ -65,69 +46,36 @@ export const authApi = {
   },
 
   requestPasswordReset: async (email: string): Promise<void> => {
-    try {
-      await apiClient.post('/v1/auth/forgot-password', { email }, { skipAuth: true });
-    } catch (err) {
-      if (DEMO_FALLBACK_ENABLED && err instanceof ApiClientError && (err.isNetworkError || err.status === 404)) {
-        return;
-      }
-      throw err;
-    }
+    await apiClient.post('/v1/auth/forgot-password', { email }, { skipAuth: true });
+  },
+
+  resetPassword: async (token: string, newPassword: string): Promise<void> => {
+    await apiClient.post('/v1/auth/reset-password', { token, newPassword }, { skipAuth: true });
   },
 
   listMySessions: async (): Promise<AuthSessionItem[]> => {
-    try {
-      const rows = await apiClient.get<BackendSessionItem[]>('/v1/auth/sessions');
-      return rows.map((s) => ({
-        id: s.id,
-        deviceLabel: s.clientLabel || s.deviceLabel || 'Thiết bị đăng nhập',
-        ipAddress: s.ipAddress,
-        userAgent: s.userAgent,
-        createdAt: s.createdAt,
-        lastUsedAt: s.lastUsedAt,
-        expiresAt: s.absoluteExpiresAt || s.expiresAt || s.createdAt,
-        isCurrent: Boolean(s.isCurrent),
-      }));
-    } catch (err) {
-      if (DEMO_FALLBACK_ENABLED && err instanceof ApiClientError && (err.isNetworkError || err.status === 404 || err.status === 401)) {
-        return [...localFallbackSessions];
-      }
-      throw err;
-    }
+    const rows = await apiClient.get<BackendSessionItem[]>('/v1/auth/sessions');
+    return rows.map((s) => ({
+      id: s.id,
+      deviceLabel: s.clientLabel || s.deviceLabel || 'Thiết bị đăng nhập',
+      ipAddress: s.ipAddress,
+      userAgent: s.userAgent,
+      createdAt: s.createdAt,
+      lastUsedAt: s.lastUsedAt,
+      expiresAt: s.absoluteExpiresAt || s.expiresAt || s.createdAt,
+      isCurrent: Boolean(s.isCurrent),
+    }));
   },
 
   revokeSession: async (sessionId: string): Promise<void> => {
-    try {
-      await apiClient.delete(`/v1/auth/sessions/${encodeURIComponent(sessionId)}`);
-    } catch (err) {
-      if (DEMO_FALLBACK_ENABLED && err instanceof ApiClientError && (err.isNetworkError || err.status === 404 || err.status === 401)) {
-        localFallbackSessions = localFallbackSessions.filter((s) => s.id !== sessionId);
-        return;
-      }
-      throw err;
-    }
+    await apiClient.delete(`/v1/auth/sessions/${encodeURIComponent(sessionId)}`);
   },
 
-  revokeOtherSessions: async (): Promise<void> => {
-    try {
-      await apiClient.post('/v1/auth/logout-all', {});
-    } catch (err) {
-      if (DEMO_FALLBACK_ENABLED && err instanceof ApiClientError && (err.isNetworkError || err.status === 404 || err.status === 401)) {
-        localFallbackSessions = localFallbackSessions.filter((s) => s.isCurrent);
-        return;
-      }
-      throw err;
-    }
+  logoutAllSessions: async (): Promise<void> => {
+    await apiClient.post('/v1/auth/logout-all', {});
   },
 
   changePassword: async (payload: ChangePasswordRequestDto): Promise<void> => {
-    try {
-      await apiClient.post('/v1/auth/change-password', payload);
-    } catch (err) {
-      if (DEMO_FALLBACK_ENABLED && err instanceof ApiClientError && (err.isNetworkError || err.status === 404)) {
-        return;
-      }
-      throw err;
-    }
+    await apiClient.post('/v1/auth/change-password', payload);
   },
 };

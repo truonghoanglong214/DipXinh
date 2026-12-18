@@ -1,25 +1,19 @@
 import React, { useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { demoStore } from '@/devtools/demo-store';
 import { useAuth } from '@/domains/auth';
 import { Button, LoadingState, ErrorState } from '@/shared/ui';
 import {
   Server,
   Building2,
-  PackageCheck,
-  CreditCard,
-  FileCheck,
   Activity,
+  Users,
+  Layers,
   ChevronRight,
   Menu,
   X,
-  ShieldAlert,
   ArrowLeft,
-  ExternalLink,
   ShieldCheck,
-  RotateCw,
   LogOut,
-  AlertTriangle,
 } from 'lucide-react';
 
 export interface PlatformAdminLayoutProps {
@@ -33,15 +27,14 @@ export const PlatformAdminLayout: React.FC<PlatformAdminLayoutProps> = ({
 }) => {
   const location = useLocation();
   const navigate = useNavigate();
-  const { logout } = useAuth();
+  const { user, shops, logout } = useAuth();
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [isLoadingState] = useState(simulateLoading);
   const [isErrorState, setIsErrorState] = useState(simulateError);
 
-  const currentRole = demoStore.getState().currentRole;
-  const currentShop = demoStore.getCurrentShop();
+  const currentRole = user?.role || 'ROLE_PLATFORM_ADMIN';
+  const fallbackSlug = user?.currentShopSlug || shops[0]?.slug;
 
-  // Platform admin navigation items
   const platformNavItems = [
     {
       label: 'Tổng Quan Nền Tảng',
@@ -56,9 +49,26 @@ export const PlatformAdminLayout: React.FC<PlatformAdminLayoutProps> = ({
       icon: <Building2 className="w-4 h-4" />,
       description: 'Khảo sát shop, Duyệt, Đình chỉ & Kích hoạt lại',
     },
+    {
+      label: 'Quản Lý Người Dùng',
+      path: '/platform/users',
+      icon: <Users className="w-4 h-4" />,
+      description: 'Xác minh email, khóa/mở khóa & thu hồi phiên',
+    },
+    {
+      label: 'Quản Lý Gói Dịch Vụ',
+      path: '/platform/plans',
+      icon: <Layers className="w-4 h-4" />,
+      description: 'Tạo/sửa gói SaaS, hạn mức & bảng giá tháng',
+    },
+    {
+      label: 'Hệ Thống & Nhật Ký',
+      path: '/platform/system',
+      icon: <Activity className="w-4 h-4" />,
+      description: 'Hàng đợi Email Outbox & Nhật ký Kiểm toán',
+    },
   ];
 
-  // Dynamic breadcrumbs
   const pathSegments = location.pathname.split('/').filter(Boolean);
   const breadcrumbItems = [{ label: 'Nền tảng SaaS', path: '/platform' }];
 
@@ -71,9 +81,7 @@ export const PlatformAdminLayout: React.FC<PlatformAdminLayoutProps> = ({
   }
 
   return (
-    <div className="min-h-screen bg-[#F8F7F5] text-ink flex flex-col md:flex-row antialiased selection:bg-zinc-800 selection:text-white">
-      {/* ── 1. SEPARATE PLATFORM ADMIN SIDEBAR (High-Authority Dark Carbon) ── */}
-      {/* Mobile Backdrop */}
+    <div className="min-h-screen bg-canvas text-ink flex flex-col md:flex-row antialiased selection:bg-primary-soft selection:text-ink">
       {isSidebarOpen && (
         <div
           className="fixed inset-0 z-40 bg-ink/55 backdrop-blur-xs md:hidden dx-fade-in"
@@ -82,22 +90,21 @@ export const PlatformAdminLayout: React.FC<PlatformAdminLayoutProps> = ({
       )}
 
       <aside
-        className={`fixed md:sticky top-0 z-50 h-screen w-64 bg-[#18181B] text-zinc-300 border-r border-[#27272A] flex flex-col justify-between transition-transform duration-200 ease-in-out shrink-0 ${
+        className={`fixed md:sticky top-0 z-50 h-screen w-64 bg-surface text-ink border-r border-border-default flex flex-col justify-between transition-transform duration-200 ease-in-out shrink-0 ${
           isSidebarOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
         }`}
       >
         <div className="flex flex-col h-full overflow-y-auto">
-          {/* Admin Brand Header */}
-          <div className="h-16 px-4 border-b border-[#27272A] flex items-center justify-between shrink-0 bg-[#141417]">
+          <div className="h-16 px-4 border-b border-border-default flex items-center justify-between shrink-0 bg-surface">
             <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-lg bg-zinc-800 border border-zinc-700 text-white flex items-center justify-center font-bold text-xs shadow-xs">
+              <div className="w-8 h-8 rounded-lg bg-primary text-primary-foreground flex items-center justify-center font-bold text-xs shadow-card">
                 DX
               </div>
               <div>
-                <span className="font-semibold text-xs text-white tracking-tight block">
+                <span className="font-semibold text-xs text-ink tracking-tight block">
                   DịpXinh Console
                 </span>
-                <span className="text-[9px] font-mono text-zinc-400 uppercase tracking-widest block">
+                <span className="text-[9px] font-mono text-ink-muted uppercase tracking-widest block">
                   Platform Admin
                 </span>
               </div>
@@ -106,17 +113,16 @@ export const PlatformAdminLayout: React.FC<PlatformAdminLayoutProps> = ({
             <button
               type="button"
               onClick={() => setIsSidebarOpen(false)}
-              className="md:hidden p-1 text-zinc-400 hover:text-white"
+              className="md:hidden p-1 text-ink-muted hover:text-ink"
               aria-label="Đóng thanh điều hướng"
             >
               <X className="w-5 h-5" />
             </button>
           </div>
 
-          {/* Security Boundary Warning Box */}
-          <div className="p-3 mx-3 mt-3 rounded-lg border border-zinc-800 bg-[#202024] text-[10px] text-zinc-400 space-y-1">
-            <div className="flex items-center gap-1.5 font-semibold text-zinc-200">
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+          <div className="p-3 mx-3 mt-3 rounded-xl border border-primary-border bg-primary-soft/50 text-[11px] text-ink-muted space-y-1">
+            <div className="flex items-center gap-1.5 font-semibold text-primary">
+              <ShieldCheck className="w-3.5 h-3.5 text-primary shrink-0" />
               <span>Platform Tenant Scope</span>
             </div>
             <p className="leading-relaxed">
@@ -124,7 +130,6 @@ export const PlatformAdminLayout: React.FC<PlatformAdminLayoutProps> = ({
             </p>
           </div>
 
-          {/* Navigation Links */}
           <nav aria-label="Điều hướng quản trị nền tảng" className="p-3 space-y-1 flex-1">
             {platformNavItems.map((item) => (
               <NavLink
@@ -133,10 +138,10 @@ export const PlatformAdminLayout: React.FC<PlatformAdminLayoutProps> = ({
                 end={item.exact}
                 onClick={() => setIsSidebarOpen(false)}
                 className={({ isActive }) =>
-                  `flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-medium transition-colors ${
+                  `flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-medium transition-colors ${
                     isActive
-                      ? 'bg-zinc-800 text-white font-semibold shadow-xs border border-zinc-700'
-                      : 'text-zinc-400 hover:text-white hover:bg-zinc-800/60'
+                      ? 'bg-primary text-primary-foreground font-semibold shadow-card'
+                      : 'text-ink-muted hover:text-ink hover:bg-surface-subtle'
                   }`
                 }
               >
@@ -146,38 +151,32 @@ export const PlatformAdminLayout: React.FC<PlatformAdminLayoutProps> = ({
             ))}
           </nav>
 
-          {/* Bottom System Health & Return Link */}
-          <div className="p-3 border-t border-[#27272A] bg-[#141417] space-y-2.5 shrink-0">
-            {/* System Status Pill */}
-            <div className="p-2 rounded-md border border-zinc-800 bg-zinc-900 text-[10px] text-zinc-400 flex items-center justify-between">
-              <span className="flex items-center gap-1.5">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                Cluster: v1.0.0
+          <div className="p-3 border-t border-border-default bg-surface-subtle/50 space-y-2.5 shrink-0">
+            <div className="px-2.5 py-2 rounded-lg border border-status-success-border bg-status-success-soft/60 text-[10px] text-status-success-text flex items-center justify-between">
+              <span className="flex items-center gap-1.5 font-medium">
+                <span className="w-1.5 h-1.5 rounded-full bg-status-success animate-pulse" />
+                Hệ thống ổn định
               </span>
-              <span className="text-emerald-400 font-mono">HEALTHY</span>
+              <span className="font-mono font-semibold">v1.0</span>
             </div>
 
-            {/* Back to Shop Dashboard */}
             <button
               type="button"
-              onClick={() => navigate(`/dashboard/${currentShop.slug}`)}
-              className="w-full flex items-center justify-between px-3 py-2 rounded-lg border border-zinc-700 bg-zinc-800/80 hover:bg-zinc-800 text-xs font-medium text-zinc-200 transition-colors"
+              onClick={() => navigate('/')}
+              className="w-full flex items-center justify-between px-3 py-2 rounded-lg border border-border-default bg-surface hover:bg-surface-subtle text-xs font-medium text-ink transition-colors cursor-pointer"
             >
               <span className="flex items-center gap-2">
-                <ArrowLeft className="w-3.5 h-3.5" />
-                <span>Về Shop Dashboard</span>
+                <ArrowLeft className="w-3.5 h-3.5 text-ink-muted" />
+                <span>Về Trang Chủ</span>
               </span>
-              <span className="text-[10px] text-zinc-400">Exit Admin</span>
+              <span className="text-[10px] text-ink-muted">Trang chủ</span>
             </button>
           </div>
         </div>
       </aside>
 
-      {/* ── 2. PLATFORM WORKSPACE & HEADER ── */}
       <div className="flex-1 flex flex-col min-w-0">
-        {/* Header */}
-        <header className="sticky top-0 z-30 h-16 bg-white/95 backdrop-blur-md border-b border-border-default px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4 shadow-2xs">
-          {/* Left: Mobile Toggle & Breadcrumbs */}
+        <header className="sticky top-0 z-30 h-16 bg-surface/95 backdrop-blur-md border-b border-border-default px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4 shadow-2xs">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -207,11 +206,10 @@ export const PlatformAdminLayout: React.FC<PlatformAdminLayoutProps> = ({
             </nav>
           </div>
 
-          {/* Right: Admin Identity & Logout */}
           <div className="flex items-center gap-2.5">
-            <div className="flex items-center gap-2 px-2.5 py-1 rounded-full bg-zinc-900 text-white text-xs font-semibold shadow-card">
-              <span className="w-2 h-2 rounded-full bg-emerald-400" />
-              <span>{currentRole}</span>
+            <div className="flex items-center gap-2 px-3 py-1 rounded-full bg-primary-soft border border-primary-border text-primary text-xs font-semibold">
+              <span className="w-2 h-2 rounded-full bg-primary" />
+              <span>{user?.displayName || (currentRole === 'ROLE_PLATFORM_ADMIN' ? 'Admin Sàn' : currentRole)}</span>
             </div>
 
             <Button
@@ -225,7 +223,6 @@ export const PlatformAdminLayout: React.FC<PlatformAdminLayoutProps> = ({
           </div>
         </header>
 
-        {/* ── 3. MAIN CONTENT CONTAINER (With Loading and Error States) ── */}
         <main className="p-4 sm:p-6 lg:p-8 flex-1">
           {isLoadingState ? (
             <div className="py-16">
@@ -235,7 +232,7 @@ export const PlatformAdminLayout: React.FC<PlatformAdminLayoutProps> = ({
             <div className="max-w-2xl mx-auto py-12">
               <ErrorState
                 title="Sự Cố Kết Nối Dịch Vụ Nền Tảng (Platform Service Failure)"
-                message="Không thể đồng bộ danh sách tenant và hàng đợi outbox từ máy chủ Backend. Mã lỗi: ERR_PLATFORM_API_CONNECTION_REFUSED. Vui lòng kiểm tra lại dịch vụ Spring Boot."
+                message="Không thể đồng bộ danh sách tenant và hàng đợi outbox từ máy chủ Backend. Vui lòng kiểm tra lại dịch vụ Spring Boot."
                 onRetry={() => setIsErrorState(false)}
               />
             </div>

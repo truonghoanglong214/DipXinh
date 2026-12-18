@@ -131,14 +131,16 @@ public class DefaultRentalFinanceApi implements RentalFinanceApi {
 
         BigDecimal totalFees = (lateFee != null ? lateFee : BigDecimal.ZERO)
             .add(damageFee != null ? damageFee : BigDecimal.ZERO);
+        BigDecimal extraCharge = extraChargeCollected != null ? extraChargeCollected : BigDecimal.ZERO;
+        BigDecimal appliedFromDeposit = totalFees.subtract(extraCharge).max(BigDecimal.ZERO);
 
-        if (totalFees.compareTo(BigDecimal.ZERO) > 0) {
+        if (appliedFromDeposit.compareTo(BigDecimal.ZERO) > 0) {
             insertDepositMovement(
                 shopId,
                 accountId,
                 null,
                 "APPLY_CHARGE",
-                totalFees.negate(),
+                appliedFromDeposit.negate(),
                 idempotencyKey + ":DEP_CHARGE",
                 verifiedByUserId,
                 now

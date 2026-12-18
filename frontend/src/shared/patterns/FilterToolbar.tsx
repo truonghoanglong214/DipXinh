@@ -40,9 +40,9 @@ export const FilterToolbar: React.FC<FilterToolbarProps> = ({
   return (
     <div className={cn('space-y-3', className)}>
       {(onSearchChange || extraControls || (hasActiveFilters && onReset)) && (
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
           {onSearchChange && (
-            <div className="relative w-full sm:max-w-xs md:max-w-sm">
+            <div className="relative w-full sm:flex-1 sm:min-w-[220px] sm:max-w-sm">
               <Input
                 sizeVariant="sm"
                 value={searchValue}

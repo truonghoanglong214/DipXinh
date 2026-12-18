@@ -1,17 +1,14 @@
-import { demoStore } from '@/devtools/demo-store';
-import { apiClient, ApiClientError, tokenManager } from '@/shared/http';
+import { apiClient } from '@/shared/http';
 import type {
   AccessoryTemplate,
   CategoryDto,
   CreateVariantPayload,
   ProductDto,
   ProductRentalAvailabilityDto,
+  ProductRentalCalendarDto,
   ProductVariantDto,
   SaveProductPayload,
 } from './catalog.types';
-
-const DEMO_FALLBACK_ENABLED = import.meta.env.VITE_ENABLE_DEMO_FALLBACK !== 'false';
-const BASE_URL = (import.meta.env.VITE_API_URL as string) || '';
 
 interface BackendProductDto {
   id: string;
@@ -33,7 +30,9 @@ export function parseAccessoriesJson(raw: string | AccessoryTemplate[] | undefin
   if (!raw) return [];
   if (Array.isArray(raw)) {
     return raw.map((item) =>
-      typeof item === 'string' ? { name: item, qty: 1 } : { name: item.name, qty: Math.max(1, item.qty || 1) }
+      typeof item === 'string'
+        ? { name: item, qty: 1 }
+        : { name: item.name, qty: Math.max(1, item.qty || 1) }
     );
   }
   try {
@@ -55,10 +54,11 @@ export function parseAccessoriesJson(raw: string | AccessoryTemplate[] | undefin
 
 export function parseImagesJson(raw: string | string[] | undefined): string[] {
   if (!raw) return [];
-  if (Array.isArray(raw)) return raw.filter(Boolean);
+  if (Array.isArray(raw)) return raw.filter((s): s is string => typeof s === 'string' && s.trim().length > 0);
   try {
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((u): u is string => typeof u === 'string' && u.length > 0) : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((s): s is string => typeof s === 'string' && s.trim().length > 0);
   } catch {
     return [];
   }
@@ -71,7 +71,7 @@ function mapProduct(raw: BackendProductDto): ProductDto {
     categoryId: raw.categoryId ?? null,
     sku: raw.sku,
     title: raw.title,
-    description: raw.description,
+    description: raw.description || '',
     supportsRental: raw.supportsRental,
     supportsSale: raw.supportsSale,
     isPublished: raw.isPublished,
@@ -82,62 +82,9 @@ function mapProduct(raw: BackendProductDto): ProductDto {
   };
 }
 
-function isFallbackEligible(err: unknown): boolean {
-  return (
-    DEMO_FALLBACK_ENABLED &&
-    err instanceof ApiClientError &&
-    (err.isNetworkError || err.status === 404 || err.status === 401 || err.status === 400)
-  );
-}
-
-function mapDemoProducts(shopId: string): ProductDto[] {
-  const state = demoStore.getState();
-  return state.products
-    .filter((p) => p.shopId === shopId)
-    .map((p, idx) => ({
-      id: p.id,
-      shopId: p.shopId,
-      categoryId: null,
-      sku: `DEMO-${idx + 1}`,
-      title: p.title,
-      description: p.description,
-      supportsRental: p.rentalPrice > 0,
-      supportsSale: Boolean(p.salePrice && p.salePrice > 0),
-      isPublished: true,
-      includedAccessories: [
-        { name: 'Quần lụa đi kèm', qty: 1 },
-        { name: 'Mấn đội đầu', qty: 1 },
-      ],
-      images: p.images || [],
-      createdAt: new Date().toISOString(),
-      variants: (p.variants || []).map((v) => ({
-        id: v.id,
-        variantSku: `${p.id}-${v.size}-${v.color}`.toUpperCase(),
-        sizeLabel: v.size,
-        colorLabel: v.color,
-        rentalBasePrice: p.rentalPrice,
-        rentalBaseDays: 1,
-        rentalExtraDayPrice: Math.round(p.rentalPrice * 0.35),
-        securityDepositAmount: p.depositPrice,
-        salePrice: p.salePrice ?? null,
-      })),
-    }));
-}
-
 export const catalogApi = {
   listCategories: async (shopId: string): Promise<CategoryDto[]> => {
-    try {
-      return await apiClient.get<CategoryDto[]>(`/v1/shops/${encodeURIComponent(shopId)}/categories`);
-    } catch (err) {
-      if (isFallbackEligible(err)) {
-        return [
-          { id: 'cat-ao-dai', shopId, name: 'Áo dài thiết kế' },
-          { id: 'cat-da-hoi', shopId, name: 'Đầm dạ hội' },
-          { id: 'cat-vest', shopId, name: 'Vest & Suit' },
-        ];
-      }
-      throw err;
-    }
+    return apiClient.get<CategoryDto[]>(`/v1/shops/${encodeURIComponent(shopId)}/categories`);
   },
 
   createCategory: async (shopId: string, name: string, parentId?: string | null): Promise<CategoryDto> => {
@@ -155,24 +102,17 @@ export const catalogApi = {
     shopId: string,
     filter?: { categoryId?: string; search?: string; publishedOnly?: boolean }
   ): Promise<ProductDto[]> => {
-    try {
-      const rows = await apiClient.get<BackendProductDto[]>(
-        `/v1/shops/${encodeURIComponent(shopId)}/products`,
-        {
-          params: {
-            categoryId: filter?.categoryId || undefined,
-            search: filter?.search || undefined,
-            publishedOnly: filter?.publishedOnly,
-          },
-        }
-      );
-      return rows.map(mapProduct);
-    } catch (err) {
-      if (isFallbackEligible(err)) {
-        return mapDemoProducts(shopId);
+    const rows = await apiClient.get<BackendProductDto[]>(
+      `/v1/shops/${encodeURIComponent(shopId)}/products`,
+      {
+        params: {
+          categoryId: filter?.categoryId || undefined,
+          search: filter?.search || undefined,
+          publishedOnly: filter?.publishedOnly,
+        },
       }
-      throw err;
-    }
+    );
+    return rows.map(mapProduct);
   },
 
   getProduct: async (shopId: string, productId: string): Promise<ProductDto> => {
@@ -248,89 +188,44 @@ export const catalogApi = {
   uploadMedia: async (shopId: string, file: File): Promise<string> => {
     const formData = new FormData();
     formData.append('file', file);
-    const token = tokenManager.getAccessToken();
-    const res = await fetch(`${BASE_URL}/v1/shops/${encodeURIComponent(shopId)}/media/upload`, {
-      method: 'POST',
-      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-      credentials: 'include',
-      body: formData,
-    });
-    if (!res.ok) {
-      throw new ApiClientError({
-        status: res.status,
-        message: 'Không thể tải ảnh lên máy chủ.',
-      });
-    }
-    const data = (await res.json()) as { url: string };
+    const data = await apiClient.upload<{ url: string }>(
+      `/v1/shops/${encodeURIComponent(shopId)}/media/upload`,
+      formData
+    );
     return data.url;
   },
 
   getStorefrontCategories: async (slug: string): Promise<CategoryDto[]> => {
-    try {
-      return await apiClient.get<CategoryDto[]>(
-        `/v1/storefront/shops/${encodeURIComponent(slug)}/categories`,
-        { skipAuth: true }
-      );
-    } catch (err) {
-      if (isFallbackEligible(err)) {
-        const shop =
-          demoStore.getState().shops.find((s) => s.slug === slug) || demoStore.getCurrentShop();
-        const uniqueCats = Array.from(
-          new Set(
-            demoStore
-              .getState()
-              .products.filter((p) => p.shopId === shop.id)
-              .map((p) => p.category)
-              .filter(Boolean)
-          )
-        );
-        return uniqueCats.map((name, idx) => ({ id: `cat-${idx}`, shopId: shop.id, name }));
-      }
-      throw err;
-    }
+    return apiClient.get<CategoryDto[]>(
+      `/v1/storefront/shops/${encodeURIComponent(slug)}/categories`,
+      { skipAuth: true }
+    );
   },
 
   getStorefrontProducts: async (
     slug: string,
     filter?: { categoryId?: string; mode?: 'RENT' | 'SALE'; search?: string }
   ): Promise<ProductDto[]> => {
-    try {
-      const rows = await apiClient.get<BackendProductDto[]>(
-        `/v1/storefront/shops/${encodeURIComponent(slug)}/products`,
-        {
-          skipAuth: true,
-          params: {
-            categoryId: filter?.categoryId || undefined,
-            mode: filter?.mode || undefined,
-            search: filter?.search || undefined,
-          },
-        }
-      );
-      return rows.map(mapProduct);
-    } catch (err) {
-      if (isFallbackEligible(err)) {
-        const shop = demoStore.getState().shops.find((s) => s.slug === slug) || demoStore.getCurrentShop();
-        return mapDemoProducts(shop.id).filter((p) => p.isPublished);
+    const rows = await apiClient.get<BackendProductDto[]>(
+      `/v1/storefront/shops/${encodeURIComponent(slug)}/products`,
+      {
+        skipAuth: true,
+        params: {
+          categoryId: filter?.categoryId || undefined,
+          mode: filter?.mode || undefined,
+          search: filter?.search || undefined,
+        },
       }
-      throw err;
-    }
+    );
+    return rows.map(mapProduct);
   },
 
   getStorefrontProductDetail: async (slug: string, productId: string): Promise<ProductDto> => {
-    try {
-      const raw = await apiClient.get<BackendProductDto>(
-        `/v1/storefront/shops/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`,
-        { skipAuth: true }
-      );
-      return mapProduct(raw);
-    } catch (err) {
-      if (isFallbackEligible(err)) {
-        const shop = demoStore.getState().shops.find((s) => s.slug === slug) || demoStore.getCurrentShop();
-        const found = mapDemoProducts(shop.id).find((p) => p.id === productId);
-        if (found) return found;
-      }
-      throw err;
-    }
+    const raw = await apiClient.get<BackendProductDto>(
+      `/v1/storefront/shops/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`,
+      { skipAuth: true }
+    );
+    return mapProduct(raw);
   },
 
   getStorefrontRentalAvailability: async (
@@ -339,53 +234,29 @@ export const catalogApi = {
     params: { pickupAt: string; returnDueAt: string },
     signal?: AbortSignal
   ): Promise<ProductRentalAvailabilityDto> => {
-    try {
-      return await apiClient.get<ProductRentalAvailabilityDto>(
-        `/v1/storefront/shops/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}/rental-availability`,
-        {
-          skipAuth: true,
-          signal,
-          params,
-        }
-      );
-    } catch (err) {
-      if (isFallbackEligible(err)) {
-        const state = demoStore.getState();
-        const shop = state.shops.find((s) => s.slug === slug) || demoStore.getCurrentShop();
-        const product = mapDemoProducts(shop.id).find((p) => p.id === productId);
-        if (product) {
-          const ms = Math.max(1, new Date(params.returnDueAt).getTime() - new Date(params.pickupAt).getTime());
-          const rentalDays = Math.max(1, Math.ceil(ms / (24 * 3600 * 1000)));
-          return {
-            productId,
-            pickupAt: params.pickupAt,
-            returnDueAt: params.returnDueAt,
-            postReturnBufferHours: 24,
-            rentalDays,
-            variants: product.variants.map((v) => {
-              const basePrice = v.rentalBasePrice || 0;
-              const extraDays = Math.max(0, rentalDays - (v.rentalBaseDays || 1));
-              const rentalAmount = basePrice + extraDays * (v.rentalExtraDayPrice || 0);
-              return {
-                variantId: v.id,
-                variantSku: v.variantSku,
-                sizeLabel: v.sizeLabel,
-                colorLabel: v.colorLabel,
-                usableQuantity: 3,
-                bookedQuantity: 0,
-                availableQuantity: 3,
-                rentalBasePrice: basePrice,
-                rentalBaseDays: v.rentalBaseDays || 1,
-                rentalExtraDayPrice: v.rentalExtraDayPrice,
-                rentalAmount,
-                advanceDepositAmount: Math.round(rentalAmount * 0.3),
-                securityDepositAmount: v.securityDepositAmount,
-              };
-            }),
-          };
-        }
+    return apiClient.get<ProductRentalAvailabilityDto>(
+      `/v1/storefront/shops/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}/rental-availability`,
+      {
+        skipAuth: true,
+        signal,
+        params,
       }
-      throw err;
-    }
+    );
+  },
+
+  getRentalCalendar: async (
+    slug: string,
+    productId: string,
+    params?: { from?: string; to?: string },
+    signal?: AbortSignal
+  ): Promise<ProductRentalCalendarDto> => {
+    return apiClient.get<ProductRentalCalendarDto>(
+      `/v1/storefront/shops/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}/rental-calendar`,
+      {
+        skipAuth: true,
+        signal,
+        params,
+      }
+    );
   },
 };

@@ -1,8 +1,10 @@
 package com.dipxinh.inventory.internal.application.service;
 
 import com.dipxinh.catalog.api.CatalogQueryApi;
+import com.dipxinh.identity.api.ShopDirectory;
 import com.dipxinh.identity.api.ShopRoleCode;
 import com.dipxinh.identity.api.TenantGuard;
+import com.dipxinh.inventory.internal.application.port.out.RentalBookingOverlapPort;
 import com.dipxinh.inventory.internal.domain.InventoryMovement;
 import com.dipxinh.inventory.internal.domain.RentalStock;
 import com.dipxinh.inventory.internal.domain.SaleStock;
@@ -13,6 +15,7 @@ import com.dipxinh.inventory.internal.infrastructure.repository.SpringDataInvent
 import com.dipxinh.inventory.internal.infrastructure.repository.SpringDataRentalStockRepository;
 import com.dipxinh.inventory.internal.infrastructure.repository.SpringDataSaleStockRepository;
 import com.dipxinh.shared.exception.BusinessRuleException;
+import com.dipxinh.shared.exception.ConflictException;
 import com.dipxinh.shared.exception.ResourceNotFoundException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -20,6 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -48,25 +52,34 @@ public class InventoryService {
     ) {}
 
     private final TenantGuard tenantGuard;
+    private final ShopDirectory shopDirectory;
     private final CatalogQueryApi catalogQueryApi;
     private final SpringDataRentalStockRepository rentalStockRepository;
     private final SpringDataSaleStockRepository saleStockRepository;
     private final SpringDataInventoryMovementRepository movementRepository;
+    private final RentalBookingOverlapPort overlapPort;
+    private final RentalUnitService rentalUnitService;
     private final Clock clock;
 
     public InventoryService(
         TenantGuard tenantGuard,
+        ShopDirectory shopDirectory,
         CatalogQueryApi catalogQueryApi,
         SpringDataRentalStockRepository rentalStockRepository,
         SpringDataSaleStockRepository saleStockRepository,
         SpringDataInventoryMovementRepository movementRepository,
+        RentalBookingOverlapPort overlapPort,
+        RentalUnitService rentalUnitService,
         Clock clock
     ) {
         this.tenantGuard = tenantGuard;
+        this.shopDirectory = shopDirectory;
         this.catalogQueryApi = catalogQueryApi;
         this.rentalStockRepository = rentalStockRepository;
         this.saleStockRepository = saleStockRepository;
         this.movementRepository = movementRepository;
+        this.overlapPort = overlapPort;
+        this.rentalUnitService = rentalUnitService;
         this.clock = clock;
     }
 
@@ -133,6 +146,35 @@ public class InventoryService {
         RentalStockEntity entity = rentalStockRepository.findForUpdate(shopId, variantId)
             .orElseThrow(() -> new IllegalStateException("Rental stock row missing after ensureRowExists"));
 
+        int newTotal = entity.getQuantityTotal() + totalDelta;
+        int newMaint = entity.getQuantityMaintenance() + maintenanceDelta;
+        int newUsable = newTotal - newMaint;
+        if (totalDelta < 0 || maintenanceDelta > 0) {
+            Instant now = Instant.now(clock);
+            Instant windowEnd = now.plus(365, ChronoUnit.DAYS);
+            int bufferHours = shopDirectory.findOperationalInfoByShopId(shopId)
+                .map(ShopDirectory.ShopOperationalInfo::postReturnBufferHours)
+                .orElse(24);
+            int peakBooked = RentalAvailabilityService.computePeakConcurrency(
+                overlapPort.findActiveOverlappingBookings(
+                    shopId,
+                    variantId,
+                    now,
+                    windowEnd,
+                    bufferHours
+                ),
+                now,
+                windowEnd
+            );
+            if (newUsable < peakBooked) {
+                throw new ConflictException(
+                    "RENTAL_STOCK_IN_USE",
+                    "Không thể giảm tồn kho khả dụng xuống " + Math.max(0, newUsable)
+                        + " vì đã có " + peakBooked + " chiếc được đặt lịch."
+                );
+            }
+        }
+
         try {
             entity.adjust(totalDelta, maintenanceDelta);
         } catch (IllegalArgumentException ex) {
@@ -140,18 +182,31 @@ public class InventoryService {
         }
 
         RentalStockEntity saved = rentalStockRepository.save(entity);
+        rentalUnitService.syncUnitsForStockAdjustment(shopId, variantId, totalDelta, maintenanceDelta);
 
-        String movementType = totalDelta != 0 ? "RENTAL_STOCK_ADJUST" : "RENTAL_MAINTENANCE_ADJUST";
-        int recordedDelta = totalDelta != 0 ? totalDelta : maintenanceDelta;
-        movementRepository.save(new InventoryMovementEntity(
-            shopId,
-            variantId,
-            movementType,
-            recordedDelta,
-            reason,
-            actorUserId,
-            Instant.now(clock)
-        ));
+        Instant now = Instant.now(clock);
+        if (totalDelta != 0) {
+            movementRepository.save(new InventoryMovementEntity(
+                shopId,
+                variantId,
+                "RENTAL_STOCK_ADJUST",
+                totalDelta,
+                reason,
+                actorUserId,
+                now
+            ));
+        }
+        if (maintenanceDelta != 0) {
+            movementRepository.save(new InventoryMovementEntity(
+                shopId,
+                variantId,
+                "RENTAL_MAINTENANCE_ADJUST",
+                maintenanceDelta,
+                reason,
+                actorUserId,
+                now
+            ));
+        }
 
         return new RentalStock(
             shopId,

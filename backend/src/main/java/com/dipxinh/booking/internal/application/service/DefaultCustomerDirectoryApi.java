@@ -3,6 +3,7 @@ package com.dipxinh.booking.internal.application.service;
 import com.dipxinh.booking.api.CustomerDirectoryApi;
 import com.dipxinh.booking.internal.infrastructure.entity.CustomerProfileEntity;
 import com.dipxinh.booking.internal.infrastructure.repository.SpringDataCustomerProfileRepository;
+import com.dipxinh.shared.util.PhoneNormalizer;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,21 +27,51 @@ public class DefaultCustomerDirectoryApi implements CustomerDirectoryApi {
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public CustomerInfo findOrCreateWalkInCustomer(UUID shopId, String name, String phone, String email) {
-        String normalizedPhone = phone != null ? phone.trim() : "";
+        return findOrCreateByPhone(shopId, name, phone, email, true);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public CustomerInfo findOrCreateGuestCustomer(UUID shopId, String name, String phone, String email) {
+        return findOrCreateByPhone(shopId, name, phone, email, true);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public CustomerInfo findOrCreateAnonymousFittingCustomer(UUID shopId, String name, String phone, String email) {
+        return findOrCreateByPhone(shopId, name, phone, email, false);
+    }
+
+    private CustomerInfo findOrCreateByPhone(
+        UUID shopId,
+        String name,
+        String phone,
+        String email,
+        boolean updateExistingContact
+    ) {
+        String rawPhone = phone != null ? phone.trim() : "";
+        String normPhone = PhoneNormalizer.normalize(rawPhone);
         String normalizedName = name != null ? name.trim() : "";
         String normalizedEmail = email != null && !email.isBlank() ? email.trim() : null;
 
-        CustomerProfileEntity entity = customerRepo.findFirstByShopIdAndContactPhone(shopId, normalizedPhone)
+        Optional<CustomerProfileEntity> existingOpt = normPhone != null
+            ? customerRepo.findFirstByShopIdAndNormalizedPhone(shopId, normPhone)
+            : customerRepo.findFirstByShopIdAndContactPhone(shopId, rawPhone);
+
+        CustomerProfileEntity entity = existingOpt
             .map(existing -> {
-                existing.updateContactInfo(normalizedName, normalizedEmail, normalizedPhone);
-                return customerRepo.save(existing);
+                if (updateExistingContact) {
+                    existing.updateContactInfo(normalizedName, normalizedEmail, rawPhone);
+                    return customerRepo.save(existing);
+                }
+                return existing;
             })
             .orElseGet(() -> customerRepo.save(new CustomerProfileEntity(
                 shopId,
                 null,
                 normalizedName,
                 normalizedEmail,
-                normalizedPhone
+                rawPhone
             )));
         return toInfo(entity);
     }
@@ -48,23 +79,37 @@ public class DefaultCustomerDirectoryApi implements CustomerDirectoryApi {
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public CustomerInfo findOrCreateStorefrontCustomer(UUID shopId, UUID userId, String name, String phone, String email) {
-        String normalizedPhone = phone != null ? phone.trim() : "";
+        String rawPhone = phone != null ? phone.trim() : "";
+        String normPhone = PhoneNormalizer.normalize(rawPhone);
         String normalizedName = name != null ? name.trim() : "";
         String normalizedEmail = email != null && !email.isBlank() ? email.trim() : null;
 
-        CustomerProfileEntity entity = customerRepo.findByShopIdAndUserId(shopId, userId)
-            .map(existing -> {
-                existing.updateContactInfo(normalizedName, normalizedEmail, normalizedPhone);
-                return customerRepo.save(existing);
-            })
-            .orElseGet(() -> customerRepo.save(new CustomerProfileEntity(
-                shopId,
-                userId,
-                normalizedName,
-                normalizedEmail,
-                normalizedPhone
-            )));
-        return toInfo(entity);
+        Optional<CustomerProfileEntity> byUser = customerRepo.findByShopIdAndUserId(shopId, userId);
+        if (byUser.isPresent()) {
+            CustomerProfileEntity existing = byUser.get();
+            existing.updateContactInfo(normalizedName, normalizedEmail, rawPhone);
+            return toInfo(customerRepo.save(existing));
+        }
+
+        if (normPhone != null) {
+            Optional<CustomerProfileEntity> unlinkedByPhone =
+                customerRepo.findFirstByShopIdAndNormalizedPhoneAndUserIdIsNull(shopId, normPhone);
+            if (unlinkedByPhone.isPresent()) {
+                CustomerProfileEntity existing = unlinkedByPhone.get();
+                existing.linkUserId(userId);
+                existing.updateContactInfo(normalizedName, normalizedEmail, rawPhone);
+                return toInfo(customerRepo.save(existing));
+            }
+        }
+
+        CustomerProfileEntity created = customerRepo.save(new CustomerProfileEntity(
+            shopId,
+            userId,
+            normalizedName,
+            normalizedEmail,
+            rawPhone
+        ));
+        return toInfo(created);
     }
 
     @Override

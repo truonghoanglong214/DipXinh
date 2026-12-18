@@ -1,168 +1,316 @@
-import { apiClient, ApiClientError } from '@/shared/http';
-import { demoStore } from '@/devtools/demo-store';
+import { apiClient, tokenManager } from '@/shared/http';
 import type {
-  NotificationDto,
+  AuditLogDto,
+  CashflowLedgerDto,
+  CashflowLedgerMethodFilter,
+  CashflowLedgerTypeFilter,
+  CreatePlatformPlanInput,
+  ExtendSubscriptionInput,
+  Granularity,
   NotificationListDto,
+  OutboxSummaryDto,
+  PlatformBroadcastInput,
+  PlatformBroadcastResultDto,
+  PlatformOverviewDto,
+  PlatformPlanDto,
+  PlatformShopAnalyticsDto,
   PlatformShopDto,
+  PlatformUserDto,
+  SendTestEmailResultDto,
+  ShopAnalyticsDto,
   ShopReportSummaryDto,
+  TodayDeskDto,
+  UpdatePlatformPlanInput,
 } from './reporting.types';
 
-const DEMO_FALLBACK_ENABLED = import.meta.env.VITE_ENABLE_DEMO_FALLBACK !== 'false';
+const rawEnvBase = (
+  (import.meta.env.VITE_API_BASE_URL as string | undefined) ||
+  (import.meta.env.VITE_API_URL as string | undefined) ||
+  ''
+).trim();
+const BASE_URL = rawEnvBase === '/v1' ? '' : rawEnvBase.replace(/\/+$/, '');
+
+function buildQuery(params: Record<string, string | number | undefined | null>): string {
+  const qs = new URLSearchParams();
+  for (const [key, val] of Object.entries(params)) {
+    if (val !== undefined && val !== null && val !== '') {
+      qs.set(key, String(val));
+    }
+  }
+  const str = qs.toString();
+  return str ? `?${str}` : '';
+}
 
 export const reportingApi = {
   listNotifications: async (shopId: string): Promise<NotificationListDto> => {
-    try {
-      return await apiClient.get<NotificationListDto>(
-        `/v1/shops/${encodeURIComponent(shopId)}/notifications`
-      );
-    } catch (err) {
-      if (
-        DEMO_FALLBACK_ENABLED &&
-        err instanceof ApiClientError &&
-        (err.isNetworkError || err.status === 404 || err.status === 401)
-      ) {
-        const state = demoStore.getState();
-        const shop = state.shops.find((s) => s.id === shopId);
-        const pendingOrders = state.orders.filter(
-          (o) => o.shopId === shopId && (o.status === 'PENDING_REVIEW' || o.status === 'HELD')
-        );
-        const items: NotificationDto[] = pendingOrders.slice(0, 5).map((o) => ({
-          id: `demo-notif-${o.id}`,
-          shopId,
-          templateCode: 'RENTAL_ORDER_CREATED',
-          title: `Đơn thuê #${o.code}`,
-          message: `${o.customer.name} đang chờ duyệt cọc giữ chỗ.`,
-          targetPath: shop ? `/dashboard/${shop.slug}/orders` : '/dashboard',
-          status: 'SENT',
-          unread: true,
-          payload: {},
-          createdAt: o.createdAt,
-        }));
-        return { unreadCount: items.length, items };
-      }
-      throw err;
-    }
+    return apiClient.get<NotificationListDto>(
+      `/v1/shops/${encodeURIComponent(shopId)}/notifications`
+    );
   },
 
   markNotificationRead: async (shopId: string, notificationId: string): Promise<void> => {
-    try {
-      await apiClient.post(
-        `/v1/shops/${encodeURIComponent(shopId)}/notifications/${encodeURIComponent(notificationId)}/read`,
-        {}
-      );
-    } catch (err) {
-      if (DEMO_FALLBACK_ENABLED && err instanceof ApiClientError && err.isNetworkError) {
-        return;
-      }
-      throw err;
-    }
+    await apiClient.post(
+      `/v1/shops/${encodeURIComponent(shopId)}/notifications/${encodeURIComponent(notificationId)}/read`,
+      {}
+    );
   },
 
   markAllNotificationsRead: async (shopId: string): Promise<void> => {
-    try {
-      await apiClient.post(
-        `/v1/shops/${encodeURIComponent(shopId)}/notifications/read-all`,
-        {}
-      );
-    } catch (err) {
-      if (DEMO_FALLBACK_ENABLED && err instanceof ApiClientError && err.isNetworkError) {
-        return;
-      }
-      throw err;
-    }
+    await apiClient.post(
+      `/v1/shops/${encodeURIComponent(shopId)}/notifications/read-all`,
+      {}
+    );
+  },
+
+  getTodayDesk: async (shopId: string): Promise<TodayDeskDto> => {
+    return apiClient.get<TodayDeskDto>(
+      `/v1/shops/${encodeURIComponent(shopId)}/reports/today-desk`
+    );
   },
 
   getSummary: async (
     shopId: string,
     params?: { from?: string; to?: string }
   ): Promise<ShopReportSummaryDto> => {
-    try {
-      const qs = new URLSearchParams();
-      if (params?.from) qs.set('from', params.from);
-      if (params?.to) qs.set('to', params.to);
-      const suffix = qs.toString() ? `?${qs.toString()}` : '';
-      return await apiClient.get<ShopReportSummaryDto>(
-        `/v1/shops/${encodeURIComponent(shopId)}/reports/summary${suffix}`
-      );
-    } catch (err) {
-      if (
-        DEMO_FALLBACK_ENABLED &&
-        err instanceof ApiClientError &&
-        (err.isNetworkError || err.status === 404 || err.status === 401)
-      ) {
-        const today = new Date().toISOString().slice(0, 10);
-        const orders = demoStore.getState().orders.filter((o) => o.shopId === shopId);
-        const rentalRevenue = orders
-          .filter((o) => o.status !== 'CANCELLED')
-          .reduce((sum, o) => sum + (o.rentalTotal || 0), 0);
-        const heldDeposits = orders
-          .filter((o) => o.status === 'ACTIVE')
-          .reduce((sum, o) => sum + (o.depositPaid || 0), 0);
+    const suffix = buildQuery({ from: params?.from, to: params?.to });
+    return apiClient.get<ShopReportSummaryDto>(
+      `/v1/shops/${encodeURIComponent(shopId)}/reports/summary${suffix}`
+    );
+  },
 
-        return {
-          shopId,
-          fromDate: params?.from || `${today.slice(0, 7)}-01`,
-          toDate: params?.to || today,
-          timeZone: 'Asia/Ho_Chi_Minh',
-          rentalRevenue,
-          rentalCollected: rentalRevenue,
-          lateFeeRevenue: 0,
-          damageFeeRevenue: 0,
-          rentalOrdersCount: orders.length,
-          saleRevenue: 0,
-          saleOrdersCount: 0,
-          totalRevenue: rentalRevenue,
-          heldDeposits,
-          pendingRentalOrders: orders.filter(
-            (o) => o.status === 'PENDING_REVIEW' || o.status === 'HELD'
-          ).length,
-          pendingSaleOrders: 0,
-          todayPickups: [],
-          todayReturns: [],
-          todayFittings: [],
-        };
-      }
-      throw err;
+  getShopAnalytics: async (
+    shopId: string,
+    params?: { from?: string; to?: string; granularity?: Granularity }
+  ): Promise<ShopAnalyticsDto> => {
+    const suffix = buildQuery({
+      from: params?.from,
+      to: params?.to,
+      granularity: params?.granularity,
+    });
+    return apiClient.get<ShopAnalyticsDto>(
+      `/v1/shops/${encodeURIComponent(shopId)}/reports/analytics${suffix}`
+    );
+  },
+
+  getCashflowLedger: async (
+    shopId: string,
+    params?: {
+      from?: string;
+      to?: string;
+      type?: CashflowLedgerTypeFilter;
+      method?: CashflowLedgerMethodFilter;
+      q?: string;
+      page?: number;
+      size?: number;
     }
+  ): Promise<CashflowLedgerDto> => {
+    const suffix = buildQuery({
+      from: params?.from,
+      to: params?.to,
+      type: params?.type,
+      method: params?.method,
+      q: params?.q,
+      page: params?.page,
+      size: params?.size,
+    });
+    return apiClient.get<CashflowLedgerDto>(
+      `/v1/shops/${encodeURIComponent(shopId)}/reports/cashflow-ledger${suffix}`
+    );
+  },
+
+  downloadCashflowLedgerCsv: async (
+    shopId: string,
+    params?: {
+      from?: string;
+      to?: string;
+      type?: CashflowLedgerTypeFilter;
+      method?: CashflowLedgerMethodFilter;
+      q?: string;
+    }
+  ): Promise<void> => {
+    const suffix = buildQuery({
+      from: params?.from,
+      to: params?.to,
+      type: params?.type,
+      method: params?.method,
+      q: params?.q,
+    });
+    const url = `${BASE_URL}/v1/shops/${encodeURIComponent(shopId)}/reports/cashflow-ledger/export${suffix}`;
+    const token = tokenManager.getAccessToken();
+    const res = await fetch(url, {
+      method: 'GET',
+      credentials: 'include',
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    });
+    if (!res.ok) {
+      throw new Error(`Không thể xuất file CSV (HTTP ${res.status})`);
+    }
+    const blob = await res.blob();
+    const disposition = res.headers.get('Content-Disposition') || '';
+    const match = disposition.match(/filename="([^"]+)"/);
+    const filename = match?.[1] || `so-quy-${params?.from || 'report'}.csv`;
+
+    const objectUrl = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = objectUrl;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(objectUrl);
   },
 
   listPlatformShops: async (): Promise<PlatformShopDto[]> => {
-    try {
-      return await apiClient.get<PlatformShopDto[]>('/v1/platform/shops');
-    } catch (err) {
-      if (
-        DEMO_FALLBACK_ENABLED &&
-        err instanceof ApiClientError &&
-        (err.isNetworkError || err.status === 401 || err.status === 403)
-      ) {
-        const state = demoStore.getState();
-        return state.shops.map((s) => ({
-          id: s.id,
-          slug: s.slug,
-          name: s.name,
-          status: s.plan === 'TRIAL' ? 'TRIAL' : 'ACTIVE',
-          ownerUserId: 'demo-owner',
-          ownerEmail: 'owner@dipxinh.vn',
-          ownerDisplayName: 'Chủ Cửa Hàng',
-          planCode: s.plan,
-          staffUsed: state.staffMembers.filter((m) => m.shopId === s.id).length || 1,
-          staffLimit: 5,
-          productUsed: state.products.filter((p) => p.shopId === s.id).length,
-          productLimit: 50,
-          createdAt: s.trialEndsAt,
-        }));
-      }
-      throw err;
-    }
+    return apiClient.get<PlatformShopDto[]>('/v1/platform/shops');
   },
 
   updatePlatformShopStatus: async (
     shopId: string,
-    status: 'ACTIVE' | 'SUSPENDED'
+    status: 'ACTIVE' | 'SUSPENDED',
+    reason?: string
   ): Promise<PlatformShopDto> => {
     return apiClient.post<PlatformShopDto>(
       `/v1/platform/shops/${encodeURIComponent(shopId)}/status`,
-      { status }
+      { status, reason }
     );
+  },
+
+  getPlatformOverview: async (params?: {
+    from?: string;
+    to?: string;
+    granularity?: Granularity;
+  }): Promise<PlatformOverviewDto> => {
+    const suffix = buildQuery({
+      from: params?.from,
+      to: params?.to,
+      granularity: params?.granularity,
+    });
+    return apiClient.get<PlatformOverviewDto>(`/v1/platform/reports/overview${suffix}`);
+  },
+
+  getPlatformShopAnalytics: async (
+    shopId: string,
+    params?: { from?: string; to?: string }
+  ): Promise<PlatformShopAnalyticsDto> => {
+    const suffix = buildQuery({ from: params?.from, to: params?.to });
+    return apiClient.get<PlatformShopAnalyticsDto>(
+      `/v1/platform/reports/shops/${encodeURIComponent(shopId)}${suffix}`
+    );
+  },
+
+  listPublicPlans: async (): Promise<PlatformPlanDto[]> => {
+    return apiClient.get<PlatformPlanDto[]>('/v1/public/plans');
+  },
+
+  listPlatformPlans: async (): Promise<PlatformPlanDto[]> => {
+    return apiClient.get<PlatformPlanDto[]>('/v1/platform/plans');
+  },
+
+  updatePlatformShopPlan: async (
+    shopId: string,
+    planCode: string,
+    reason?: string
+  ): Promise<PlatformShopDto> => {
+    return apiClient.post<PlatformShopDto>(
+      `/v1/platform/shops/${encodeURIComponent(shopId)}/plan`,
+      { planCode, reason }
+    );
+  },
+
+  getPlatformOutbox: async (params?: {
+    status?: 'ALL' | 'PENDING' | 'PROCESSING' | 'PUBLISHED' | 'FAILED';
+    limit?: number;
+  }): Promise<OutboxSummaryDto> => {
+    const suffix = buildQuery({ status: params?.status, limit: params?.limit });
+    return apiClient.get<OutboxSummaryDto>(`/v1/platform/system/outbox${suffix}`);
+  },
+
+  retryPlatformOutboxEvent: async (eventId: string): Promise<void> => {
+    await apiClient.post(
+      `/v1/platform/system/outbox/${encodeURIComponent(eventId)}/retry`,
+      {}
+    );
+  },
+
+  getPlatformAuditLogs: async (limit = 50): Promise<AuditLogDto[]> => {
+    const suffix = buildQuery({ limit });
+    return apiClient.get<AuditLogDto[]>(`/v1/platform/system/audit-logs${suffix}`);
+  },
+
+  listPlatformUsers: async (params?: {
+    query?: string;
+    status?: string;
+    limit?: number;
+  }): Promise<PlatformUserDto[]> => {
+    const suffix = buildQuery({
+      query: params?.query,
+      status: params?.status,
+      limit: params?.limit,
+    });
+    return apiClient.get<PlatformUserDto[]>(`/v1/platform/users${suffix}`);
+  },
+
+  verifyPlatformUserEmail: async (userId: string): Promise<PlatformUserDto> => {
+    return apiClient.post<PlatformUserDto>(
+      `/v1/platform/users/${encodeURIComponent(userId)}/verify-email`,
+      {}
+    );
+  },
+
+  updatePlatformUserStatus: async (
+    userId: string,
+    status: 'ACTIVE' | 'LOCKED' | 'DISABLED',
+    reason: string
+  ): Promise<PlatformUserDto> => {
+    return apiClient.post<PlatformUserDto>(
+      `/v1/platform/users/${encodeURIComponent(userId)}/status`,
+      { status, reason }
+    );
+  },
+
+  revokePlatformUserSessions: async (userId: string, reason: string): Promise<void> => {
+    await apiClient.post(
+      `/v1/platform/users/${encodeURIComponent(userId)}/logout-all`,
+      { reason }
+    );
+  },
+
+  createPlatformPlan: async (input: CreatePlatformPlanInput): Promise<PlatformPlanDto> => {
+    return apiClient.post<PlatformPlanDto>('/v1/platform/plans', input);
+  },
+
+  updatePlatformPlan: async (
+    planId: string,
+    input: UpdatePlatformPlanInput
+  ): Promise<PlatformPlanDto> => {
+    return apiClient.put<PlatformPlanDto>(
+      `/v1/platform/plans/${encodeURIComponent(planId)}`,
+      input
+    );
+  },
+
+  extendPlatformShopSubscription: async (
+    shopId: string,
+    input: ExtendSubscriptionInput
+  ): Promise<PlatformShopDto> => {
+    return apiClient.post<PlatformShopDto>(
+      `/v1/platform/shops/${encodeURIComponent(shopId)}/subscription/extend`,
+      input
+    );
+  },
+
+  broadcastPlatformAnnouncement: async (
+    input: PlatformBroadcastInput
+  ): Promise<PlatformBroadcastResultDto> => {
+    return apiClient.post<PlatformBroadcastResultDto>(
+      '/v1/platform/notifications/broadcast',
+      input
+    );
+  },
+
+  sendPlatformTestEmail: async (toEmail: string): Promise<SendTestEmailResultDto> => {
+    return apiClient.post<SendTestEmailResultDto>('/v1/platform/system/test-email', {
+      toEmail,
+    });
   },
 };

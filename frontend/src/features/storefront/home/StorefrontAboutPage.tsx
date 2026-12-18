@@ -1,7 +1,7 @@
 import React from 'react';
 import { Link, useOutletContext } from 'react-router-dom';
 import { Calendar, MapPin, Phone, ShieldCheck, Sparkles } from 'lucide-react';
-import type { Shop } from '@/shared/model/domain';
+import type { Shop } from '@/domains/tenant';
 import { Button, Card, CardContent } from '@/shared/ui';
 
 export const StorefrontAboutPage: React.FC = () => {

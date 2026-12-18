@@ -56,6 +56,12 @@ public class JpaAuthSessionRepositoryAdapter
     }
 
     @Override
+    public Optional<AuthSession> findForUpdateById(UUID id) {
+        return authSessionRepository.findForUpdateById(id)
+            .map(this::toDomain);
+    }
+
+    @Override
     public List<AuthSession> findActiveByUserId(UUID userId, Instant now) {
         return authSessionRepository.findByUserIdAndRevokedAtIsNullAndAbsoluteExpiresAtAfterOrderByLastUsedAtDesc(userId, now)
             .stream()

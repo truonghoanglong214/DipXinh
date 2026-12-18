@@ -40,4 +40,16 @@ public interface SpringDataSaleOrderRepository extends JpaRepository<SaleOrderEn
           AND o.transferReportedAt IS NULL
         """)
     List<UUID> findExpiredHoldOrderIds(@Param("now") Instant now);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+        SELECT o FROM SaleOrderEntity o
+        WHERE o.shopId = :shopId
+          AND o.status = 'PENDING_PAYMENT'
+          AND o.holdExpiresAt IS NOT NULL
+          AND o.holdExpiresAt <= :now
+          AND o.transferReportedAt IS NULL
+        ORDER BY o.id ASC
+        """)
+    List<SaleOrderEntity> findExpiredHoldsForUpdateByShopId(@Param("shopId") UUID shopId, @Param("now") Instant now);
 }
