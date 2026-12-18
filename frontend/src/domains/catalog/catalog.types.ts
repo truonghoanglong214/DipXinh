@@ -215,3 +215,14 @@ export interface SaveProductPayload {
   images: string[];
   variants?: CreateVariantPayload[];
 }
+
+export interface VariantSaleAvailabilityDto {
+  variantId: string;
+  availableQuantity: number;
+  inStock: boolean;
+}
+
+export interface ProductSaleAvailabilityDto {
+  productId: string;
+  variants: VariantSaleAvailabilityDto[];
+}

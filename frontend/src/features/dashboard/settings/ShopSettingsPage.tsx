@@ -48,6 +48,9 @@ export const ShopSettingsPage: React.FC = () => {
   const [storeEnabled, setStoreEnabled] = useState(true);
   const [accentColor, setAccentColor] = useState('#713F4B');
   const [logoUrl, setLogoUrl] = useState('');
+  const [phone, setPhone] = useState('');
+  const [address, setAddress] = useState('');
+  const [description, setDescription] = useState('');
   const [openTime, setOpenTime] = useState('09:00');
   const [closeTime, setCloseTime] = useState('21:00');
   const [bankName, setBankName] = useState('');
@@ -77,6 +80,9 @@ export const ShopSettingsPage: React.FC = () => {
         const theme = safeJsonParse(settings.storefrontTheme);
         setAccentColor(theme.primaryColor || theme.accentColor || shop.accentColor || '#713F4B');
         setLogoUrl(theme.logoUrl || shop.logoUrl || '');
+        setPhone(theme.phone || shop.phone || '');
+        setAddress(theme.address || shop.address || '');
+        setDescription(theme.description || shop.description || '');
 
         const hours = safeJsonParse(settings.businessHours);
         setOpenTime(hours.open || '09:00');
@@ -125,6 +131,9 @@ export const ShopSettingsPage: React.FC = () => {
             accentColor,
             fontFamily: 'Be Vietnam Pro',
             ...(logoUrl.trim() ? { logoUrl: logoUrl.trim() } : {}),
+            ...(phone.trim() ? { phone: phone.trim() } : {}),
+            ...(address.trim() ? { address: address.trim() } : {}),
+            ...(description.trim() ? { description: description.trim() } : {}),
           }),
           businessHours: JSON.stringify({ open: openTime, close: closeTime }),
           bankAccountInfo: JSON.stringify({
@@ -310,6 +319,33 @@ export const ShopSettingsPage: React.FC = () => {
                 <Input type="time" value={closeTime} onChange={(e) => setCloseTime(e.target.value)} />
               </FormField>
             </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <FormField label="Số điện thoại liên hệ">
+                <Input
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="VD: 0901 234 567"
+                />
+              </FormField>
+              <FormField label="Địa chỉ cửa hàng">
+                <Input
+                  value={address}
+                  onChange={(e) => setAddress(e.target.value)}
+                  placeholder="VD: 123 Lê Lợi, Q.1, TP.HCM"
+                />
+              </FormField>
+            </div>
+
+            <FormField label="Mô tả ngắn hiển thị trên Storefront">
+              <textarea
+                rows={2}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="Giới thiệu phong cách, dịch vụ may đo, cho thuê của cửa hàng..."
+                className="w-full rounded-lg border border-border-default bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-subtle focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
+              />
+            </FormField>
 
             <div className="pt-4 border-t border-border-subtle space-y-3">
               <h3 className="text-xs font-semibold uppercase tracking-wider text-ink-muted">

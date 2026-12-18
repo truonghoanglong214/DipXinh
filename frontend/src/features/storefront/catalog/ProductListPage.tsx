@@ -22,17 +22,11 @@ export const ProductListPage: React.FC = () => {
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
-    setCategoryId('ALL');
-  }, [shop.slug]);
-
-  useEffect(() => {
+    const catParam = searchParams.get('category');
+    setCategoryId(catParam || 'ALL');
     const qParam = searchParams.get('q');
     if (qParam !== null) setSearch(qParam);
-  }, [searchParams]);
-
-  useEffect(() => {
-    setCategoryId('ALL');
-  }, [shop.slug]);
+  }, [searchParams, shop.slug]);
 
   useEffect(() => {
     let active = true;

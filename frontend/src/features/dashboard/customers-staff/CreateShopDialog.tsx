@@ -105,6 +105,21 @@ export const CreateShopDialog: React.FC<CreateShopDialogProps> = ({
             accentColor,
           }
         );
+
+        if (phone.trim() || address.trim() || description.trim() || accentColor) {
+          await shopApi
+            .updateSettings(createdShop.id, {
+              storefrontTheme: JSON.stringify({
+                primaryColor: accentColor,
+                accentColor,
+                fontFamily: 'Be Vietnam Pro',
+                ...(phone.trim() ? { phone: phone.trim() } : {}),
+                ...(address.trim() ? { address: address.trim() } : {}),
+                ...(description.trim() ? { description: description.trim() } : {}),
+              }),
+            })
+            .catch(() => {});
+        }
       } catch (err) {
         if (err instanceof ApiClientError) {
           if (err.status === 409) {

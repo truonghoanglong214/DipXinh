@@ -21,6 +21,7 @@ export interface Shop {
   lateReturnGraceMinutes?: number;
   shippingFee?: number;
   freeShippingThreshold?: number | null;
+  bankConfigured?: boolean;
 }
 
 export interface BackendShopResponse {
@@ -38,6 +39,7 @@ export interface BackendShopResponse {
   lateReturnGraceMinutes?: number;
   shippingFee?: number;
   freeShippingThreshold?: number | null;
+  bankConfigured?: boolean;
 }
 
 export interface CreateShopDto {
@@ -124,5 +126,6 @@ export function mapBackendShopToShop(bShop: BackendShopResponse): Shop {
     lateReturnGraceMinutes: bShop.lateReturnGraceMinutes,
     shippingFee: bShop.shippingFee,
     freeShippingThreshold: bShop.freeShippingThreshold,
+    bankConfigured: bShop.bankConfigured,
   };
 }

@@ -5,27 +5,34 @@ import {
   ChevronRight,
   ClipboardList,
   Loader2,
+  LogIn,
+  LogOut,
   Menu,
   Phone,
   Search,
   ShoppingBag,
   Sparkles,
   Store,
+  User,
 } from 'lucide-react';
 import { useAuth } from '@/domains/auth';
+import { RENTAL_CART_UPDATED_EVENT, rentalCartStore } from '@/domains/rental';
 import { SALE_CART_UPDATED_EVENT, saleCartStore } from '@/domains/sales';
 import { mapBackendShopToShop, shopApi, type Shop } from '@/domains/tenant';
+import { RentalCartDrawer } from '@/features/storefront/cart-rental/RentalCartDrawer';
 import { SaleCartDrawer } from '@/features/storefront/cart-sales/SaleCartDrawer';
 import { Button, Drawer, Input, TenantThemeScope } from '@/shared/ui';
 
 export const StorefrontLayout: React.FC = () => {
   const { slug } = useParams<{ slug: string }>();
   const navigate = useNavigate();
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, user, logout } = useAuth();
   const [shop, setShop] = useState<Shop | null>(null);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isCartOpen, setIsCartOpen] = useState(false);
+  const [isRentalCartOpen, setIsRentalCartOpen] = useState(false);
   const [cartCount, setCartCount] = useState(0);
+  const [rentalCartCount, setRentalCartCount] = useState(0);
   const [searchQuery, setSearchQuery] = useState('');
   const [isLoadingShop, setIsLoadingShop] = useState(true);
 
@@ -60,14 +67,25 @@ export const StorefrontLayout: React.FC = () => {
   useEffect(() => {
     if (!activeSlug) return;
     setCartCount(saleCartStore.getCount(activeSlug));
+    setRentalCartCount(rentalCartStore.getCount(activeSlug));
     const handleCartUpdate = (e: Event) => {
       const detail = (e as CustomEvent<{ shopSlug?: string }>).detail;
       if (!detail?.shopSlug || detail.shopSlug === activeSlug) {
         setCartCount(saleCartStore.getCount(activeSlug));
       }
     };
+    const handleRentalCartUpdate = (e: Event) => {
+      const detail = (e as CustomEvent<{ shopSlug?: string }>).detail;
+      if (!detail?.shopSlug || detail.shopSlug === activeSlug) {
+        setRentalCartCount(rentalCartStore.getCount(activeSlug));
+      }
+    };
     window.addEventListener(SALE_CART_UPDATED_EVENT, handleCartUpdate);
-    return () => window.removeEventListener(SALE_CART_UPDATED_EVENT, handleCartUpdate);
+    window.addEventListener(RENTAL_CART_UPDATED_EVENT, handleRentalCartUpdate);
+    return () => {
+      window.removeEventListener(SALE_CART_UPDATED_EVENT, handleCartUpdate);
+      window.removeEventListener(RENTAL_CART_UPDATED_EVENT, handleRentalCartUpdate);
+    };
   }, [activeSlug]);
 
   if (isLoadingShop) {
@@ -111,6 +129,7 @@ export const StorefrontLayout: React.FC = () => {
     { label: 'Khám phá', path: `/shop/${shop.slug}`, end: true },
     { label: 'Bộ sưu tập', path: `/shop/${shop.slug}/products`, end: false },
     { label: 'Hẹn thử đồ', path: `/shop/${shop.slug}/fitting`, end: false },
+    { label: 'Giới thiệu', path: `/shop/${shop.slug}/about`, end: false },
   ];
 
   return (
@@ -207,6 +226,19 @@ export const StorefrontLayout: React.FC = () => {
               <Button
                 variant="outline"
                 size="sm"
+                leftIcon={<Calendar className="w-3.5 h-3.5" />}
+                onClick={() => setIsRentalCartOpen(true)}
+                aria-label={`Mở giỏ thuê (${rentalCartCount} bộ)`}
+              >
+                <span className="hidden sm:inline">Giỏ thuê</span>
+                <span className="font-mono text-[11px] font-bold px-1.5 py-0.5 rounded-full bg-primary-soft text-primary tabular-nums">
+                  {rentalCartCount}
+                </span>
+              </Button>
+
+              <Button
+                variant="outline"
+                size="sm"
                 leftIcon={<ShoppingBag className="w-3.5 h-3.5" />}
                 onClick={() => setIsCartOpen(true)}
                 aria-label={`Mở giỏ mua hàng (${cartCount} sản phẩm)`}
@@ -217,17 +249,45 @@ export const StorefrontLayout: React.FC = () => {
                 </span>
               </Button>
 
-              <NavLink to="/account/orders" className="hidden sm:inline-flex">
+              <NavLink
+                to={isAuthenticated ? '/account/orders' : `/shop/${shop.slug}/track`}
+                className="hidden sm:inline-flex"
+              >
                 <Button variant="outline" size="sm" leftIcon={<ClipboardList className="w-3.5 h-3.5" />}>
                   {isAuthenticated ? 'Đơn của tôi' : 'Tra cứu đơn'}
                 </Button>
               </NavLink>
 
-              <NavLink to={`/shop/${shop.slug}/fitting`} className="hidden sm:inline-flex">
+              <NavLink to={`/shop/${shop.slug}/fitting`} className="hidden md:inline-flex">
                 <Button variant="primary" size="sm" leftIcon={<Calendar className="w-3.5 h-3.5" />}>
                   Hẹn thử đồ
                 </Button>
               </NavLink>
+
+              {isAuthenticated ? (
+                <div className="hidden lg:inline-flex items-center gap-1.5">
+                  <NavLink to="/account/orders">
+                    <Button variant="ghost" size="sm" leftIcon={<User className="w-3.5 h-3.5" />}>
+                      {user?.displayName || 'Tài khoản'}
+                    </Button>
+                  </NavLink>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => void logout()}
+                    aria-label="Đăng xuất"
+                    title="Đăng xuất"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                  </Button>
+                </div>
+              ) : (
+                <NavLink to="/login" className="hidden lg:inline-flex">
+                  <Button variant="ghost" size="sm" leftIcon={<LogIn className="w-3.5 h-3.5" />}>
+                    Đăng nhập
+                  </Button>
+                </NavLink>
+              )}
             </div>
           </div>
         </header>
@@ -330,7 +390,7 @@ export const StorefrontLayout: React.FC = () => {
           </NavLink>
 
           <NavLink
-            to="/account/orders"
+            to={isAuthenticated ? '/account/orders' : `/shop/${shop.slug}/track`}
             className={({ isActive }) =>
               `flex flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-medium ${
                 isActive ? 'text-primary font-semibold' : 'text-ink-muted'
@@ -338,11 +398,17 @@ export const StorefrontLayout: React.FC = () => {
             }
           >
             <ClipboardList className="w-4 h-4" />
-            <span>Đơn của tôi</span>
+            <span>{isAuthenticated ? 'Đơn của tôi' : 'Tra cứu'}</span>
           </NavLink>
         </nav>
 
         {/* Native Mobile Menu Drawer */}
+        <RentalCartDrawer
+          shopSlug={shop.slug}
+          shopName={shop.name}
+          isOpen={isRentalCartOpen}
+          onClose={() => setIsRentalCartOpen(false)}
+        />
         <SaleCartDrawer
           shopSlug={shop.slug}
           shopName={shop.name}
@@ -398,12 +464,32 @@ export const StorefrontLayout: React.FC = () => {
                 </NavLink>
               ))}
               <NavLink
-                to="/account/orders"
+                to={isAuthenticated ? '/account/orders' : `/shop/${shop.slug}/track`}
                 onClick={() => setIsMobileMenuOpen(false)}
                 className="block px-3 py-2.5 rounded-lg text-sm font-medium text-ink hover:bg-surface-subtle"
               >
-                Đơn thuê của tôi
+                {isAuthenticated ? 'Đơn của tôi' : 'Tra cứu đơn'}
               </NavLink>
+              {isAuthenticated ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsMobileMenuOpen(false);
+                    void logout();
+                  }}
+                  className="w-full text-left px-3 py-2.5 rounded-lg text-sm font-medium text-red-600 hover:bg-red-50 cursor-pointer"
+                >
+                  Đăng xuất ({user?.displayName || 'Tài khoản'})
+                </button>
+              ) : (
+                <NavLink
+                  to="/login"
+                  onClick={() => setIsMobileMenuOpen(false)}
+                  className="block px-3 py-2.5 rounded-lg text-sm font-medium text-primary hover:bg-primary-soft"
+                >
+                  Đăng nhập / Tạo tài khoản
+                </NavLink>
+              )}
             </nav>
 
             <div className="pt-4 border-t border-border-default text-xs text-ink-muted space-y-1.5">
