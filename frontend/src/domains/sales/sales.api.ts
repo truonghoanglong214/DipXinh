@@ -25,6 +25,48 @@ export const salesApi = {
     );
   },
 
+  cancelMyOrder: async (orderId: string, reason?: string): Promise<SaleOrderDto> => {
+    return apiClient.post<SaleOrderDto>(
+      `/v1/me/sale-orders/${encodeURIComponent(orderId)}/cancel`,
+      { reason }
+    );
+  },
+
+  trackPublicOrder: async (
+    slug: string,
+    payload: { publicCode: string; customerPhone?: string; trackingToken?: string }
+  ): Promise<SaleOrderDto> => {
+    return apiClient.post<SaleOrderDto>(
+      `/v1/storefront/shops/${encodeURIComponent(slug)}/sale-orders/track`,
+      payload,
+      { skipAuth: true }
+    );
+  },
+
+  reportPublicTransfer: async (
+    slug: string,
+    publicCode: string,
+    payload: { customerPhone?: string; trackingToken?: string; transferProofRef?: string }
+  ): Promise<SaleOrderDto> => {
+    return apiClient.post<SaleOrderDto>(
+      `/v1/storefront/shops/${encodeURIComponent(slug)}/sale-orders/${encodeURIComponent(publicCode)}/report-transfer`,
+      payload,
+      { skipAuth: true }
+    );
+  },
+
+  cancelPublicOrder: async (
+    slug: string,
+    publicCode: string,
+    payload: { customerPhone?: string; trackingToken?: string; reason?: string }
+  ): Promise<SaleOrderDto> => {
+    return apiClient.post<SaleOrderDto>(
+      `/v1/storefront/shops/${encodeURIComponent(slug)}/sale-orders/${encodeURIComponent(publicCode)}/cancel`,
+      payload,
+      { skipAuth: true }
+    );
+  },
+
   listShopOrders: async (
     shopId: string,
     params?: { status?: string; q?: string }

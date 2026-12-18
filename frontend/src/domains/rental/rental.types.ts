@@ -57,7 +57,10 @@ export interface RentalOrderItemDto {
 export interface RentalOrderDto {
   id: string;
   shopId: string;
+  shopName?: string | null;
+  shopSlug?: string | null;
   publicCode: string;
+  trackingToken?: string | null;
   status: RentalOrderStatus;
   holdStage: RentalHoldStage;
   channel: OrderChannel;
@@ -124,6 +127,7 @@ export interface StorefrontOrderPayload {
   returnMethod?: 'IN_STORE' | 'LOCAL_COLLECTION';
   deliveryAddress?: string;
   alterationNote?: string;
+  acceptedTerms?: boolean;
   items: Array<{ variantId: string; quantity: number }>;
 }
 

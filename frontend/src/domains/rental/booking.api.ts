@@ -131,4 +131,46 @@ export const bookingApi = {
       { transferProofRef }
     );
   },
+
+  cancelMyOrder: async (orderId: string, reason?: string): Promise<RentalOrderDto> => {
+    return apiClient.post<RentalOrderDto>(
+      `/v1/me/rental-orders/${encodeURIComponent(orderId)}/cancel`,
+      { reason }
+    );
+  },
+
+  trackPublicOrder: async (
+    slug: string,
+    payload: { publicCode: string; customerPhone?: string; trackingToken?: string }
+  ): Promise<RentalOrderDto> => {
+    return apiClient.post<RentalOrderDto>(
+      `/v1/storefront/shops/${encodeURIComponent(slug)}/rental-orders/track`,
+      payload,
+      { skipAuth: true }
+    );
+  },
+
+  reportPublicTransfer: async (
+    slug: string,
+    publicCode: string,
+    payload: { customerPhone?: string; trackingToken?: string; transferProofRef?: string }
+  ): Promise<RentalOrderDto> => {
+    return apiClient.post<RentalOrderDto>(
+      `/v1/storefront/shops/${encodeURIComponent(slug)}/rental-orders/${encodeURIComponent(publicCode)}/report-transfer`,
+      payload,
+      { skipAuth: true }
+    );
+  },
+
+  cancelPublicOrder: async (
+    slug: string,
+    publicCode: string,
+    payload: { customerPhone?: string; trackingToken?: string; reason?: string }
+  ): Promise<RentalOrderDto> => {
+    return apiClient.post<RentalOrderDto>(
+      `/v1/storefront/shops/${encodeURIComponent(slug)}/rental-orders/${encodeURIComponent(publicCode)}/cancel`,
+      payload,
+      { skipAuth: true }
+    );
+  },
 };

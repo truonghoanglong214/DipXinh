@@ -39,6 +39,11 @@ const SaleCheckoutPage = lazy(() =>
     default: m.SaleCheckoutPage,
   }))
 );
+const PublicOrderTrackingPage = lazy(() =>
+  import('@/features/storefront/order-tracking/PublicOrderTrackingPage').then((m) => ({
+    default: m.PublicOrderTrackingPage,
+  }))
+);
 
 export function renderStorefrontRoutes(defaultShopSlug?: string) {
   return (
@@ -52,6 +57,7 @@ export function renderStorefrontRoutes(defaultShopSlug?: string) {
         <Route path="catalog" element={<Navigate to="../products" replace />} />
         <Route path="fitting" element={<FittingBookingPage />} />
         <Route path="about" element={<StorefrontAboutPage />} />
+        <Route path="track" element={<PublicOrderTrackingPage />} />
       </Route>
 
       <Route
