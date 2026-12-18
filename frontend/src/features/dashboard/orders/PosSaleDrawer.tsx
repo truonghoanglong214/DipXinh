@@ -18,6 +18,8 @@ import { formatVnd } from '@/shared/utils';
 
 export interface PosSaleDrawerProps {
   shopId: string;
+  shippingFee?: number;
+  freeShippingThreshold?: number | null;
   isOpen: boolean;
   onClose: () => void;
   onCreated: (order: SaleOrderDto) => void;
@@ -33,6 +35,8 @@ interface DraftLine {
 
 export const PosSaleDrawer: React.FC<PosSaleDrawerProps> = ({
   shopId,
+  shippingFee: shopShippingFee = 0,
+  freeShippingThreshold = null,
   isOpen,
   onClose,
   onCreated,
@@ -51,9 +55,22 @@ export const PosSaleDrawer: React.FC<PosSaleDrawerProps> = ({
   const [markCompleted, setMarkCompleted] = useState(true);
   const [customerNote, setCustomerNote] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [idempotencyKey, setIdempotencyKey] = useState(() => `pos-${Date.now()}`);
 
   useEffect(() => {
-    if (!isOpen) return;
+    setLines([]);
+    setCustomerName('');
+    setCustomerPhone('');
+    setDeliveryAddress('');
+    setCustomerNote('');
+  }, [shopId]);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setLines([]);
+      return;
+    }
+    setIdempotencyKey(`pos-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
     catalogApi
       .listProducts(shopId)
       .then((list) => {
@@ -95,6 +112,13 @@ export const PosSaleDrawer: React.FC<PosSaleDrawerProps> = ({
   };
 
   const subtotal = lines.reduce((sum, l) => sum + l.unitSalePrice * l.quantity, 0);
+  const computedShippingFee =
+    pickupMethod === 'LOCAL_DELIVERY'
+      ? freeShippingThreshold != null && subtotal >= freeShippingThreshold
+        ? 0
+        : shopShippingFee
+      : 0;
+  const grandTotal = subtotal + computedShippingFee;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -113,16 +137,20 @@ export const PosSaleDrawer: React.FC<PosSaleDrawerProps> = ({
 
     setIsSubmitting(true);
     try {
-      const created = await salesApi.createPosSale(shopId, {
-        customerName: customerName.trim(),
-        customerPhone: customerPhone.trim(),
-        pickupMethod,
-        deliveryAddress: pickupMethod === 'LOCAL_DELIVERY' ? deliveryAddress.trim() : undefined,
-        paymentMethod,
-        markCompleted,
-        customerNote: customerNote.trim() || undefined,
-        items: lines.map((l) => ({ variantId: l.variantId, quantity: l.quantity })),
-      });
+      const created = await salesApi.createPosSale(
+        shopId,
+        {
+          customerName: customerName.trim(),
+          customerPhone: customerPhone.trim(),
+          pickupMethod,
+          deliveryAddress: pickupMethod === 'LOCAL_DELIVERY' ? deliveryAddress.trim() : undefined,
+          paymentMethod,
+          markCompleted,
+          customerNote: customerNote.trim() || undefined,
+          items: lines.map((l) => ({ variantId: l.variantId, quantity: l.quantity })),
+        },
+        idempotencyKey
+      );
       toast.success(`Đã tạo đơn bán tại quầy ${created.publicCode}`);
       onCreated(created);
       setLines([]);
@@ -355,10 +383,27 @@ export const PosSaleDrawer: React.FC<PosSaleDrawerProps> = ({
 
         <MoneySummaryList
           items={[
+            ...(pickupMethod === 'LOCAL_DELIVERY'
+              ? [
+                  {
+                    id: 'subtotal',
+                    label: 'Tạm tính sản phẩm',
+                    amount: subtotal,
+                  },
+                  {
+                    id: 'shipping',
+                    label:
+                      computedShippingFee === 0 && freeShippingThreshold != null
+                        ? 'Phí giao hàng (Miễn phí)'
+                        : 'Phí giao hàng',
+                    amount: computedShippingFee,
+                  },
+                ]
+              : []),
             {
               id: 'total',
               label: 'Tổng tiền thu ngay',
-              amount: subtotal,
+              amount: grandTotal,
               tone: 'primary',
               isTotal: true,
             },
@@ -375,7 +420,7 @@ export const PosSaleDrawer: React.FC<PosSaleDrawerProps> = ({
             isLoading={isSubmitting}
             leftIcon={markCompleted ? <Check className="w-4 h-4" /> : <ShoppingBag className="w-4 h-4" />}
           >
-            Chốt Đơn Bán ({formatVnd(subtotal)})
+            Chốt Đơn Bán ({formatVnd(grandTotal)})
           </Button>
         </div>
       </form>

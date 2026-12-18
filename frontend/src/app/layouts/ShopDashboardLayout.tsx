@@ -1,13 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Outlet, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Navigate, Outlet, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { AlertTriangle } from 'lucide-react';
-import { useAuth } from '@/domains/auth';
+import { mapAuthRoleToDomainRole, useAuth, type DomainRole } from '@/domains/auth';
 import { reportingApi, type NotificationDto } from '@/domains/reporting';
-import { shopApi, type SubscriptionQuotaSummary } from '@/domains/tenant';
-import { demoStore } from '@/devtools/demo-store';
+import { mapBackendShopToShop, shopApi, type Shop, type SubscriptionQuotaSummary } from '@/domains/tenant';
 import { CreateShopDialog } from '@/features/dashboard/customers-staff/CreateShopDialog';
-import type { Shop } from '@/shared/model/domain';
-import { Drawer } from '@/shared/ui';
+import { Drawer, LoadingState } from '@/shared/ui';
 import { cn } from '@/shared/utils';
 import {
   buildDashboardNavItems,
@@ -26,15 +24,15 @@ export const ShopDashboardLayout: React.FC = () => {
   const { shopSlug } = useParams<{ shopSlug: string }>();
   const location = useLocation();
   const navigate = useNavigate();
-  const { user, logout, switchShop } = useAuth();
+  const { user, shops, isLoading: authLoading, logout, switchShop, refreshShops } = useAuth();
 
-  const [storeState, setStoreState] = useState(() => demoStore.getState());
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [isQuickLookupOpen, setIsQuickLookupOpen] = useState(false);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [quota, setQuota] = useState<SubscriptionQuotaSummary | null>(null);
   const [notifications, setNotifications] = useState<NotificationDto[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [pendingOrdersCount, setPendingOrdersCount] = useState(0);
   const [isCollapsed, setIsCollapsed] = useState<boolean>(() => {
     try {
       return window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === 'true';
@@ -43,13 +41,7 @@ export const ShopDashboardLayout: React.FC = () => {
     }
   });
 
-  useEffect(() => {
-    const handleUpdate = () => setStoreState({ ...demoStore.getState() });
-    window.addEventListener('dipxinh_store_updated', handleUpdate);
-    return () => window.removeEventListener('dipxinh_store_updated', handleUpdate);
-  }, []);
-
-  // Global Cmd+K / Ctrl+K shortcut for Command & QR Quick Lookup
+  // Global Cmd+K / Ctrl+K shortcut for Command Quick Lookup
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
@@ -61,14 +53,16 @@ export const ShopDashboardLayout: React.FC = () => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  const shop: Shop =
-    storeState.shops.find((s) => s.slug === shopSlug) ||
-    storeState.shops[0] ||
-    demoStore.getCurrentShop();
+  const mappedShops: Shop[] = useMemo(() => shops.map(mapBackendShopToShop), [shops]);
+  const shop: Shop | undefined =
+    mappedShops.find((s) => s.slug === shopSlug) || mappedShops[0];
 
-  const currentRole = storeState.currentRole;
+  const currentRole: DomainRole = user?.role
+    ? mapAuthRoleToDomainRole(user.role)
+    : 'SHOP_STAFF';
 
   useEffect(() => {
+    if (!shop?.id) return;
     let active = true;
     shopApi
       .getSubscriptionQuota(shop.id)
@@ -79,9 +73,10 @@ export const ShopDashboardLayout: React.FC = () => {
     return () => {
       active = false;
     };
-  }, [shop.id, storeState.products.length, storeState.staffMembers.length]);
+  }, [shop?.id, location.pathname]);
 
   useEffect(() => {
+    if (!shop?.id) return;
     let active = true;
     reportingApi
       .listNotifications(shop.id)
@@ -92,10 +87,18 @@ export const ShopDashboardLayout: React.FC = () => {
         }
       })
       .catch(() => {});
+    reportingApi
+      .getTodayDesk(shop.id)
+      .then((desk) => {
+        if (active) {
+          setPendingOrdersCount((desk.pendingRentalOrders || 0) + (desk.pendingSaleOrders || 0));
+        }
+      })
+      .catch(() => {});
     return () => {
       active = false;
     };
-  }, [shop.id, location.pathname]);
+  }, [shop?.id, location.pathname]);
 
   const toggleCollapse = () => {
     setIsCollapsed((prev) => {
@@ -109,15 +112,8 @@ export const ShopDashboardLayout: React.FC = () => {
     });
   };
 
-  const pendingOrdersCount = useMemo(
-    () =>
-      storeState.orders.filter(
-        (o) => o.shopId === shop.id && (o.status === 'PENDING_REVIEW' || o.status === 'HELD')
-      ).length,
-    [shop.id, storeState.orders]
-  );
-
   const liveAlerts = useMemo<DashboardAlertSummary[]>(() => {
+    if (!shop) return [];
     if (notifications.length > 0) {
       return notifications.slice(0, 8).map((n) => ({
         id: n.id,
@@ -127,9 +123,10 @@ export const ShopDashboardLayout: React.FC = () => {
       }));
     }
     return [];
-  }, [notifications, shop.slug]);
+  }, [notifications, shop]);
 
   const breadcrumbs = useMemo<BreadcrumbItem[]>(() => {
+    if (!shop) return [];
     const items: BreadcrumbItem[] = [{ label: shop.name, path: `/dashboard/${shop.slug}` }];
     const segments = location.pathname.split('/').filter(Boolean);
     if (segments.length > 2) {
@@ -147,12 +144,23 @@ export const ShopDashboardLayout: React.FC = () => {
       items.push({ label: 'Bàn làm việc', path: `/dashboard/${shop.slug}` });
     }
     return items;
-  }, [currentRole, location.pathname, pendingOrdersCount, shop.name, shop.slug]);
+  }, [currentRole, location.pathname, pendingOrdersCount, shop]);
+
+  if (authLoading) {
+    return (
+      <div className="min-h-screen bg-canvas flex items-center justify-center">
+        <LoadingState message="Đang tải không gian quản trị cửa hàng..." />
+      </div>
+    );
+  }
+
+  if (!shop) {
+    return <Navigate to="/dashboard/select-shop" replace />;
+  }
 
   const handleSelectShop = (shopId: string) => {
-    const targetShop = storeState.shops.find((s) => s.id === shopId || s.slug === shopId);
+    const targetShop = mappedShops.find((s) => s.id === shopId || s.slug === shopId);
     if (!targetShop) return;
-    demoStore.setShop(targetShop.id);
     switchShop(targetShop.slug);
     setIsMobileSidebarOpen(false);
     navigate(`/dashboard/${targetShop.slug}`);
@@ -175,7 +183,7 @@ export const ShopDashboardLayout: React.FC = () => {
       >
         <DashboardSidebar
           shop={shop}
-          shops={storeState.shops}
+          shops={mappedShops}
           currentRole={currentRole}
           quota={quota}
           pendingOrdersCount={pendingOrdersCount}
@@ -197,7 +205,7 @@ export const ShopDashboardLayout: React.FC = () => {
         <div className="-mx-5 -my-5 h-[calc(100%+2.5rem)]">
           <DashboardSidebar
             shop={shop}
-            shops={storeState.shops}
+            shops={mappedShops}
             currentRole={currentRole}
             quota={quota}
             pendingOrdersCount={pendingOrdersCount}
@@ -267,8 +275,9 @@ export const ShopDashboardLayout: React.FC = () => {
       <CreateShopDialog
         isOpen={isCreateOpen}
         onClose={() => setIsCreateOpen(false)}
-        onSuccess={(created) => {
+        onSuccess={async (created) => {
           setIsCreateOpen(false);
+          await refreshShops();
           navigate(`/dashboard/${created.slug}`);
         }}
       />

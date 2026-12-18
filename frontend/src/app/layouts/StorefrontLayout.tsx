@@ -12,76 +12,74 @@ import {
   Sparkles,
   Store,
 } from 'lucide-react';
-import { demoStore } from '@/devtools/demo-store';
 import { useAuth } from '@/domains/auth';
 import { SALE_CART_UPDATED_EVENT, saleCartStore } from '@/domains/sales';
-import { shopApi } from '@/domains/tenant';
+import { mapBackendShopToShop, shopApi, type Shop } from '@/domains/tenant';
 import { SaleCartDrawer } from '@/features/storefront/cart-sales/SaleCartDrawer';
-import type { Shop } from '@/shared/model/domain';
 import { Button, Drawer, Input, TenantThemeScope } from '@/shared/ui';
 
 export const StorefrontLayout: React.FC = () => {
   const { slug } = useParams<{ slug: string }>();
   const navigate = useNavigate();
   const { isAuthenticated } = useAuth();
-  const [storeState, setStoreState] = useState(() => demoStore.getState());
+  const [shop, setShop] = useState<Shop | null>(null);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [cartCount, setCartCount] = useState(0);
   const [searchQuery, setSearchQuery] = useState('');
-  const [isCheckingBackend, setIsCheckingBackend] = useState(false);
+  const [isLoadingShop, setIsLoadingShop] = useState(true);
 
   useEffect(() => {
-    const handleUpdate = () => setStoreState({ ...demoStore.getState() });
-    window.addEventListener('dipxinh_store_updated', handleUpdate);
-    return () => window.removeEventListener('dipxinh_store_updated', handleUpdate);
-  }, []);
-
-  useEffect(() => {
-    if (!slug) return;
+    if (!slug) {
+      setShop(null);
+      setIsLoadingShop(false);
+      return;
+    }
     let active = true;
-    setIsCheckingBackend(true);
+    setIsLoadingShop(true);
     shopApi
       .getBySlug(slug)
       .then((bShop) => {
-        if (active && bShop) {
-          demoStore.syncBackendShops([bShop]);
+        if (active) {
+          setShop(bShop ? mapBackendShopToShop(bShop) : null);
         }
       })
-      .catch(() => {})
+      .catch(() => {
+        if (active) setShop(null);
+      })
       .finally(() => {
-        if (active) setIsCheckingBackend(false);
+        if (active) setIsLoadingShop(false);
       });
     return () => {
       active = false;
     };
   }, [slug]);
 
-  const foundShop = storeState.shops.find((s) => s.slug === slug);
-  const shop: Shop = foundShop || storeState.shops[0] || demoStore.getCurrentShop();
+  const activeSlug = shop?.slug || '';
 
   useEffect(() => {
-    setCartCount(saleCartStore.getCount(shop.slug));
+    if (!activeSlug) return;
+    setCartCount(saleCartStore.getCount(activeSlug));
     const handleCartUpdate = (e: Event) => {
       const detail = (e as CustomEvent<{ shopSlug?: string }>).detail;
-      if (!detail?.shopSlug || detail.shopSlug === shop.slug) {
-        setCartCount(saleCartStore.getCount(shop.slug));
+      if (!detail?.shopSlug || detail.shopSlug === activeSlug) {
+        setCartCount(saleCartStore.getCount(activeSlug));
       }
     };
     window.addEventListener(SALE_CART_UPDATED_EVENT, handleCartUpdate);
     return () => window.removeEventListener(SALE_CART_UPDATED_EVENT, handleCartUpdate);
-  }, [shop.slug]);
+  }, [activeSlug]);
 
-  if (slug && !foundShop) {
-    if (isCheckingBackend) {
-      return (
-        <div className="min-h-screen bg-canvas text-ink flex flex-col items-center justify-center p-6 text-center font-sans">
-          <Loader2 className="w-8 h-8 animate-spin text-primary mb-3" />
-          <p className="text-xs text-ink-muted">Đang tải thông tin cửa hàng...</p>
-        </div>
-      );
-    }
+  if (isLoadingShop) {
+    return (
+      <div className="min-h-screen bg-canvas text-ink flex flex-col items-center justify-center p-6 text-center font-sans">
+        <Loader2 className="w-8 h-8 animate-spin text-primary mb-3" />
+        <p className="text-xs text-ink-muted">Đang tải thông tin cửa hàng...</p>
+      </div>
+    );
+  }
 
+  if (!shop) {
     return (
       <div className="min-h-screen bg-canvas text-ink flex flex-col items-center justify-center p-6 text-center font-sans">
         <div className="w-16 h-16 rounded-2xl bg-surface-subtle border border-border-default flex items-center justify-center mb-4 text-primary">
@@ -97,13 +95,8 @@ export const StorefrontLayout: React.FC = () => {
           Đường dẫn <code className="px-1.5 py-0.5 rounded bg-surface-subtle font-mono">/shop/{slug}</code> không tồn tại hoặc đang tạm ngưng hoạt động.
         </p>
         <div className="flex flex-wrap items-center justify-center gap-3">
-          <NavLink to={`/shop/${storeState.shops[0]?.slug || 'aurora-boutique'}`}>
-            <Button variant="primary" size="sm">
-              Về cửa hàng mẫu
-            </Button>
-          </NavLink>
           <NavLink to="/">
-            <Button variant="outline" size="sm">
+            <Button variant="primary" size="sm">
               Trang chủ DịpXinh
             </Button>
           </NavLink>
@@ -141,12 +134,20 @@ export const StorefrontLayout: React.FC = () => {
                 to={`/shop/${shop.slug}`}
                 className="flex items-center gap-2.5 text-left group min-w-0"
               >
-                <div
-                  className="w-9 h-9 rounded-xl flex items-center justify-center text-white font-bold text-sm shrink-0 shadow-card"
-                  style={{ backgroundColor: shopAccentColor }}
-                >
-                  {shop.name.charAt(0)}
-                </div>
+                {shop.logoUrl ? (
+                  <img
+                    src={shop.logoUrl}
+                    alt={shop.name}
+                    className="w-9 h-9 rounded-xl object-cover shrink-0 border border-border-default shadow-card"
+                  />
+                ) : (
+                  <div
+                    className="w-9 h-9 rounded-xl flex items-center justify-center text-white font-bold text-sm shrink-0 shadow-card"
+                    style={{ backgroundColor: shopAccentColor }}
+                  >
+                    {shop.name.charAt(0)}
+                  </div>
+                )}
                 <div className="min-w-0">
                   <span className="font-display text-lg sm:text-xl font-bold text-ink leading-none group-hover:text-primary transition-colors block truncate">
                     {shop.name}
@@ -345,6 +346,7 @@ export const StorefrontLayout: React.FC = () => {
         <SaleCartDrawer
           shopSlug={shop.slug}
           shopName={shop.name}
+          freeShippingThreshold={shop.freeShippingThreshold ?? null}
           isOpen={isCartOpen}
           onClose={() => setIsCartOpen(false)}
         />

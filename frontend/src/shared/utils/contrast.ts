@@ -105,5 +105,11 @@ export function buildTenantThemeStyle(
     '--dx-primary-border': border,
     '--dx-primary-foreground': foreground,
     '--dx-ring': primary,
+    '--color-primary': primary,
+    '--color-primary-hover': hover,
+    '--color-primary-soft': soft,
+    '--color-primary-border': border,
+    '--color-primary-foreground': foreground,
+    '--color-ring': primary,
   } as React.CSSProperties;
 }

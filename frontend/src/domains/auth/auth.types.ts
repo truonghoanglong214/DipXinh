@@ -1,4 +1,9 @@
-import type { UserRole as DomainRole } from '@/shared/model/domain';
+export type DomainRole =
+  | 'PLATFORM_ADMIN'
+  | 'SHOP_OWNER'
+  | 'SHOP_MANAGER'
+  | 'SHOP_STAFF'
+  | 'CUSTOMER';
 
 export type UserRole =
   | 'ROLE_PLATFORM_ADMIN'
@@ -11,6 +16,8 @@ export interface AuthUser {
   id: string;
   email: string;
   displayName: string;
+  platformAdmin: boolean;
+  emailVerified: boolean;
   role: UserRole;
   shopIds: string[];
   currentShopSlug: string;
@@ -27,7 +34,8 @@ export interface LoginResponseDto {
     id: string;
     email: string;
     displayName: string;
-    role?: UserRole;
+    platformAdmin?: boolean;
+    emailVerified?: boolean;
   };
 }
 
@@ -35,6 +43,7 @@ export interface RegisterRequestDto {
   email: string;
   password: string;
   displayName: string;
+  redirect?: string;
 }
 
 export interface AuthSessionItem {
@@ -89,13 +98,4 @@ export function mapDomainRoleToAuthRole(role: DomainRole): UserRole {
     default:
       return 'ROLE_SHOP_OWNER';
   }
-}
-
-export function inferRoleFromEmail(email: string): UserRole {
-  const lower = email.toLowerCase();
-  if (lower.includes('admin')) return 'ROLE_PLATFORM_ADMIN';
-  if (lower.includes('manager')) return 'ROLE_SHOP_MANAGER';
-  if (lower.includes('staff')) return 'ROLE_SHOP_STAFF';
-  if (lower.includes('customer') || lower.includes('khach')) return 'ROLE_CUSTOMER';
-  return 'ROLE_SHOP_OWNER';
 }

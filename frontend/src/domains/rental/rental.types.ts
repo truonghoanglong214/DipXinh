@@ -29,6 +29,13 @@ export interface CustomerSummaryDto {
   contactEmail?: string | null;
 }
 
+export interface AssignedUnitDto {
+  unitId: string;
+  unitCode: string;
+  physicalCondition: string;
+  returnCondition?: string | null;
+}
+
 export interface RentalOrderItemDto {
   id: string;
   variantId: string;
@@ -44,6 +51,7 @@ export interface RentalOrderItemDto {
   depositPerUnit: number;
   lineRentalTotal: number;
   lineDepositTotal: number;
+  assignedUnits?: AssignedUnitDto[];
 }
 
 export interface RentalOrderDto {
@@ -128,6 +136,11 @@ export interface HandoverOrderPayload {
   paymentMethod?: 'CASH' | 'BANK_TRANSFER';
   depositCollected?: number;
   accessoriesChecklist?: AccessoryCheckItem[];
+  unitAssignments?: Array<{
+    orderItemId?: string;
+    variantId?: string;
+    rentalUnitIds: string[];
+  }>;
 }
 
 export interface ReturnAndSettlePayload {
@@ -136,6 +149,11 @@ export interface ReturnAndSettlePayload {
   settlementNote?: string;
   refundMethod?: 'CASH' | 'BANK_TRANSFER';
   accessoriesChecklist?: AccessoryCheckItem[];
+  unitOutcomes?: Array<{
+    rentalUnitId: string;
+    returnCondition: string;
+    notes?: string;
+  }>;
 }
 
 export interface CancelOrderPayload {

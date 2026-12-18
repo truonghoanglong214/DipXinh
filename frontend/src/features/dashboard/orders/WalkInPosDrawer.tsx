@@ -25,7 +25,7 @@ export interface WalkInPosDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   onCreated: (order: RentalOrderDto) => void;
-  prefillCustomer?: { name?: string; phone?: string; email?: string };
+  prefillCustomer?: { name?: string; phone?: string; email?: string; variantId?: string };
 }
 
 interface DraftLine {
@@ -66,10 +66,25 @@ export const WalkInPosDrawer: React.FC<WalkInPosDrawerProps> = ({
   const [lines, setLines] = useState<DraftLine[]>([]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [idempotencyKey, setIdempotencyKey] = useState(() => generateIdempotencyKey('walkin'));
+
+  const hasPrefillCustomer = Boolean(prefillCustomer?.name || prefillCustomer?.phone);
 
   useEffect(() => {
-    if (!isOpen || !shopId) return;
+    if (!isOpen) {
+      setCustomerName('');
+      setCustomerPhone('');
+      setCustomerEmail('');
+      setDeliveryAddress('');
+      setDeliveryFee(0);
+      setAlterationNote('');
+      setLines([]);
+      setErrorMsg(null);
+      return;
+    }
+    if (!shopId) return;
     setErrorMsg(null);
+    setIdempotencyKey(generateIdempotencyKey('walkin'));
     if (prefillCustomer) {
       setCustomerName(prefillCustomer.name || '');
       setCustomerPhone(prefillCustomer.phone || '');
@@ -78,19 +93,26 @@ export const WalkInPosDrawer: React.FC<WalkInPosDrawerProps> = ({
     Promise.all([
       catalogApi.listProducts(shopId),
       inventoryApi.getInventorySnapshot(shopId),
-      bookingApi.searchCustomers(shopId),
+      hasPrefillCustomer ? Promise.resolve([]) : bookingApi.searchCustomers(shopId),
     ])
       .then(([prodList, invList, custList]) => {
         const rentalProds = prodList.filter((p) => p.supportsRental && p.variants.length > 0);
         setProducts(rentalProds);
         setInventoryRows(invList);
         setCustomerSuggestions(custList);
-        if (rentalProds.length > 0 && lines.length === 0) {
-          setLines([{ variantId: rentalProds[0].variants[0].id, quantity: 1 }]);
+        if (rentalProds.length > 0) {
+          const allVariantIds = new Set(rentalProds.flatMap((p) => p.variants.map((v) => v.id)));
+          const preferredVariantId =
+            prefillCustomer?.variantId && allVariantIds.has(prefillCustomer.variantId)
+              ? prefillCustomer.variantId
+              : rentalProds[0].variants[0].id;
+          setLines((prev) =>
+            prev.length > 0 ? prev : [{ variantId: preferredVariantId, quantity: 1 }]
+          );
         }
       })
       .catch(() => {});
-  }, [isOpen, shopId]);
+  }, [hasPrefillCustomer, isOpen, prefillCustomer, shopId]);
 
   const variantOptions = useMemo(() => {
     const invByVariant = new Map(inventoryRows.map((r) => [r.variantId, r]));
@@ -118,8 +140,24 @@ export const WalkInPosDrawer: React.FC<WalkInPosDrawerProps> = ({
       return;
     }
 
-    const pickupAt = new Date(pickupLocal).toISOString();
-    const returnDueAt = new Date(returnLocal).toISOString();
+    if (pickupMethod === 'LOCAL_DELIVERY' && !deliveryAddress.trim()) {
+      setErrorMsg('Vui lòng nhập địa chỉ giao hàng.');
+      return;
+    }
+
+    const pickupDate = new Date(pickupLocal);
+    const returnDate = new Date(returnLocal);
+    if (Number.isNaN(pickupDate.getTime()) || Number.isNaN(returnDate.getTime())) {
+      setErrorMsg('Thời gian nhận hoặc trả đồ không hợp lệ.');
+      return;
+    }
+    if (returnDate.getTime() <= pickupDate.getTime()) {
+      setErrorMsg('Thời gian trả đồ phải sau thời gian nhận đồ.');
+      return;
+    }
+
+    const pickupAt = pickupDate.toISOString();
+    const returnDueAt = returnDate.toISOString();
 
     setIsSubmitting(true);
     try {
@@ -140,7 +178,7 @@ export const WalkInPosDrawer: React.FC<WalkInPosDrawerProps> = ({
           paymentMethod,
           items: lines,
         },
-        generateIdempotencyKey('walkin')
+        idempotencyKey
       );
       toast.success(`Đã tạo đơn Walk-in ${created.publicCode}`);
       onCreated(created);
@@ -178,7 +216,7 @@ export const WalkInPosDrawer: React.FC<WalkInPosDrawerProps> = ({
       }
     >
       <form id="walkin-pos-form" onSubmit={handleSubmit} className="space-y-5">
-        {customerSuggestions.length > 0 && (
+        {!hasPrefillCustomer && customerSuggestions.length > 0 && (
           <div className="space-y-1.5">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted block">
               Khách hàng gần đây

@@ -1,8 +1,4 @@
-// Single-source HTTP client boundary (preserves uncommitted shared/api/client.ts & types.ts)
-export { apiClient } from '@/shared/api/client';
-export { tokenManager } from '@/shared/api/token-manager';
-export {
-  ApiClientError,
-  type ApiErrorResponse,
-  type RequestOptions,
-} from '@/shared/api/types';
+export { apiClient } from './client';
+export { tokenManager } from './token-manager';
+export { ApiClientError } from './types';
+export type { ApiErrorResponse, RequestOptions } from './types';

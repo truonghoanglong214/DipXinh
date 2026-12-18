@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link, useOutletContext, useParams } from 'react-router-dom';
 import { ArrowLeft, Check, Sparkles } from 'lucide-react';
 import { catalogApi, type ProductDto } from '@/domains/catalog';
-import type { Shop } from '@/shared/model/domain';
+import type { Shop } from '@/domains/tenant';
 import { Badge, LoadingState } from '@/shared/ui';
 import { RentVsBuyPanel } from './RentVsBuyPanel';
 

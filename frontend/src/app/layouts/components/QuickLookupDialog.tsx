@@ -1,17 +1,18 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
   CalendarClock,
   ClipboardList,
+  Loader2,
   Package,
   Plus,
   Search,
   User,
   Wallet,
 } from 'lucide-react';
-import { demoStore } from '@/devtools/demo-store';
-import type { Shop } from '@/shared/model/domain';
+import { bookingApi, type CustomerSummaryDto, type RentalOrderDto } from '@/domains/rental';
+import type { Shop } from '@/domains/tenant';
 import { Badge, Dialog, Input } from '@/shared/ui';
 import { formatVnd } from '@/shared/utils';
 
@@ -23,7 +24,7 @@ export interface QuickLookupDialogProps {
 
 /**
  * Global Command Quick Lookup (`Cmd+K` / `Ctrl+K`) inside Shop Dashboard.
- * Searches across active shop's Rental Orders, Products/Variants, and Customer Profiles.
+ * Searches across active shop's Rental Orders and Customer Profiles via live backend API.
  */
 export const QuickLookupDialog: React.FC<QuickLookupDialogProps> = ({
   isOpen,
@@ -32,57 +33,53 @@ export const QuickLookupDialog: React.FC<QuickLookupDialogProps> = ({
 }) => {
   const navigate = useNavigate();
   const [query, setQuery] = useState('');
+  const [isSearching, setIsSearching] = useState(false);
+  const [orders, setOrders] = useState<RentalOrderDto[]>([]);
+  const [customers, setCustomers] = useState<CustomerSummaryDto[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!isOpen) {
       setQuery('');
+      setOrders([]);
+      setCustomers([]);
+      setIsSearching(false);
     }
   }, [isOpen]);
 
-  const state = demoStore.getState();
-  const normalizedQuery = query.trim().toLowerCase();
+  const normalizedQuery = query.trim();
 
-  const results = useMemo(() => {
-    if (!normalizedQuery) {
-      return { orders: [], products: [], customers: [] };
+  useEffect(() => {
+    if (!isOpen || !normalizedQuery) {
+      setOrders([]);
+      setCustomers([]);
+      setIsSearching(false);
+      return;
     }
 
-    const orders = state.orders
-      .filter(
-        (o) =>
-          o.shopId === shop.id &&
-          (o.code.toLowerCase().includes(normalizedQuery) ||
-            o.customer.name.toLowerCase().includes(normalizedQuery) ||
-            o.customer.phone.replace(/\s+/g, '').includes(normalizedQuery.replace(/\s+/g, '')))
-      )
-      .slice(0, 5);
+    let active = true;
+    setIsSearching(true);
+    const timer = window.setTimeout(async () => {
+      try {
+        const [ordersRes, customersRes] = await Promise.allSettled([
+          bookingApi.listOrders(shop.id, { search: normalizedQuery }),
+          bookingApi.searchCustomers(shop.id, normalizedQuery),
+        ]);
+        if (!active) return;
+        setOrders(ordersRes.status === 'fulfilled' ? ordersRes.value.slice(0, 5) : []);
+        setCustomers(customersRes.status === 'fulfilled' ? customersRes.value.slice(0, 4) : []);
+      } finally {
+        if (active) setIsSearching(false);
+      }
+    }, 300);
 
-    const products = state.products
-      .filter(
-        (p) =>
-          p.shopId === shop.id &&
-          (p.title.toLowerCase().includes(normalizedQuery) ||
-            p.category.toLowerCase().includes(normalizedQuery) ||
-            p.id.toLowerCase().includes(normalizedQuery))
-      )
-      .slice(0, 5);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [isOpen, normalizedQuery, shop.id]);
 
-    const customers = state.customers
-      .filter(
-        (c) =>
-          c.shopId === shop.id &&
-          (c.name.toLowerCase().includes(normalizedQuery) ||
-            c.phone.replace(/\s+/g, '').includes(normalizedQuery.replace(/\s+/g, '')) ||
-            (c.email || '').toLowerCase().includes(normalizedQuery))
-      )
-      .slice(0, 4);
-
-    return { orders, products, customers };
-  }, [normalizedQuery, shop.id, state.customers, state.orders, state.products]);
-
-  const totalMatches =
-    results.orders.length + results.products.length + results.customers.length;
+  const totalMatches = orders.length + customers.length;
 
   const go = (path: string) => {
     onClose();
@@ -170,19 +167,24 @@ export const QuickLookupDialog: React.FC<QuickLookupDialogProps> = ({
               </button>
             </div>
           </div>
+        ) : isSearching ? (
+          <div className="py-8 flex items-center justify-center gap-2 text-xs text-ink-muted">
+            <Loader2 className="w-4 h-4 animate-spin text-primary" />
+            <span>Đang tìm kiếm...</span>
+          </div>
         ) : totalMatches === 0 ? (
           <div className="py-8 text-center text-xs text-ink-muted">
-            Không tìm thấy đơn thuê, sản phẩm hoặc khách hàng khớp với{' '}
+            Không tìm thấy đơn thuê hoặc khách hàng khớp với{' '}
             <strong className="text-ink">&ldquo;{query}&rdquo;</strong>.
           </div>
         ) : (
           <div className="space-y-4 max-h-80 overflow-y-auto pr-1">
-            {results.orders.length > 0 && (
+            {orders.length > 0 && (
               <div className="space-y-1.5">
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted block">
-                  Đơn thuê ({results.orders.length})
+                  Đơn thuê ({orders.length})
                 </span>
-                {results.orders.map((order) => (
+                {orders.map((order) => (
                   <button
                     key={order.id}
                     type="button"
@@ -192,14 +194,14 @@ export const QuickLookupDialog: React.FC<QuickLookupDialogProps> = ({
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
                         <span className="font-mono text-xs font-semibold text-primary">
-                          {order.code}
+                          {order.publicCode}
                         </span>
                         <span className="text-xs font-medium text-ink truncate">
-                          {order.customer.name}
+                          {order.customer?.contactName || 'Khách lẻ'}
                         </span>
                       </div>
                       <span className="text-[11px] text-ink-muted block mt-0.5">
-                        {order.customer.phone} · {formatVnd(order.rentalTotal)}
+                        {order.customer?.contactPhone || '—'} · {formatVnd(order.rentalAmount)}
                       </span>
                     </div>
                     <Badge tone="neutral" size="sm">
@@ -210,44 +212,12 @@ export const QuickLookupDialog: React.FC<QuickLookupDialogProps> = ({
               </div>
             )}
 
-            {results.products.length > 0 && (
+            {customers.length > 0 && (
               <div className="space-y-1.5">
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted block">
-                  Sản phẩm / Biến thể ({results.products.length})
+                  Khách hàng ({customers.length})
                 </span>
-                {results.products.map((product) => (
-                  <button
-                    key={product.id}
-                    type="button"
-                    onClick={() =>
-                      go(`/dashboard/${shop.slug}/inventory?search=${encodeURIComponent(product.title)}`)
-                    }
-                    className="w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg border border-border-subtle hover:bg-surface-subtle text-left transition-colors cursor-pointer"
-                  >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs font-medium text-ink truncate">
-                          {product.title}
-                        </span>
-                      </div>
-                      <span className="text-[11px] text-ink-muted block mt-0.5">
-                        {product.category} · {product.variants?.length || 0} biến thể
-                      </span>
-                    </div>
-                    <Badge tone="success" size="sm">
-                      {formatVnd(product.rentalPrice)}
-                    </Badge>
-                  </button>
-                ))}
-              </div>
-            )}
-
-            {results.customers.length > 0 && (
-              <div className="space-y-1.5">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted block">
-                  Khách hàng ({results.customers.length})
-                </span>
-                {results.customers.map((customer) => (
+                {customers.map((customer) => (
                   <button
                     key={customer.id}
                     type="button"
@@ -262,15 +232,15 @@ export const QuickLookupDialog: React.FC<QuickLookupDialogProps> = ({
                       <User className="w-4 h-4 text-ink-muted shrink-0" />
                       <div className="min-w-0">
                         <span className="text-xs font-medium text-ink block truncate">
-                          {customer.name}
+                          {customer.contactName}
                         </span>
                         <span className="text-[11px] text-ink-muted font-mono">
-                          {customer.phone}
+                          {customer.contactPhone || '—'}
                         </span>
                       </div>
                     </div>
                     <span className="text-[11px] text-ink-muted shrink-0">
-                      {customer.totalRentals} lượt thuê
+                      Xem hồ sơ
                     </span>
                   </button>
                 ))}

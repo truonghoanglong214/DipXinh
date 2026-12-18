@@ -1,15 +1,17 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useOutletContext } from 'react-router-dom';
-import { Save } from 'lucide-react';
+import { ImagePlus, Save, Trash2 } from 'lucide-react';
+import { useAuth } from '@/domains/auth';
+import { catalogApi } from '@/domains/catalog';
 import { fittingApi } from '@/domains/rental';
-import { shopApi, type SubscriptionQuotaSummary } from '@/domains/tenant';
-import type { Shop } from '@/shared/model/domain';
+import { shopApi, type Shop, type SubscriptionQuotaSummary } from '@/domains/tenant';
 import { PageHeader } from '@/shared/patterns';
 import {
   Badge,
   Button,
   Card,
   CardContent,
+  ErrorState,
   FormField,
   Input,
   LoadingState,
@@ -32,15 +34,20 @@ function safeJsonParse(raw: string | undefined): Record<string, string> {
 
 export const ShopSettingsPage: React.FC = () => {
   const { shop } = useOutletContext<{ shop: Shop }>();
+  const { refreshShops } = useAuth();
   const { toast } = useToast();
+  const logoInputRef = useRef<HTMLInputElement | null>(null);
 
   const [activeTab, setActiveTab] = useState<'brand' | 'ops' | 'delivery'>('brand');
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const [isUploadingLogo, setIsUploadingLogo] = useState(false);
   const [quota, setQuota] = useState<SubscriptionQuotaSummary | null>(null);
 
   const [storeEnabled, setStoreEnabled] = useState(true);
   const [accentColor, setAccentColor] = useState('#713F4B');
+  const [logoUrl, setLogoUrl] = useState('');
   const [openTime, setOpenTime] = useState('09:00');
   const [closeTime, setCloseTime] = useState('21:00');
   const [bankName, setBankName] = useState('');
@@ -51,12 +58,14 @@ export const ShopSettingsPage: React.FC = () => {
   const [graceMinutes, setGraceMinutes] = useState(60);
   const [fittingSlotMinutes, setFittingSlotMinutes] = useState(30);
   const [fittingCapacity, setFittingCapacity] = useState(2);
+  const [fittingBufferMinutes, setFittingBufferMinutes] = useState(0);
   const [shippingFee, setShippingFee] = useState(0);
   const [freeShippingThreshold, setFreeShippingThreshold] = useState(0);
 
-  useEffect(() => {
+  const loadSettings = React.useCallback(() => {
     let active = true;
     setIsLoading(true);
+    setLoadError(null);
     Promise.all([
       shopApi.getSettings(shop.id),
       shopApi.getSubscriptionQuota(shop.id),
@@ -66,7 +75,8 @@ export const ShopSettingsPage: React.FC = () => {
         if (!active) return;
         setStoreEnabled(settings.storeEnabled ?? true);
         const theme = safeJsonParse(settings.storefrontTheme);
-        setAccentColor(theme.primaryColor || shop.accentColor || '#713F4B');
+        setAccentColor(theme.primaryColor || theme.accentColor || shop.accentColor || '#713F4B');
+        setLogoUrl(theme.logoUrl || shop.logoUrl || '');
 
         const hours = safeJsonParse(settings.businessHours);
         setOpenTime(hours.open || '09:00');
@@ -81,11 +91,16 @@ export const ShopSettingsPage: React.FC = () => {
         setGraceMinutes(settings.lateReturnGraceMinutes ?? 60);
         setFittingSlotMinutes(fitting.slotMinutes ?? 30);
         setFittingCapacity(fitting.capacity ?? 2);
+        setFittingBufferMinutes(fitting.bufferMinutes ?? 0);
         setShippingFee(settings.shippingFee ?? 0);
         setFreeShippingThreshold(settings.freeShippingThreshold ?? 0);
         setQuota(sub);
       })
-      .catch(() => {})
+      .catch((err) => {
+        if (active) {
+          setLoadError(err instanceof Error ? err.message : 'Không thể tải cấu hình cửa hàng.');
+        }
+      })
       .finally(() => {
         if (active) setIsLoading(false);
       });
@@ -93,6 +108,10 @@ export const ShopSettingsPage: React.FC = () => {
       active = false;
     };
   }, [shop.accentColor, shop.id]);
+
+  useEffect(() => {
+    return loadSettings();
+  }, [loadSettings]);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -105,6 +124,7 @@ export const ShopSettingsPage: React.FC = () => {
             primaryColor: accentColor,
             accentColor,
             fontFamily: 'Be Vietnam Pro',
+            ...(logoUrl.trim() ? { logoUrl: logoUrl.trim() } : {}),
           }),
           businessHours: JSON.stringify({ open: openTime, close: closeTime }),
           bankAccountInfo: JSON.stringify({
@@ -120,9 +140,10 @@ export const ShopSettingsPage: React.FC = () => {
         fittingApi.updateFittingPolicy(shop.id, {
           slotMinutes: fittingSlotMinutes,
           capacity: fittingCapacity,
-          bufferMinutes: 0,
+          bufferMinutes: fittingBufferMinutes,
         }),
       ]);
+      await refreshShops().catch(() => {});
       toast.success('Đã lưu cấu hình cửa hàng');
     } catch (err) {
       toast.error('Không thể lưu cấu hình', {
@@ -135,6 +156,18 @@ export const ShopSettingsPage: React.FC = () => {
 
   if (isLoading) {
     return <LoadingState message="Đang tải cấu hình cửa hàng..." />;
+  }
+
+  if (loadError) {
+    return (
+      <ErrorState
+        title="Không thể tải cấu hình cửa hàng"
+        message={loadError}
+        onRetry={() => {
+          loadSettings();
+        }}
+      />
+    );
   }
 
   return (
@@ -168,7 +201,7 @@ export const ShopSettingsPage: React.FC = () => {
       {activeTab === 'brand' && (
         <Card>
           <CardContent className="p-5 sm:p-6 space-y-5">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-4">
               <div>
                 <h2 className="text-sm font-semibold text-ink">Trạng thái Storefront</h2>
                 <p className="text-xs text-ink-muted">Cho phép khách truy cập và đặt thuê trên trang công khai.</p>
@@ -178,6 +211,79 @@ export const ShopSettingsPage: React.FC = () => {
                 onChange={setStoreEnabled}
                 label={storeEnabled ? 'Đang mở' : 'Tạm đóng'}
               />
+            </div>
+
+            <div className="pt-4 border-t border-border-subtle flex flex-wrap items-center justify-between gap-4">
+              <div className="flex items-center gap-3.5">
+                {logoUrl ? (
+                  <img
+                    src={logoUrl}
+                    alt={shop.name}
+                    className="w-14 h-14 rounded-xl object-cover border border-border-default shadow-card shrink-0"
+                  />
+                ) : (
+                  <div
+                    className="w-14 h-14 rounded-xl flex items-center justify-center text-white font-bold text-lg shadow-card shrink-0"
+                    style={{ backgroundColor: accentColor || '#713F4B' }}
+                  >
+                    {shop.name.charAt(0)}
+                  </div>
+                )}
+                <div>
+                  <h3 className="text-sm font-semibold text-ink">Logo cửa hàng</h3>
+                  <p className="text-xs text-ink-muted">
+                    Hiển thị trên đầu trang Storefront và thanh quản trị. Hỗ trợ PNG, JPG, WEBP.
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  ref={logoInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    if (!file) return;
+                    setIsUploadingLogo(true);
+                    try {
+                      const uploadedUrl = await catalogApi.uploadMedia(shop.id, file);
+                      setLogoUrl(uploadedUrl);
+                      toast.success('Đã tải logo lên', {
+                        description: 'Bấm "Lưu cấu hình" để áp dụng ra Storefront.',
+                      });
+                    } catch (err) {
+                      toast.error('Không thể tải logo lên', {
+                        description: err instanceof Error ? err.message : undefined,
+                      });
+                    } finally {
+                      setIsUploadingLogo(false);
+                    }
+                  }}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  leftIcon={<ImagePlus className="w-3.5 h-3.5" />}
+                  isLoading={isUploadingLogo}
+                  onClick={() => logoInputRef.current?.click()}
+                >
+                  {logoUrl ? 'Đổi logo' : 'Tải logo lên'}
+                </Button>
+                {logoUrl && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    leftIcon={<Trash2 className="w-3.5 h-3.5" />}
+                    onClick={() => setLogoUrl('')}
+                  >
+                    Xóa logo
+                  </Button>
+                )}
+              </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">

@@ -7,7 +7,8 @@ import {
   RENTAL_STATUS_META,
   type RentalOrderDto,
 } from '@/domains/rental';
-import type { Shop } from '@/shared/model/domain';
+import type { DomainRole } from '@/domains/auth';
+import type { Shop } from '@/domains/tenant';
 import { FilterToolbar, PageHeader } from '@/shared/patterns';
 import {
   Badge,
@@ -34,13 +35,14 @@ const STATUS_CHIPS = [
 ];
 
 export const OrdersPage: React.FC = () => {
-  const { shop } = useOutletContext<{ shop: Shop }>();
+  const { shop, currentRole } = useOutletContext<{ shop: Shop; currentRole?: DomainRole }>();
   const [searchParams, setSearchParams] = useSearchParams();
   const { toast } = useToast();
 
   const [mode, setMode] = useState<'RENTAL' | 'SALE'>(() =>
     searchParams.get('tab') === 'sales' ? 'SALE' : 'RENTAL'
   );
+  const [saleRefreshKey, setSaleRefreshKey] = useState(0);
   const [orders, setOrders] = useState<RentalOrderDto[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -80,8 +82,18 @@ export const OrdersPage: React.FC = () => {
   }, [loadOrders]);
 
   useEffect(() => {
+    const tabParam = searchParams.get('tab');
+    if (tabParam === 'sales') {
+      setMode('SALE');
+    } else if (tabParam === 'rental') {
+      setMode('RENTAL');
+    }
     if (searchParams.get('action') === 'walkin') {
       setIsWalkInOpen(true);
+    }
+    if (searchParams.get('action') === 'pos-sale') {
+      setMode('SALE');
+      setIsPosSaleOpen(true);
     }
     const statusParam = searchParams.get('status');
     if (statusParam) {
@@ -220,7 +232,7 @@ export const OrdersPage: React.FC = () => {
         title="Đơn hàng Cho thuê & Giao nhận"
         subtitle="Quản lý vòng đời đơn thuê theo số lượng, đối soát cọc 30%, giao đồ và tất toán 1 bước."
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <SegmentedControl
               ariaLabel="Loại đơn hàng"
               size="sm"
@@ -235,7 +247,13 @@ export const OrdersPage: React.FC = () => {
               variant="outline"
               size="sm"
               leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
-              onClick={loadOrders}
+              onClick={() => {
+                if (mode === 'SALE') {
+                  setSaleRefreshKey((k) => k + 1);
+                } else {
+                  loadOrders();
+                }
+              }}
               disabled={isLoading}
             >
               Làm mới
@@ -257,6 +275,10 @@ export const OrdersPage: React.FC = () => {
       {mode === 'SALE' ? (
         <SaleOrdersTab
           shopId={shop.id}
+          shippingFee={shop.shippingFee ?? 0}
+          freeShippingThreshold={shop.freeShippingThreshold ?? null}
+          canCancelPaid={currentRole !== 'SHOP_STAFF'}
+          refreshKey={saleRefreshKey}
           isPosOpen={isPosSaleOpen}
           onOpenPos={() => setIsPosSaleOpen(true)}
           onClosePos={() => setIsPosSaleOpen(false)}

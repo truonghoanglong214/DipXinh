@@ -8,24 +8,12 @@ import {
   EyeOff,
   LockKeyhole,
   Mail,
-  QrCode,
+  PackageCheck,
   ShieldCheck,
-  Sparkles,
   Wallet,
 } from 'lucide-react';
-import { DEMO_ACCOUNTS, useAuth } from '@/domains/auth';
+import { ApiClientError, authApi, useAuth } from '@/domains/auth';
 import { Button, FormField, Input } from '@/shared/ui';
-
-const IS_DEV_TOOLS_ENABLED =
-  import.meta.env.DEV || import.meta.env.VITE_ENABLE_DEV_TOOLS === 'true';
-
-const DEMO_QUICK_ROLES = [
-  { key: 'owner@dipxinh.vn', label: 'Chủ Shop' },
-  { key: 'manager@dipxinh.vn', label: 'Quản Lý' },
-  { key: 'staff@dipxinh.vn', label: 'Nhân Viên' },
-  { key: 'customer@dipxinh.vn', label: 'Khách Hàng' },
-  { key: 'admin@dipxinh.vn', label: 'Admin Sàn' },
-] as const;
 
 export function LoginPage() {
   const navigate = useNavigate();
@@ -37,13 +25,20 @@ export function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [needsVerification, setNeedsVerification] = useState(false);
+  const [resendingVerification, setResendingVerification] = useState(false);
   const [successMsg, setSuccessMsg] = useState('');
 
-  const redirectUrl = searchParams.get('redirect');
+  const rawRedirect = searchParams.get('redirect')?.trim() || null;
+  const redirectUrl =
+    rawRedirect && rawRedirect.startsWith('/') && !rawRedirect.startsWith('//')
+      ? rawRedirect
+      : null;
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError('');
+    setNeedsVerification(false);
     setSuccessMsg('');
 
     if (!email.trim() || !password) {
@@ -60,15 +55,23 @@ export function LoginPage() {
       window.setTimeout(() => {
         if (redirectUrl) {
           navigate(redirectUrl, { replace: true });
-        } else if (user.role === 'ROLE_PLATFORM_ADMIN') {
+        } else if (user.platformAdmin || user.role === 'ROLE_PLATFORM_ADMIN') {
           navigate('/platform', { replace: true });
         } else if (user.role === 'ROLE_CUSTOMER') {
-          navigate(`/shop/${user.currentShopSlug || 'aurora-boutique'}`, { replace: true });
+          navigate(user.currentShopSlug ? `/shop/${user.currentShopSlug}` : '/account/orders', {
+            replace: true,
+          });
         } else {
-          navigate(`/dashboard/${user.currentShopSlug || 'aurora-boutique'}`, { replace: true });
+          navigate(
+            user.currentShopSlug ? `/dashboard/${user.currentShopSlug}` : '/dashboard/select-shop',
+            { replace: true }
+          );
         }
       }, 300);
     } catch (err) {
+      if (err instanceof ApiClientError && err.error === 'EMAIL_NOT_VERIFIED') {
+        setNeedsVerification(true);
+      }
       setError(
         err instanceof Error
           ? err.message
@@ -79,13 +82,19 @@ export function LoginPage() {
     }
   }
 
-  const fillDemoAccount = (accountKey: string) => {
-    const account = DEMO_ACCOUNTS[accountKey];
-    if (!account) return;
-    setEmail(account.email);
-    setPassword(account.password);
-    setError('');
-  };
+  async function handleResendVerification() {
+    const trimmed = email.trim().toLowerCase();
+    if (!trimmed) return;
+    setResendingVerification(true);
+    try {
+      await authApi.resendVerification(trimmed);
+      setSuccessMsg('Đã gửi lại email kích hoạt. Vui lòng kiểm tra hộp thư đến.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không thể gửi lại email kích hoạt.');
+    } finally {
+      setResendingVerification(false);
+    }
+  }
 
   return (
     <main className="min-h-screen bg-canvas text-ink font-sans flex items-center justify-center px-4 py-10 sm:px-6">
@@ -121,17 +130,17 @@ export function LoginPage() {
               Vận hành tiệm bán &amp; cho thuê trang phục gọn gàng trên một nền tảng.
             </h1>
             <p className="text-sm text-ink-muted leading-relaxed">
-              Kiểm soát lịch từng mã QR, đối soát chuyển khoản giữ chỗ 2 chặng và khóa an toàn sổ cái tiền cọc theo thời gian thực.
+              Kiểm soát lịch từng chiếc trang phục, đối soát chuyển khoản giữ chỗ 2 chặng và khóa an toàn sổ cái tiền cọc theo thời gian thực.
             </p>
           </div>
 
           <ul className="space-y-3.5 text-xs text-ink-muted">
             <li className="flex items-start gap-3 p-3.5 rounded-xl bg-surface border border-border-default shadow-card">
               <div className="w-8 h-8 rounded-lg bg-primary-soft text-primary flex items-center justify-center shrink-0">
-                <QrCode className="w-4 h-4" />
+                <PackageCheck className="w-4 h-4" />
               </div>
               <div>
-                <strong className="text-ink font-semibold block">Định danh từng chiếc váy bằng QR</strong>
+                <strong className="text-ink font-semibold block">Quản lý tồn kho theo size &amp; ngày</strong>
                 Chống trùng lịch tuyệt đối với bộ đệm giặt hấp và sửa số đo trước ngày nhận.
               </div>
             </li>
@@ -231,9 +240,28 @@ export function LoginPage() {
               {error && (
                 <div
                   role="alert"
-                  className="rounded-lg bg-status-danger-soft border border-status-danger-border px-3 py-2.5 text-xs text-status-danger-text"
+                  className="rounded-lg bg-status-danger-soft border border-status-danger-border px-3 py-2.5 text-xs text-status-danger-text space-y-2"
                 >
-                  {error}
+                  <p>{error}</p>
+                  {needsVerification && (
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        isLoading={resendingVerification}
+                        onClick={handleResendVerification}
+                      >
+                        Gửi lại email kích hoạt
+                      </Button>
+                      <Link
+                        to={`/verify-email?email=${encodeURIComponent(email.trim().toLowerCase())}`}
+                        className="font-semibold underline"
+                      >
+                        Mở trang xác thực
+                      </Link>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -259,31 +287,17 @@ export function LoginPage() {
               </Button>
             </form>
 
-            {IS_DEV_TOOLS_ENABLED && (
-              <div className="mt-6 pt-5 border-t border-border-subtle space-y-2.5">
-                <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-                  <Sparkles className="w-3.5 h-3.5 text-accent" />
-                  Điền nhanh tài khoản thử (DEV)
-                </div>
-                <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-3 gap-1.5">
-                  {DEMO_QUICK_ROLES.map((item) => (
-                    <button
-                      key={item.key}
-                      type="button"
-                      onClick={() => fillDemoAccount(item.key)}
-                      className="px-2 py-1.5 rounded-lg border border-border-default bg-surface-subtle hover:bg-surface-hover text-[11px] font-medium text-ink transition-colors cursor-pointer"
-                    >
-                      {item.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
             <p className="mt-6 text-center text-xs text-ink-muted">
               Chưa có tài khoản cửa hàng?{' '}
-              <Link to="/register" className="font-semibold text-primary hover:underline">
-                Đăng ký dùng thử 14 ngày
+              <Link
+                to={
+                  redirectUrl
+                    ? `/register?redirect=${encodeURIComponent(redirectUrl)}`
+                    : '/register'
+                }
+                className="font-semibold text-primary hover:underline"
+              >
+                Đăng ký dùng thử 30 ngày
               </Link>
             </p>
           </div>

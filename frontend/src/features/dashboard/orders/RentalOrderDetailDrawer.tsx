@@ -9,6 +9,10 @@ import {
   XCircle,
 } from 'lucide-react';
 import {
+  inventoryApi,
+  type RentalUnitDto,
+} from '@/domains/catalog';
+import {
   bookingApi,
   calculateOneStepSettlement,
   generateIdempotencyKey,
@@ -58,18 +62,25 @@ export const RentalOrderDetailDrawer: React.FC<RentalOrderDetailDrawerProps> = (
   const [handoverMethod, setHandoverMethod] = useState<'CASH' | 'BANK_TRANSFER'>('CASH');
   const [depositInput, setDepositInput] = useState<number>(0);
   const [checklist, setChecklist] = useState<AccessoryCheckItem[]>([]);
+  const [readyUnitsByVariant, setReadyUnitsByVariant] = useState<Record<string, RentalUnitDto[]>>({});
+  const [selectedUnitsByItem, setSelectedUnitsByItem] = useState<Record<string, string[]>>({});
 
   // Return & Settle state
   const [lateFee, setLateFee] = useState<number>(0);
   const [damageFee, setDamageFee] = useState<number>(0);
   const [settlementNote, setSettlementNote] = useState('');
   const [refundMethod, setRefundMethod] = useState<'CASH' | 'BANK_TRANSFER'>('CASH');
+  const [returnOutcomesByUnit, setReturnOutcomesByUnit] = useState<Record<string, string>>({});
 
   // Cancel dialog
   const [isCancelOpen, setIsCancelOpen] = useState(false);
+  const [actionIdempotencyKey, setActionIdempotencyKey] = useState(() =>
+    generateIdempotencyKey('ord')
+  );
 
   useEffect(() => {
     if (!order) return;
+    setActionIdempotencyKey(generateIdempotencyKey('ord'));
     setExternalRef(order.transferProofRef || '');
     setAdvanceMethod(order.channel === 'IN_STORE_POS' ? 'CASH' : 'BANK_TRANSFER');
     setDepositInput(order.depositRequired || 0);
@@ -83,7 +94,44 @@ export const RentalOrderDetailDrawer: React.FC<RentalOrderDetailDrawerProps> = (
     setLateFee(order.suggestedLateFee || 0);
     setDamageFee(0);
     setSettlementNote('');
-  }, [order]);
+
+    const initOutcomes: Record<string, string> = {};
+    for (const item of order.items) {
+      for (const u of item.assignedUnits || []) {
+        initOutcomes[u.unitId] = 'CLEANING';
+      }
+    }
+    setReturnOutcomesByUnit(initOutcomes);
+
+    if (order.status === 'CONFIRMED' && shopId) {
+      inventoryApi
+        .listRentalUnits(shopId, { condition: 'READY' })
+        .then((units) => {
+          const grouped: Record<string, RentalUnitDto[]> = {};
+          for (const u of units) {
+            if (!grouped[u.variantId]) grouped[u.variantId] = [];
+            grouped[u.variantId].push(u);
+          }
+          setReadyUnitsByVariant(grouped);
+
+          const used = new Set<string>();
+          const preselected: Record<string, string[]> = {};
+          for (const item of order.items) {
+            const avail = (grouped[item.variantId] || []).filter((u) => !used.has(u.id));
+            const picked = avail.slice(0, item.quantity).map((u) => {
+              used.add(u.id);
+              return u.id;
+            });
+            preselected[item.id] = picked;
+          }
+          setSelectedUnitsByItem(preselected);
+        })
+        .catch(() => {});
+    } else {
+      setReadyUnitsByVariant({});
+      setSelectedUnitsByItem({});
+    }
+  }, [order, shopId]);
 
   const settlementPreview = useMemo(
     () =>
@@ -113,7 +161,7 @@ export const RentalOrderDetailDrawer: React.FC<RentalOrderDetailDrawerProps> = (
           paymentMethod: advanceMethod,
           externalReference: externalRef.trim() || undefined,
         },
-        generateIdempotencyKey('adv')
+        actionIdempotencyKey
       );
       toast.success(`Đã xác nhận cọc 30% cho đơn ${updated.publicCode}`);
       onOrderUpdated(updated);
@@ -136,8 +184,13 @@ export const RentalOrderDetailDrawer: React.FC<RentalOrderDetailDrawerProps> = (
           paymentMethod: handoverMethod,
           depositCollected: depositInput,
           accessoriesChecklist: checklist,
+          unitAssignments: order.items.map((item) => ({
+            orderItemId: item.id,
+            variantId: item.variantId,
+            rentalUnitIds: selectedUnitsByItem[item.id] || [],
+          })),
         },
-        generateIdempotencyKey('ho')
+        actionIdempotencyKey
       );
       toast.success(`Đã giao đồ đơn ${updated.publicCode}`);
       onOrderUpdated(updated);
@@ -162,8 +215,12 @@ export const RentalOrderDetailDrawer: React.FC<RentalOrderDetailDrawerProps> = (
           settlementNote: settlementNote.trim() || undefined,
           refundMethod,
           accessoriesChecklist: checklist,
+          unitOutcomes: Object.entries(returnOutcomesByUnit).map(([rentalUnitId, returnCondition]) => ({
+            rentalUnitId,
+            returnCondition,
+          })),
         },
-        generateIdempotencyKey('ret')
+        actionIdempotencyKey
       );
       toast.success(`Đã hoàn tất & tất toán cọc đơn ${updated.publicCode}`);
       onOrderUpdated(updated);
@@ -341,7 +398,9 @@ export const RentalOrderDetailDrawer: React.FC<RentalOrderDetailDrawerProps> = (
                   onClick={handleReturnAndSettle}
                   isLoading={isSubmitting}
                 >
-                  Xác nhận hoàn cọc & Đóng đơn
+                  {settlementPreview.customerMustPayExtra > 0
+                    ? 'Xác nhận thu bù & Đóng đơn'
+                    : 'Xác nhận hoàn cọc & Đóng đơn'}
                 </Button>
               )}
             </div>
@@ -418,6 +477,15 @@ export const RentalOrderDetailDrawer: React.FC<RentalOrderDetailDrawerProps> = (
                       Size {item.sizeLabel || 'Free'} · {item.colorLabel || 'Mặc định'} · SL:{' '}
                       <strong className="font-mono text-ink">×{item.quantity}</strong>
                     </p>
+                    {item.assignedUnits && item.assignedUnits.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1 mt-1.5">
+                        {item.assignedUnits.map((u) => (
+                          <Badge key={u.unitId} tone="info" size="sm">
+                            <span className="font-mono">{u.unitCode}</span>
+                          </Badge>
+                        ))}
+                      </div>
+                    )}
                   </div>
                   <div className="text-right shrink-0 font-mono tabular-nums">
                     <p className="font-semibold text-ink">{formatVnd(item.lineRentalTotal)}</p>
@@ -501,6 +569,60 @@ export const RentalOrderDetailDrawer: React.FC<RentalOrderDetailDrawerProps> = (
                 </FormField>
               </div>
 
+              {order.items.some((item) => (readyUnitsByVariant[item.variantId] || []).length > 0) && (
+                <div className="space-y-2.5 pt-2 border-t border-border-subtle">
+                  <span className="text-xs font-medium text-ink block">
+                    Chọn đúng chiếc giao cho khách:
+                  </span>
+                  {order.items.map((item) => {
+                    const candidates = readyUnitsByVariant[item.variantId] || [];
+                    const picked = selectedUnitsByItem[item.id] || [];
+                    return (
+                      <div key={item.id} className="space-y-1.5">
+                        <p className="text-[11px] text-ink-muted">
+                          {item.productTitle} (Size {item.sizeLabel || 'Free'}) — Cần chọn{' '}
+                          <strong className="font-mono text-ink">{item.quantity}</strong> chiếc (đã chọn{' '}
+                          <strong className="font-mono text-primary">{picked.length}</strong>):
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {candidates.map((u) => {
+                            const isSelected = picked.includes(u.id);
+                            return (
+                              <button
+                                key={u.id}
+                                type="button"
+                                onClick={() => {
+                                  setSelectedUnitsByItem((prev) => {
+                                    const cur = prev[item.id] || [];
+                                    if (cur.includes(u.id)) {
+                                      return { ...prev, [item.id]: cur.filter((id) => id !== u.id) };
+                                    }
+                                    if (cur.length >= item.quantity) {
+                                      return {
+                                        ...prev,
+                                        [item.id]: [...cur.slice(1), u.id],
+                                      };
+                                    }
+                                    return { ...prev, [item.id]: [...cur, u.id] };
+                                  });
+                                }}
+                                className={`px-2.5 py-1 rounded-full text-xs font-mono border transition-colors cursor-pointer ${
+                                  isSelected
+                                    ? 'bg-primary text-primary-foreground border-primary font-semibold'
+                                    : 'bg-surface-subtle text-ink border-border-default hover:bg-surface-hover'
+                                }`}
+                              >
+                                {u.unitCode}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
               {checklist.length > 0 && (
                 <div className="space-y-2">
                   <span className="text-xs font-medium text-ink block">
@@ -533,6 +655,50 @@ export const RentalOrderDetailDrawer: React.FC<RentalOrderDetailDrawerProps> = (
               <h3 className="text-xs font-semibold uppercase tracking-wider text-ink">
                 Nhận trả đồ & Tất toán tiền cọc 1 bước
               </h3>
+
+              {order.items.some((i) => (i.assignedUnits || []).length > 0) && (
+                <div className="space-y-2">
+                  <span className="text-xs font-medium text-ink block">
+                    Tình trạng từng chiếc sau khi nhận trả:
+                  </span>
+                  <div className="space-y-2">
+                    {order.items.flatMap((item) =>
+                      (item.assignedUnits || []).map((u) => (
+                        <div
+                          key={u.unitId}
+                          className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-lg bg-surface-subtle border border-border-subtle"
+                        >
+                          <span className="font-mono text-xs font-semibold text-ink">
+                            {u.unitCode}{' '}
+                            <span className="font-sans font-normal text-ink-muted">
+                              ({item.productTitle})
+                            </span>
+                          </span>
+                          <div className="w-44">
+                            <Select
+                              sizeVariant="sm"
+                              aria-label={`Tình trạng sau trả ${u.unitCode}`}
+                              value={returnOutcomesByUnit[u.unitId] || 'CLEANING'}
+                              onChange={(e) =>
+                                setReturnOutcomesByUnit((prev) => ({
+                                  ...prev,
+                                  [u.unitId]: e.target.value,
+                                }))
+                              }
+                              options={[
+                                { value: 'CLEANING', label: 'Đưa vào giặt ủi' },
+                                { value: 'ALTERATION', label: 'Cần sửa đồ' },
+                                { value: 'MAINTENANCE', label: 'Cần bảo trì / hỏng' },
+                                { value: 'READY', label: 'Sẵn sàng ngay' },
+                              ]}
+                            />
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              )}
 
               {checklist.length > 0 && (
                 <div className="space-y-2">
@@ -567,7 +733,7 @@ export const RentalOrderDetailDrawer: React.FC<RentalOrderDetailDrawerProps> = (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <FormField
                   label="Phí trả trễ"
-                  helperText={`Gợi ý hệ thống (sau ân hạn 60p): ${formatVnd(order.suggestedLateFee)}`}
+                  helperText={`Gợi ý hệ thống (theo chính sách ân hạn): ${formatVnd(order.suggestedLateFee)}`}
                 >
                   <MoneyInput id="ret-late-fee" value={lateFee} onChange={setLateFee} />
                 </FormField>

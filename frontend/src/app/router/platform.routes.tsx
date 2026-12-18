@@ -15,6 +15,21 @@ const PlatformTenantsPage = lazy(() =>
     default: m.PlatformTenantsPage,
   }))
 );
+const PlatformSystemPage = lazy(() =>
+  import('@/features/platform/PlatformSystemPage').then((m) => ({
+    default: m.PlatformSystemPage,
+  }))
+);
+const PlatformUsersPage = lazy(() =>
+  import('@/features/platform/PlatformUsersPage').then((m) => ({
+    default: m.PlatformUsersPage,
+  }))
+);
+const PlatformPlansPage = lazy(() =>
+  import('@/features/platform/PlatformPlansPage').then((m) => ({
+    default: m.PlatformPlansPage,
+  }))
+);
 
 export function renderPlatformRoutes() {
   return (
@@ -23,10 +38,11 @@ export function renderPlatformRoutes() {
         <Route path="/platform" element={<PlatformAdminLayout />}>
           <Route index element={<PlatformOverviewPage />} />
           <Route path="shops" element={<PlatformTenantsPage />} />
-          <Route path="plans" element={<Navigate to="/platform/shops" replace />} />
+          <Route path="users" element={<PlatformUsersPage />} />
+          <Route path="plans" element={<PlatformPlansPage />} />
           <Route path="subscriptions" element={<Navigate to="/platform/shops" replace />} />
           <Route path="invoices" element={<Navigate to="/platform/shops" replace />} />
-          <Route path="system" element={<Navigate to="/platform" replace />} />
+          <Route path="system" element={<PlatformSystemPage />} />
         </Route>
       </Route>
 

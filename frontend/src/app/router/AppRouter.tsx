@@ -5,14 +5,11 @@ import { ProtectedRoute } from '@/app/guards/ProtectedRoute';
 import { AccessDeniedPage } from '@/app/pages/AccessDeniedPage';
 import { NotFoundPage } from '@/app/pages/NotFoundPage';
 import { ServerErrorPage } from '@/app/pages/ServerErrorPage';
-import { demoStore } from '@/devtools/demo-store';
+import { useAuth } from '@/domains/auth';
 import { LoadingState } from '@/shared/ui';
 import { renderDashboardRoutes } from './dashboard.routes';
 import { renderPlatformRoutes } from './platform.routes';
 import { renderStorefrontRoutes } from './storefront.routes';
-
-const IS_DEV_TOOLS_ENABLED =
-  import.meta.env.DEV || import.meta.env.VITE_ENABLE_DEV_TOOLS === 'true';
 
 // Lazy-loaded portal entry points (keeps initial bundle lightweight)
 const App = lazy(() => import('@/app/App'));
@@ -27,6 +24,21 @@ const ForgotPasswordPage = lazy(() =>
     default: m.ForgotPasswordPage,
   }))
 );
+const VerifyEmailPage = lazy(() =>
+  import('@/features/auth/pages/VerifyEmailPage').then((m) => ({
+    default: m.VerifyEmailPage,
+  }))
+);
+const ResetPasswordPage = lazy(() =>
+  import('@/features/auth/pages/ResetPasswordPage').then((m) => ({
+    default: m.ResetPasswordPage,
+  }))
+);
+const AcceptInvitationPage = lazy(() =>
+  import('@/features/dashboard/customers-staff/AcceptInvitationPage').then((m) => ({
+    default: m.AcceptInvitationPage,
+  }))
+);
 const AccountSessionsPage = lazy(() =>
   import('@/features/auth/pages/AccountSessionsPage').then((m) => ({
     default: m.AccountSessionsPage,
@@ -37,12 +49,6 @@ const CustomerOrdersPage = lazy(() =>
     default: m.CustomerOrdersPage,
   }))
 );
-const UIShowcasePage = lazy(() =>
-  import('@/devtools/UIShowcasePage').then((m) => ({ default: m.UIShowcasePage }))
-);
-const DevSimulatorToolbar = lazy(() =>
-  import('@/devtools/DevSimulatorToolbar').then((m) => ({ default: m.DevSimulatorToolbar }))
-);
 
 const RouteLoadingFallback: React.FC = () => (
   <div className="min-h-screen bg-canvas flex items-center justify-center">
@@ -51,7 +57,8 @@ const RouteLoadingFallback: React.FC = () => (
 );
 
 export const AppRouter: React.FC = () => {
-  const defaultShopSlug = demoStore.getCurrentShop().slug;
+  const { user, shops } = useAuth();
+  const defaultShopSlug = user?.currentShopSlug || shops[0]?.slug;
 
   return (
     <ErrorBoundary>
@@ -64,6 +71,9 @@ export const AppRouter: React.FC = () => {
           <Route path="/register" element={<RegisterPage />} />
           <Route path="/auth/register" element={<Navigate to="/register" replace />} />
           <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+          <Route path="/verify-email" element={<VerifyEmailPage />} />
+          <Route path="/reset-password" element={<ResetPasswordPage />} />
+          <Route path="/invitations/accept" element={<AcceptInvitationPage />} />
           <Route
             path="/account/security"
             element={
@@ -81,9 +91,6 @@ export const AppRouter: React.FC = () => {
             }
           />
 
-          {/* Dev-only Design System Showcase */}
-          {IS_DEV_TOOLS_ENABLED && <Route path="/showcase" element={<UIShowcasePage />} />}
-
           {/* Portal Routes */}
           {renderStorefrontRoutes(defaultShopSlug)}
           {renderDashboardRoutes(defaultShopSlug)}
@@ -96,8 +103,6 @@ export const AppRouter: React.FC = () => {
           <Route path="/500" element={<ServerErrorPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
-
-        {IS_DEV_TOOLS_ENABLED && <DevSimulatorToolbar />}
       </Suspense>
     </ErrorBoundary>
   );

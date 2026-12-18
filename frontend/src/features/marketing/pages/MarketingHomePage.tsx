@@ -1,4 +1,4 @@
-import { useRef, type FC } from 'react';
+import { useEffect, useMemo, useRef, useState, type FC } from 'react';
 import { Link } from 'react-router-dom';
 import gsap from 'gsap';
 import { useGSAP } from '@gsap/react';
@@ -11,8 +11,10 @@ import {
   Sparkles,
   Store,
 } from 'lucide-react';
-import type { Shop } from '@/shared/model/domain';
+import { reportingApi, type PlatformPlanDto } from '@/domains/reporting';
+import type { Shop } from '@/domains/tenant';
 import { Button } from '@/shared/ui';
+import { formatVnd } from '@/shared/utils';
 
 gsap.registerPlugin(useGSAP);
 
@@ -20,7 +22,7 @@ interface MarketingHomePageProps {
   onGoToStorefront: () => void;
   onGoToDashboard: () => void;
   onOpenCreateShop: () => void;
-  currentShop: Shop;
+  currentShop?: Shop | null;
 }
 
 const PILLARS = [
@@ -65,32 +67,33 @@ const LOOKBOOK = [
   },
 ];
 
-const PLANS = [
+const FALLBACK_PLANS: PlatformPlanDto[] = [
   {
-    name: 'Trial',
-    price: '0đ',
-    cadence: '14 ngày',
-    description: 'Trải nghiệm trọn vẹn cho cửa hàng mới lên số hóa.',
-    features: ['50 sản phẩm · 5 nhân sự', 'Storefront & đặt lịch thử đồ', 'Đặt thuê & hoàn cọc 1 bước'],
-    featured: true,
+    id: 'trial',
+    code: 'TRIAL',
+    name: 'Dùng thử (Trial)',
+    staffLimit: 5,
+    productLimit: 50,
+    pricePerMonth: 0,
+    isActive: true,
   },
   {
-    name: 'Starter',
-    price: '490.000đ',
-    cadence: 'tháng',
-    description: 'Phù hợp boutique cho thuê và bán quy mô vừa.',
-    features: ['200 sản phẩm · 8 nhân sự', 'Bán hàng Online & quầy POS', 'Báo cáo doanh thu & tiền cọc'],
-    featured: false,
-  },
-  {
-    name: 'Growth',
-    price: '990.000đ',
-    cadence: 'tháng',
-    description: 'Dành cho showroom nhiều bộ sưu tập & nhân viên.',
-    features: ['500 sản phẩm · 20 nhân sự', 'Phân quyền Chủ / Quản lý / NV', 'Hỗ trợ triển khai ưu tiên'],
-    featured: false,
+    id: 'pro',
+    code: 'PRO',
+    name: 'Chuyên nghiệp (Pro)',
+    staffLimit: 20,
+    productLimit: 500,
+    pricePerMonth: 499000,
+    isActive: true,
   },
 ];
+
+function getPlanGridClass(count: number): string {
+  if (count <= 1) return 'grid grid-cols-1 max-w-md mx-auto gap-6';
+  if (count === 2) return 'grid grid-cols-1 md:grid-cols-2 max-w-4xl mx-auto gap-6';
+  if (count === 4) return 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6';
+  return 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6';
+}
 
 export const MarketingHomePage: FC<MarketingHomePageProps> = ({
   onGoToStorefront,
@@ -99,6 +102,51 @@ export const MarketingHomePage: FC<MarketingHomePageProps> = ({
   currentShop,
 }) => {
   const rootRef = useRef<HTMLDivElement>(null);
+  const [publicPlans, setPublicPlans] = useState<PlatformPlanDto[]>(FALLBACK_PLANS);
+
+  useEffect(() => {
+    let active = true;
+    reportingApi
+      .listPublicPlans()
+      .then((data) => {
+        if (active && Array.isArray(data) && data.length > 0) {
+          setPublicPlans(data);
+        }
+      })
+      .catch(() => {
+        // Keep fallback plans if public endpoint is unavailable
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const displayPlans = useMemo(() => {
+    return publicPlans.map((plan, idx) => {
+      const isTrial = plan.code.toUpperCase() === 'TRIAL';
+      const isPaid = (plan.pricePerMonth ?? 0) > 0;
+      const featured =
+        publicPlans.length === 1
+          ? true
+          : plan.code.toUpperCase() === 'PRO' || (!publicPlans.some((p) => p.code.toUpperCase() === 'PRO') && idx === 1);
+      return {
+        id: plan.id,
+        code: plan.code,
+        name: plan.name,
+        price: isPaid && plan.pricePerMonth != null ? formatVnd(plan.pricePerMonth) : '0đ',
+        cadence: isTrial ? '30 ngày' : 'tháng',
+        description: isTrial
+          ? 'Trải nghiệm trọn vẹn cho cửa hàng mới lên số hóa.'
+          : 'Phù hợp cửa hàng vận hành ổn định, mở rộng doanh thu thuê & bán.',
+        features: [
+          `${plan.productLimit} sản phẩm · ${plan.staffLimit} nhân sự`,
+          'Storefront & đặt lịch thử đồ',
+          isPaid ? 'Báo cáo doanh thu, sổ quỹ & tiền cọc' : 'Đặt thuê & hoàn cọc 1 bước',
+        ],
+        featured,
+      };
+    });
+  }, [publicPlans]);
 
   useGSAP(
     () => {
@@ -148,7 +196,7 @@ export const MarketingHomePage: FC<MarketingHomePageProps> = ({
                 rightIcon={<ArrowRight className="w-4 h-4" />}
                 onClick={onOpenCreateShop}
               >
-                Dùng thử 14 ngày
+                Dùng thử 30 ngày
               </Button>
               <Button
                 variant="outline"
@@ -156,7 +204,7 @@ export const MarketingHomePage: FC<MarketingHomePageProps> = ({
                 leftIcon={<Store className="w-4 h-4" />}
                 onClick={onGoToStorefront}
               >
-                Xem Storefront ({currentShop.name})
+                {currentShop ? `Xem Storefront (${currentShop.name})` : 'Mở cửa hàng ngay'}
               </Button>
               <Button variant="ghost" size="lg" onClick={onGoToDashboard}>
                 Vào Bàn làm việc
@@ -230,9 +278,9 @@ export const MarketingHomePage: FC<MarketingHomePageProps> = ({
                 Tôn vinh từng thiết kế trên cửa hàng riêng
               </h2>
             </div>
-            <Link to={`/shop/${currentShop.slug}/products`}>
+            <Link to={currentShop ? `/shop/${currentShop.slug}/products` : '/register'}>
               <Button variant="outline" size="sm" rightIcon={<ArrowRight className="w-3.5 h-3.5" />}>
-                Khám phá bộ sưu tập mẫu
+                {currentShop ? 'Khám phá bộ sưu tập' : 'Mở cửa hàng của bạn'}
               </Button>
             </Link>
           </div>
@@ -241,7 +289,7 @@ export const MarketingHomePage: FC<MarketingHomePageProps> = ({
             {LOOKBOOK.map((piece) => (
               <Link
                 key={piece.name}
-                to={`/shop/${currentShop.slug}/products`}
+                to={currentShop ? `/shop/${currentShop.slug}/products` : '/register'}
                 className="group block rounded-2xl border border-border-default bg-surface-subtle overflow-hidden transition-transform duration-200 hover:-translate-y-0.5"
               >
                 <div className="aspect-[3/4] overflow-hidden">
@@ -272,14 +320,14 @@ export const MarketingHomePage: FC<MarketingHomePageProps> = ({
               Bảng gói dịch vụ SaaS
             </span>
             <h2 className="font-display text-2xl sm:text-3xl font-semibold text-ink">
-              Bắt đầu miễn phí 14 ngày, nâng cấp theo quy mô tiệm
+              Bắt đầu miễn phí 30 ngày, nâng cấp theo quy mô tiệm
             </h2>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {PLANS.map((plan) => (
+          <div className={getPlanGridClass(displayPlans.length)}>
+            {displayPlans.map((plan) => (
               <article
-                key={plan.name}
+                key={plan.id}
                 className={`p-6 rounded-2xl border bg-surface flex flex-col justify-between space-y-5 shadow-card ${
                   plan.featured ? 'border-primary ring-1 ring-primary/20' : 'border-border-default'
                 }`}

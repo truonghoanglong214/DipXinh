@@ -5,6 +5,7 @@ import {
   catalogApi,
   type ProductDto,
   type ProductRentalAvailabilityDto,
+  type ProductRentalCalendarDto,
 } from '@/domains/catalog';
 import { saleCartStore } from '@/domains/sales';
 import { MoneySummaryList, type MoneySummaryItem } from '@/shared/patterns';
@@ -55,6 +56,7 @@ export const RentVsBuyPanel: React.FC<RentVsBuyPanelProps> = ({ shopSlug, produc
   const [quantity, setQuantity] = useState(1);
 
   const [availability, setAvailability] = useState<ProductRentalAvailabilityDto | null>(null);
+  const [calendarData, setCalendarData] = useState<ProductRentalCalendarDto | null>(null);
   const [isChecking, setIsChecking] = useState(false);
   const [availError, setAvailError] = useState<string | null>(null);
 
@@ -62,6 +64,16 @@ export const RentVsBuyPanel: React.FC<RentVsBuyPanelProps> = ({ shopSlug, produc
     setSelectedVariantId(product.variants[0]?.id || '');
     setMode(product.supportsRental ? 'RENT' : 'SALE');
   }, [product]);
+
+  useEffect(() => {
+    if (!product.supportsRental) return;
+    const controller = new AbortController();
+    catalogApi
+      .getRentalCalendar(shopSlug, product.id, undefined, controller.signal)
+      .then((res) => setCalendarData(res))
+      .catch(() => {});
+    return () => controller.abort();
+  }, [product.id, product.supportsRental, shopSlug]);
 
   useEffect(() => {
     if (mode !== 'RENT' || !product.supportsRental) return;
@@ -73,6 +85,11 @@ export const RentVsBuyPanel: React.FC<RentVsBuyPanelProps> = ({ shopSlug, produc
       pickupDate >= returnDate
     ) {
       setAvailError('Thời gian nhận đồ phải trước thời gian trả đồ.');
+      setAvailability(null);
+      return;
+    }
+    if (pickupDate.getTime() < Date.now() - 5 * 60 * 1000) {
+      setAvailError('Thời gian nhận đồ không được ở trong quá khứ.');
       setAvailability(null);
       return;
     }
@@ -245,6 +262,38 @@ export const RentVsBuyPanel: React.FC<RentVsBuyPanelProps> = ({ shopSlug, produc
               />
             </FormField>
           </div>
+
+          {(() => {
+            const varCal = calendarData?.variants.find((v) => v.variantId === selectedVariantId);
+            if (!varCal || varCal.days.length === 0) return null;
+            return (
+              <div className="space-y-1.5">
+                <span className="text-[11px] font-medium text-ink-muted block">
+                  Lịch trống 14 ngày tới (Size {selectedVariant?.sizeLabel || 'Free'}):
+                </span>
+                <div className="grid grid-cols-7 gap-1">
+                  {varCal.days.map((d) => {
+                    const [, mm, dd] = d.date.split('-');
+                    const isAvail = d.availableQuantity > 0;
+                    return (
+                      <div
+                        key={d.date}
+                        title={`${dd}/${mm}: còn ${d.availableQuantity}/${varCal.usableQuantity} chiếc`}
+                        className={`py-1 px-0.5 rounded-md border text-center text-[10px] font-mono ${
+                          isAvail
+                            ? 'bg-status-success-soft/60 text-status-success-text border-status-success-border'
+                            : 'bg-status-danger-soft/60 text-status-danger-text border-status-danger-border line-through'
+                        }`}
+                      >
+                        <div>{dd}/{mm}</div>
+                        <div className="text-[9px] opacity-80">{d.availableQuantity}</div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()}
 
           {availError ? (
             <div className="p-3 rounded-lg bg-status-danger-soft border border-status-danger-border text-xs text-status-danger-text">

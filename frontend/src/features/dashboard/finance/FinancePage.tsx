@@ -1,276 +1,417 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { Link, useOutletContext } from 'react-router-dom';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useOutletContext } from 'react-router-dom';
+import { useGSAP } from '@gsap/react';
+import gsap from 'gsap';
 import {
-  ArrowRight,
-  CalendarClock,
+  ArrowLeftRight,
+  Clock,
+  Landmark,
   RefreshCw,
-  ShoppingBag,
-  Sparkles,
+  ShieldAlert,
+  TrendingUp,
   Wallet,
 } from 'lucide-react';
-import { reportingApi, type ShopReportSummaryDto } from '@/domains/reporting';
-import type { Shop } from '@/shared/model/domain';
-import { MoneySummaryList, PageHeader } from '@/shared/patterns';
-import { Badge, Button, Card, CardContent, FormField, Input, LoadingState, useToast } from '@/shared/ui';
-import { formatDateTimeVi, formatTimeVi, formatVnd } from '@/shared/utils';
+import {
+  reportingApi,
+  type Granularity,
+  type ShopAnalyticsDto,
+} from '@/domains/reporting';
+import type { Shop } from '@/domains/tenant';
+import { PageHeader } from '@/shared/patterns';
+import {
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  LoadingState,
+  SegmentedControl,
+  Tabs,
+  useToast,
+} from '@/shared/ui';
+import {
+  DateRangePresets,
+  DonutChart,
+  KpiTrendCard,
+  StackedBarChart,
+} from '@/shared/ui/charts';
+import { formatCompactVnd, formatVnd, getLocalDateString } from '@/shared/utils';
+import { CashflowLedgerSection } from './CashflowLedgerSection';
+import { DepositRiskPanel } from './DepositRiskPanel';
 
-function getMonthBounds() {
-  const now = new Date();
-  const to = now.toISOString().slice(0, 10);
+function getDefaultMonthRange() {
+  const to = getLocalDateString();
   const from = `${to.slice(0, 7)}-01`;
   return { from, to };
+}
+
+function formatBucketLabel(bucket: string, granularity: Granularity): string {
+  if (granularity === 'MONTH') {
+    return bucket.slice(0, 7);
+  }
+  return `${bucket.slice(8, 10)}/${bucket.slice(5, 7)}`;
 }
 
 export const FinancePage: React.FC = () => {
   const { shop } = useOutletContext<{ shop: Shop }>();
   const { toast } = useToast();
+  const kpiGridRef = useRef<HTMLDivElement>(null);
 
-  const defaults = getMonthBounds();
+  const defaults = getDefaultMonthRange();
   const [fromDate, setFromDate] = useState(defaults.from);
   const [toDate, setToDate] = useState(defaults.to);
-  const [summary, setSummary] = useState<ShopReportSummaryDto | null>(null);
+  const [granularity, setGranularity] = useState<Granularity>('DAY');
+  const [activeTab, setActiveTab] = useState<'overview' | 'ledger'>('overview');
+  const [chartMode, setChartMode] = useState<'revenue' | 'cashflow'>('revenue');
+  const [topProductTab, setTopProductTab] = useState<'RENTAL' | 'SALE'>('RENTAL');
+
+  const [analytics, setAnalytics] = useState<ShopAnalyticsDto | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
-  const loadSummary = useCallback(async () => {
+  const loadAnalytics = useCallback(async () => {
     setIsLoading(true);
     try {
-      const data = await reportingApi.getSummary(shop.id, {
-        from: fromDate || undefined,
-        to: toDate || undefined,
+      const data = await reportingApi.getShopAnalytics(shop.id, {
+        from: fromDate,
+        to: toDate,
+        granularity,
       });
-      setSummary(data);
+      setAnalytics(data);
     } catch (err) {
-      toast.error('Không thể tải báo cáo tài chính', {
+      toast.error('Không thể tải phân tích tài chính', {
         description: err instanceof Error ? err.message : undefined,
       });
     } finally {
       setIsLoading(false);
     }
-  }, [fromDate, shop.id, toDate, toast]);
+  }, [fromDate, granularity, shop.id, toDate, toast]);
 
   useEffect(() => {
-    loadSummary();
-  }, [loadSummary]);
+    loadAnalytics();
+  }, [loadAnalytics]);
+
+  useGSAP(
+    () => {
+      if (!analytics || activeTab !== 'overview') return;
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      const cards = kpiGridRef.current?.querySelectorAll('[data-kpi-card]');
+      if (!cards || cards.length === 0) return;
+      gsap.fromTo(
+        cards,
+        { opacity: 0, y: 10 },
+        { opacity: 1, y: 0, duration: 0.35, stagger: 0.05, ease: 'power2.out', clearProps: 'transform,opacity' }
+      );
+    },
+    { scope: kpiGridRef, dependencies: [analytics, activeTab] }
+  );
+
+  const chartData = useMemo(() => {
+    if (!analytics) return [];
+    return analytics.timeSeries.map((pt) => {
+      const values: Record<string, number> =
+        chartMode === 'revenue'
+          ? { rentalRevenue: pt.rentalRevenue, saleRevenue: pt.saleRevenue }
+          : { cashIn: pt.cashIn, cashOut: pt.cashOut };
+      return {
+        label: formatBucketLabel(pt.bucket, analytics.granularity),
+        values,
+      };
+    });
+  }, [analytics, chartMode]);
+
+  const topProductsFiltered = useMemo(() => {
+    if (!analytics) return [];
+    return analytics.topProducts.filter((p) => p.category === topProductTab);
+  }, [analytics, topProductTab]);
+
+  const channelSegments = useMemo(() => {
+    if (!analytics) return [];
+    return analytics.byChannel.map((ch) => ({
+      key: ch.channel,
+      label: ch.channel === 'STOREFRONT' ? 'Online (Storefront)' : 'Tại quầy (POS)',
+      value: ch.revenue,
+      color: ch.channel === 'STOREFRONT' ? 'var(--color-primary)' : 'var(--color-accent)',
+    }));
+  }, [analytics]);
+
+  const sourceSegments = useMemo(() => {
+    if (!analytics) return [];
+    const s = analytics.bySource;
+    return [
+      { key: 'rentalBase', label: 'Tiền thuê gốc', value: s.rentalBase, color: 'var(--color-primary)' },
+      { key: 'sale', label: 'Bán lẻ', value: s.sale, color: 'var(--color-status-info)' },
+      { key: 'lateFee', label: 'Phí trả trễ', value: s.lateFee, color: 'var(--color-status-warning)' },
+      { key: 'damageFee', label: 'Phí hư hỏng', value: s.damageFee, color: 'var(--color-status-danger)' },
+    ];
+  }, [analytics]);
 
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Tài chính, Tiền cọc & Doanh thu"
-        subtitle="Tổng hợp doanh thu cho thuê, doanh thu bán hàng, tiền cọc thế chân đang giữ và tác vụ trong ngày."
+        title="Tài chính, Dòng tiền & Đối soát"
+        subtitle="Tách bạch Doanh thu thuần, Dòng tiền thực thu/chi (Cashflow) và Quỹ cọc thế chân đang giữ."
         actions={
-          <div className="flex flex-wrap items-end gap-2">
-            <FormField label="Từ ngày">
-              <Input
-                type="date"
-                sizeVariant="sm"
-                value={fromDate}
-                onChange={(e) => setFromDate(e.target.value)}
-              />
-            </FormField>
-            <FormField label="Đến ngày">
-              <Input
-                type="date"
-                sizeVariant="sm"
-                value={toDate}
-                onChange={(e) => setToDate(e.target.value)}
-              />
-            </FormField>
-            <Button
-              variant="outline"
-              size="sm"
-              leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
-              onClick={loadSummary}
-              disabled={isLoading}
-            >
-              Cập nhật
-            </Button>
-          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
+            onClick={loadAnalytics}
+            disabled={isLoading}
+          >
+            Làm mới
+          </Button>
         }
       />
 
-      {isLoading || !summary ? (
+      <DateRangePresets
+        from={fromDate}
+        to={toDate}
+        granularity={granularity}
+        showGranularity={activeTab === 'overview'}
+        onChange={(next) => {
+          setFromDate(next.from);
+          setToDate(next.to);
+          setGranularity(next.granularity);
+        }}
+      />
+
+      <Tabs
+        activeId={activeTab}
+        onChange={(id) => setActiveTab(id as 'overview' | 'ledger')}
+        items={[
+          { id: 'overview', label: 'Tổng quan nguồn tiền' },
+          { id: 'ledger', label: 'Sổ quỹ & Đối soát' },
+        ]}
+      />
+
+      {activeTab === 'ledger' ? (
+        <CashflowLedgerSection
+          shopId={shop.id}
+          shopSlug={shop.slug}
+          fromDate={fromDate}
+          toDate={toDate}
+        />
+      ) : isLoading || !analytics ? (
         <LoadingState message="Đang tổng hợp số liệu tài chính..." />
       ) : (
-        <>
-          {/* 4 KPI Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <Card>
-              <CardContent className="p-5 space-y-2">
-                <div className="flex items-center justify-between text-xs text-ink-muted">
-                  <span>Tổng doanh thu thực thu</span>
-                  <Wallet className="w-4 h-4 text-primary" />
-                </div>
-                <strong className="font-mono text-2xl font-bold text-primary block tabular-nums">
-                  {formatVnd(summary.totalRevenue)}
-                </strong>
-                <span className="text-[11px] text-ink-muted block">
-                  Kỳ {summary.fromDate} → {summary.toDate}
-                </span>
-              </CardContent>
-            </Card>
+        <div className="space-y-6">
+          {/* Tier 1: 4 Executive KPI Cards */}
+          <div ref={kpiGridRef} className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <div data-kpi-card>
+              <KpiTrendCard
+                label="Doanh thu thuần"
+                value={formatVnd(analytics.kpis.totalRevenue)}
+                subtext={`Thuê ${formatCompactVnd(analytics.kpis.rentalRevenue)} · Bán ${formatCompactVnd(analytics.kpis.saleRevenue)}`}
+                deltaPercent={analytics.kpis.totalRevenueDeltaPercent}
+                icon={<TrendingUp className="h-4 w-4" />}
+              />
+            </div>
 
-            <Card>
-              <CardContent className="p-5 space-y-2">
-                <div className="flex items-center justify-between text-xs text-ink-muted">
-                  <span>Doanh thu Cho thuê</span>
-                  <Sparkles className="w-4 h-4 text-status-info" />
-                </div>
-                <strong className="font-mono text-2xl font-bold text-ink block tabular-nums">
-                  {formatVnd(summary.rentalRevenue)}
-                </strong>
-                <span className="text-[11px] text-ink-muted block">
-                  {summary.rentalOrdersCount} đơn (gồm phí trễ & hư hỏng)
-                </span>
-              </CardContent>
-            </Card>
+            <div data-kpi-card>
+              <KpiTrendCard
+                label="Thực thu ròng (Cashflow)"
+                value={formatVnd(analytics.kpis.netCashflow)}
+                subtext={`Thu ${formatCompactVnd(analytics.kpis.cashIn)} · Chi ${formatCompactVnd(analytics.kpis.cashOut)}`}
+                deltaPercent={analytics.kpis.netCashflowDeltaPercent}
+                tone="success"
+                icon={<ArrowLeftRight className="h-4 w-4" />}
+              />
+            </div>
 
-            <Card>
-              <CardContent className="p-5 space-y-2">
-                <div className="flex items-center justify-between text-xs text-ink-muted">
-                  <span>Doanh thu Bán hàng</span>
-                  <ShoppingBag className="w-4 h-4 text-status-success" />
-                </div>
-                <strong className="font-mono text-2xl font-bold text-ink block tabular-nums">
-                  {formatVnd(summary.saleRevenue)}
-                </strong>
-                <span className="text-[11px] text-ink-muted block">
-                  {summary.saleOrdersCount} đơn đã thanh toán
-                </span>
-              </CardContent>
-            </Card>
+            <div data-kpi-card>
+              <KpiTrendCard
+                label="Quỹ cọc thế chân đang giữ"
+                value={formatVnd(analytics.kpis.heldDeposits)}
+                subtext={`${analytics.kpis.heldDepositOrdersCount} đơn · Dự kiến hoàn 7 ngày tới: ${formatCompactVnd(analytics.kpis.depositsDueNext7Days)}`}
+                tone="warning"
+                icon={<ShieldAlert className="h-4 w-4" />}
+              />
+            </div>
 
-            <Card>
-              <CardContent className="p-5 space-y-2">
-                <div className="flex items-center justify-between text-xs text-ink-muted">
-                  <span>Tiền cọc đang giữ của khách</span>
-                  <CalendarClock className="w-4 h-4 text-status-warning" />
-                </div>
-                <strong className="font-mono text-2xl font-bold text-status-warning-text block tabular-nums">
-                  {formatVnd(summary.heldDeposits)}
-                </strong>
-                <span className="text-[11px] text-ink-muted block">
-                  Sẽ hoàn lại khi tất toán đơn IN_PROGRESS
-                </span>
-              </CardContent>
-            </Card>
+            <div data-kpi-card>
+              <KpiTrendCard
+                label="Công nợ & Đơn chờ duyệt"
+                value={formatVnd(analytics.kpis.pendingReceivables)}
+                subtext={`${analytics.kpis.totalOrdersCount} đơn · AOV ${formatCompactVnd(analytics.kpis.averageOrderValue)}`}
+                deltaPercent={analytics.kpis.ordersDeltaPercent}
+                tone="info"
+                icon={<Clock className="h-4 w-4" />}
+              />
+            </div>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            <Card className="lg:col-span-5">
-              <CardContent className="p-5 sm:p-6 space-y-4">
-                <h2 className="text-sm font-semibold text-ink">Chi tiết nguồn thu cho thuê</h2>
-                <MoneySummaryList
-                  items={[
-                    { id: 'r-col', label: 'Tiền thuê đã thu (đã trừ hoàn hủy)', amount: summary.rentalCollected },
-                    { id: 'late', label: 'Phí trả đồ trễ hạn', amount: summary.lateFeeRevenue, tone: 'muted' },
-                    { id: 'dmg', label: 'Phí bồi thường hư hỏng', amount: summary.damageFeeRevenue, tone: 'muted' },
-                    {
-                      id: 'r-tot',
-                      label: 'Cộng doanh thu cho thuê',
-                      amount: summary.rentalRevenue,
-                      tone: 'primary',
-                      isTotal: true,
-                      isDividerBefore: true,
-                    },
-                  ]}
-                />
+          {/* Tier 2: Visual Analytics Grid */}
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+            {/* Left 8 cols: StackedBarChart */}
+            <Card className="border-border-default bg-surface lg:col-span-8">
+              <CardContent className="space-y-4 p-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-sm font-semibold text-ink">
+                      {chartMode === 'revenue'
+                        ? 'Biểu đồ Doanh thu (Cho thuê vs Bán lẻ)'
+                        : 'Biểu đồ Dòng tiền (Tiền vào vs Tiền ra)'}
+                    </h2>
+                    <p className="mt-0.5 text-xs text-ink-muted">
+                      {chartMode === 'revenue'
+                        ? 'Không bao gồm tiền cọc thế chân. Tính theo múi giờ cửa hàng.'
+                        : 'Bao gồm toàn bộ tiền thu vào (gồm cọc thế chân) và tiền hoàn ra.'}
+                    </p>
+                  </div>
 
-                <div className="pt-3 border-t border-border-default flex flex-wrap gap-2">
-                  <Link to={`/dashboard/${shop.slug}/orders?status=PENDING_PAYMENT`}>
-                    <Button variant="outline" size="sm" rightIcon={<ArrowRight className="w-3.5 h-3.5" />}>
-                      {summary.pendingRentalOrders} đơn thuê chờ cọc 30%
-                    </Button>
-                  </Link>
-                  <Link to={`/dashboard/${shop.slug}/orders?tab=sales`}>
-                    <Button variant="outline" size="sm" rightIcon={<ArrowRight className="w-3.5 h-3.5" />}>
-                      {summary.pendingSaleOrders} đơn mua chờ xác nhận
-                    </Button>
-                  </Link>
+                  <SegmentedControl
+                    size="sm"
+                    value={chartMode}
+                    onChange={(v) => setChartMode(v as 'revenue' | 'cashflow')}
+                    options={[
+                      { value: 'revenue', label: 'Doanh thu' },
+                      { value: 'cashflow', label: 'Dòng tiền' },
+                    ]}
+                  />
                 </div>
+
+                <StackedBarChart
+                  data={chartData}
+                  series={
+                    chartMode === 'revenue'
+                      ? [
+                          { key: 'rentalRevenue', label: 'Cho thuê', color: 'var(--color-primary)' },
+                          { key: 'saleRevenue', label: 'Bán lẻ', color: 'var(--color-status-info)' },
+                        ]
+                      : [
+                          { key: 'cashIn', label: 'Tiền vào (+)', color: 'var(--color-status-success)' },
+                          { key: 'cashOut', label: 'Tiền ra (-)', color: 'var(--color-status-danger)' },
+                        ]
+                  }
+                />
               </CardContent>
             </Card>
 
-            <Card className="lg:col-span-7">
-              <CardContent className="p-5 sm:p-6 space-y-5">
-                <h2 className="text-sm font-semibold text-ink">Vận hành giao / trả & thử đồ hôm nay</h2>
-
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between text-xs font-semibold text-ink">
-                    <span>Cần giao / thu đủ tiền hôm nay ({summary.todayPickups.length})</span>
-                    <span>Trả đồ cần tất toán hôm nay ({summary.todayReturns.length})</span>
+            {/* Right 4 cols: Payment Method Reconciliation & Channel Donut */}
+            <div className="flex flex-col gap-5 lg:col-span-4">
+              <Card className="border-border-default bg-surface">
+                <CardContent className="space-y-3 p-5">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-sm font-semibold text-ink">
+                      Đối soát két & ngân hàng
+                    </h2>
+                    <Landmark className="h-4 w-4 text-ink-subtle" aria-hidden="true" />
                   </div>
 
-                  {summary.todayPickups.length === 0 && summary.todayReturns.length === 0 ? (
-                    <p className="text-xs text-ink-muted py-3">
-                      Không có đơn thuê cần giao hoặc trả trong hôm nay.
-                    </p>
+                  <div className="space-y-2.5">
+                    {analytics.byPaymentMethod.map((pm) => (
+                      <div
+                        key={pm.method}
+                        className="rounded-xl border border-border-subtle bg-surface-subtle/60 p-3"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <Wallet className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                            <span className="text-xs font-semibold text-ink">
+                              {pm.method === 'BANK_TRANSFER' ? 'Chuyển khoản' : 'Tiền mặt'}
+                            </span>
+                          </div>
+                          <span className="font-mono text-xs font-semibold tabular-nums text-primary">
+                            Ròng {formatVnd(pm.netAmount)}
+                          </span>
+                        </div>
+                        <div className="mt-2 flex items-center justify-between font-mono text-[11px] tabular-nums text-ink-muted">
+                          <span>Thu +{formatCompactVnd(pm.cashIn)}</span>
+                          <span>Chi -{formatCompactVnd(pm.cashOut)}</span>
+                          <span>{pm.txCount} GD</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </CardContent>
+              </Card>
+
+              <Card className="border-border-default bg-surface">
+                <CardContent className="space-y-4 p-5">
+                  <h2 className="text-sm font-semibold text-ink">
+                    Cơ cấu kênh & nguồn thu
+                  </h2>
+                  <DonutChart
+                    segments={channelSegments}
+                    centerLabel="Tổng thu"
+                    centerValue={formatCompactVnd(analytics.kpis.totalRevenue)}
+                  />
+                  <div className="border-t border-border-subtle pt-3">
+                    <DonutChart
+                      segments={sourceSegments}
+                      centerLabel="Nguồn thu"
+                      centerValue={formatCompactVnd(analytics.kpis.totalRevenue)}
+                    />
+                  </div>
+                </CardContent>
+              </Card>
+            </div>
+          </div>
+
+          {/* Tier 3: Operational Money & Merchandising */}
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+            <div className="lg:col-span-6">
+              <DepositRiskPanel shopSlug={shop.slug} orders={analytics.depositRiskOrders} />
+            </div>
+
+            <div className="lg:col-span-6">
+              <Card className="h-full border-border-default bg-surface">
+                <CardContent className="flex h-full flex-col gap-4 p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h2 className="text-sm font-semibold text-ink">
+                        Top sản phẩm sinh lời
+                      </h2>
+                      <p className="mt-0.5 text-xs text-ink-muted">
+                        Xếp hạng theo doanh thu phát sinh trong kỳ đã chọn.
+                      </p>
+                    </div>
+                    <SegmentedControl
+                      size="sm"
+                      value={topProductTab}
+                      onChange={(v) => setTopProductTab(v as 'RENTAL' | 'SALE')}
+                      options={[
+                        { value: 'RENTAL', label: 'Cho thuê' },
+                        { value: 'SALE', label: 'Bán lẻ' },
+                      ]}
+                    />
+                  </div>
+
+                  {topProductsFiltered.length === 0 ? (
+                    <div className="flex flex-1 items-center justify-center rounded-xl border border-dashed border-border-default bg-surface-subtle/50 px-4 py-8 text-center text-xs text-ink-subtle">
+                      Chưa có sản phẩm {topProductTab === 'RENTAL' ? 'cho thuê' : 'bán lẻ'} phát sinh doanh thu trong kỳ này.
+                    </div>
                   ) : (
-                    <div className="space-y-2">
-                      {summary.todayPickups.map((t) => (
-                        <Link
-                          key={t.orderId}
-                          to={`/dashboard/${shop.slug}/orders?orderId=${t.orderId}`}
-                          className="flex items-center justify-between p-2.5 rounded-lg border border-border-default hover:bg-surface-subtle text-xs"
+                    <div className="divide-y divide-border-subtle">
+                      {topProductsFiltered.map((item, idx) => (
+                        <div
+                          key={item.productId}
+                          className="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
                         >
-                          <div>
-                            <span className="font-mono font-semibold text-primary mr-2">
-                              {t.publicCode}
+                          <div className="flex min-w-0 items-center gap-3">
+                            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-surface-subtle font-mono text-xs font-semibold text-ink-muted">
+                              {idx + 1}
                             </span>
-                            <span className="font-medium text-ink">{t.customerName}</span>
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-medium text-ink">
+                                {item.productTitle}
+                              </p>
+                              <p className="text-[11px] text-ink-subtle">
+                                {item.quantity} lượt/chiếc · {item.ordersCount} đơn
+                              </p>
+                            </div>
                           </div>
-                          <Badge tone="info" size="sm">
-                            Giao {formatDateTimeVi(t.pickupAt)}
+                          <Badge tone="neutral" className="shrink-0 font-mono tabular-nums">
+                            {formatVnd(item.revenue)}
                           </Badge>
-                        </Link>
-                      ))}
-                      {summary.todayReturns.map((t) => (
-                        <Link
-                          key={t.orderId}
-                          to={`/dashboard/${shop.slug}/orders?orderId=${t.orderId}`}
-                          className="flex items-center justify-between p-2.5 rounded-lg border border-border-default hover:bg-surface-subtle text-xs"
-                        >
-                          <div>
-                            <span className="font-mono font-semibold text-primary mr-2">
-                              {t.publicCode}
-                            </span>
-                            <span className="font-medium text-ink">{t.customerName}</span>
-                          </div>
-                          <Badge tone="warning" size="sm">
-                            Trả {formatDateTimeVi(t.returnDueAt)}
-                          </Badge>
-                        </Link>
+                        </div>
                       ))}
                     </div>
                   )}
-                </div>
-
-                {summary.todayFittings.length > 0 && (
-                  <div className="space-y-2 pt-2 border-t border-border-default">
-                    <span className="text-xs font-semibold text-ink block">
-                      Lịch hẹn thử đồ hôm nay ({summary.todayFittings.length})
-                    </span>
-                    <div className="space-y-1.5">
-                      {summary.todayFittings.map((f) => (
-                        <Link
-                          key={f.appointmentId}
-                          to={`/dashboard/${shop.slug}/schedule?tab=fittings`}
-                          className="flex items-center justify-between p-2 rounded-lg bg-surface-subtle text-xs"
-                        >
-                          <span className="font-medium text-ink">
-                            {formatTimeVi(f.startsAt)} · {f.customerName} ({f.customerPhone || '—'})
-                          </span>
-                          <Badge tone="neutral" size="sm">
-                            {f.status}
-                          </Badge>
-                        </Link>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
+                </CardContent>
+              </Card>
+            </div>
           </div>
-        </>
+        </div>
       )}
     </div>
   );

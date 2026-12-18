@@ -1,8 +1,7 @@
-import React, { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import React, { useEffect, useRef, useState } from 'react';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { ArrowRight, Loader2, MapPin, Plus, ShieldCheck, Store } from 'lucide-react';
 import { useAuth } from '@/domains/auth';
-import { shopApi, type BackendShopResponse } from '@/domains/tenant';
 import { CreateShopDialog } from '@/features/dashboard/customers-staff/CreateShopDialog';
 import {
   Badge,
@@ -16,31 +15,30 @@ import {
 
 export const ShopSelectorPage: React.FC = () => {
   const navigate = useNavigate();
-  const { user, switchShop, refreshShops } = useAuth();
+  const { user, shops, switchShop, refreshShops } = useAuth();
   const [isCreateOpen, setIsCreateOpen] = useState(false);
-  const [shops, setShops] = useState<BackendShopResponse[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(false);
+  const fetchedOnceRef = useRef(false);
 
   useEffect(() => {
-    let active = true;
+    if (fetchedOnceRef.current) return;
+    fetchedOnceRef.current = true;
     setIsLoading(true);
-    Promise.all([shopApi.getMyShops(), refreshShops().catch(() => {})])
-      .then(([list]) => {
-        if (active) setShops(list);
-      })
+    refreshShops()
       .catch(() => {})
       .finally(() => {
-        if (active) setIsLoading(false);
+        setIsLoading(false);
       });
-    return () => {
-      active = false;
-    };
   }, [refreshShops]);
 
   const handleSelect = (slug: string) => {
     switchShop(slug);
     navigate(`/dashboard/${slug}`);
   };
+
+  if (user?.role === 'ROLE_PLATFORM_ADMIN') {
+    return <Navigate to="/platform" replace />;
+  }
 
   return (
     <main className="min-h-screen bg-canvas text-ink font-sans flex flex-col justify-center items-center p-6">
@@ -125,7 +123,7 @@ export const ShopSelectorPage: React.FC = () => {
                   Mở thêm cửa hàng mới
                 </span>
                 <span className="block text-xs text-ink-muted mt-1">
-                  Tạo chi nhánh hoặc thương hiệu mới (Trial 14 ngày)
+                  Tạo chi nhánh hoặc thương hiệu mới (Trial 30 ngày)
                 </span>
               </div>
             </button>

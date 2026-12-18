@@ -13,8 +13,8 @@ import {
   Users,
   Wallet,
 } from 'lucide-react';
-import type { SubscriptionQuotaSummary } from '@/domains/tenant';
-import type { Shop, UserRole as DomainRole } from '@/shared/model/domain';
+import { type DomainRole } from '@/domains/auth';
+import type { Shop, SubscriptionQuotaSummary } from '@/domains/tenant';
 import { Badge } from '@/shared/ui';
 import { cn } from '@/shared/utils';
 
@@ -75,12 +75,16 @@ export function buildDashboardNavItems(
       path: `/dashboard/${shopSlug}/inventory`,
       icon: <Package className="w-4 h-4" />,
     },
-    {
-      id: 'finance',
-      label: isStaff ? 'Thu tiền' : 'Tài chính & Cọc',
-      path: `/dashboard/${shopSlug}/finance`,
-      icon: <Wallet className="w-4 h-4" />,
-    },
+    ...(isStaff
+      ? []
+      : [
+          {
+            id: 'finance',
+            label: 'Tài chính & Cọc',
+            path: `/dashboard/${shopSlug}/finance`,
+            icon: <Wallet className="w-4 h-4" />,
+          },
+        ]),
     {
       id: 'customers-staff',
       label: isStaff ? 'Khách hàng' : 'Khách hàng & Nhân sự',
@@ -139,13 +143,22 @@ export const DashboardSidebar: React.FC<DashboardSidebarProps> = ({
         )}
       >
         <div className="flex items-center gap-2.5 min-w-0">
-          <div
-            className="w-8 h-8 rounded-lg flex items-center justify-center text-white font-semibold text-xs shrink-0 shadow-card"
-            style={{ backgroundColor: shop.accentColor || '#713F4B' }}
-            title={shop.name}
-          >
-            {shop.name.charAt(0)}
-          </div>
+          {shop.logoUrl ? (
+            <img
+              src={shop.logoUrl}
+              alt={shop.name}
+              title={shop.name}
+              className="w-8 h-8 rounded-lg object-cover shrink-0 border border-border-default shadow-card"
+            />
+          ) : (
+            <div
+              className="w-8 h-8 rounded-lg flex items-center justify-center text-white font-semibold text-xs shrink-0 shadow-card"
+              style={{ backgroundColor: shop.accentColor || '#713F4B' }}
+              title={shop.name}
+            >
+              {shop.name.charAt(0)}
+            </div>
+          )}
           {!isCollapsed && (
             <div className="min-w-0">
               <span className="font-semibold text-xs text-ink truncate block leading-tight">
@@ -216,7 +229,9 @@ export const DashboardSidebar: React.FC<DashboardSidebarProps> = ({
                 {s.name} ({s.plan})
               </option>
             ))}
-            <option value="__NEW_SHOP__">+ Mở cửa hàng mới...</option>
+            {currentRole !== 'SHOP_STAFF' && (
+              <option value="__NEW_SHOP__">+ Mở cửa hàng mới...</option>
+            )}
           </select>
         </div>
       )}

@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useOutletContext, useSearchParams } from 'react-router-dom';
 import { catalogApi, type CategoryDto, type ProductDto } from '@/domains/catalog';
-import type { Shop } from '@/shared/model/domain';
+import type { Shop } from '@/domains/tenant';
 import { FilterToolbar, PageHeader } from '@/shared/patterns';
 import { LoadingState, SegmentedControl, Select } from '@/shared/ui';
 import { StorefrontProductCard } from './StorefrontProductCard';
@@ -22,9 +22,17 @@ export const ProductListPage: React.FC = () => {
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
+    setCategoryId('ALL');
+  }, [shop.slug]);
+
+  useEffect(() => {
     const qParam = searchParams.get('q');
     if (qParam !== null) setSearch(qParam);
   }, [searchParams]);
+
+  useEffect(() => {
+    setCategoryId('ALL');
+  }, [shop.slug]);
 
   useEffect(() => {
     let active = true;
@@ -74,7 +82,13 @@ export const ProductListPage: React.FC = () => {
 
     const getMinPrice = (p: ProductDto) =>
       p.variants
-        .map((v) => v.rentalBasePrice ?? v.salePrice ?? 0)
+        .map((v) =>
+          mode === 'SALE'
+            ? (v.salePrice ?? Number.MAX_SAFE_INTEGER)
+            : mode === 'RENT'
+              ? (v.rentalBasePrice ?? Number.MAX_SAFE_INTEGER)
+              : (v.rentalBasePrice ?? v.salePrice ?? Number.MAX_SAFE_INTEGER)
+        )
         .sort((a, b) => a - b)[0] ?? 0;
 
     if (sortBy === 'PRICE_ASC') {

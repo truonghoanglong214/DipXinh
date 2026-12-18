@@ -17,7 +17,10 @@ import { PosSaleDrawer } from './PosSaleDrawer';
 
 export interface SaleOrdersTabProps {
   shopId: string;
+  shippingFee?: number;
+  freeShippingThreshold?: number | null;
   canCancelPaid?: boolean;
+  refreshKey?: number;
   isPosOpen?: boolean;
   onClosePos?: () => void;
   onOpenPos?: () => void;
@@ -34,7 +37,10 @@ const SALE_STATUS_CHIPS = [
 
 export const SaleOrdersTab: React.FC<SaleOrdersTabProps> = ({
   shopId,
+  shippingFee = 0,
+  freeShippingThreshold = null,
   canCancelPaid = true,
+  refreshKey = 0,
   isPosOpen = false,
   onClosePos,
   onOpenPos,
@@ -64,7 +70,7 @@ export const SaleOrdersTab: React.FC<SaleOrdersTabProps> = ({
 
   useEffect(() => {
     loadOrders();
-  }, [loadOrders]);
+  }, [loadOrders, refreshKey]);
 
   const filteredOrders = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -383,6 +389,8 @@ export const SaleOrdersTab: React.FC<SaleOrdersTabProps> = ({
       {onClosePos && (
         <PosSaleDrawer
           shopId={shopId}
+          shippingFee={shippingFee}
+          freeShippingThreshold={freeShippingThreshold}
           isOpen={isPosOpen}
           onClose={onClosePos}
           onCreated={(created) => setOrders((prev) => [created, ...prev])}

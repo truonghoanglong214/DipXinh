@@ -2,11 +2,12 @@ import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '@/shared/ui';
 import { HelpCircle, ArrowLeft, Home } from 'lucide-react';
-import { demoStore } from '@/devtools/demo-store';
+import { useAuth } from '@/domains/auth';
 
 export const NotFoundPage: React.FC = () => {
   const navigate = useNavigate();
-  const currentShop = demoStore.getCurrentShop();
+  const { user, shops } = useAuth();
+  const fallbackSlug = user?.currentShopSlug || shops[0]?.slug;
 
   return (
     <div className="min-h-screen bg-canvas flex items-center justify-center p-4">
@@ -27,8 +28,13 @@ export const NotFoundPage: React.FC = () => {
           <Button variant="outline" size="sm" leftIcon={<ArrowLeft className="w-3.5 h-3.5" />} onClick={() => navigate(-1)}>
             Quay Lại
           </Button>
-          <Button variant="primary" size="sm" leftIcon={<Home className="w-3.5 h-3.5" />} onClick={() => navigate(`/shop/${currentShop.slug}`)}>
-            Xem Cửa Hàng
+          <Button
+            variant="primary"
+            size="sm"
+            leftIcon={<Home className="w-3.5 h-3.5" />}
+            onClick={() => navigate(fallbackSlug ? `/shop/${fallbackSlug}` : '/')}
+          >
+            {fallbackSlug ? 'Xem Cửa Hàng' : 'Về Trang Chủ'}
           </Button>
         </div>
       </div>

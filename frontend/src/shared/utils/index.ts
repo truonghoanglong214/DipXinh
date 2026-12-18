@@ -15,4 +15,5 @@ export {
   formatDateTimeVi,
   formatTimeVi,
   formatCountdownMs,
+  getLocalDateString,
 } from './datetime';

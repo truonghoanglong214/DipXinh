@@ -1,33 +1,32 @@
-import { useEffect, useState } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { AppHeader } from '@/app/layouts/AppHeader';
+import { useAuth } from '@/domains/auth';
+import { mapBackendShopToShop } from '@/domains/tenant';
 import { MarketingHomePage } from '@/features/marketing/pages/MarketingHomePage';
-import { demoStore } from '@/devtools/demo-store';
 
 export default function App() {
-  const [, setStoreVersion] = useState(0);
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+  const { user, shops, isAuthenticated } = useAuth();
 
-  useEffect(() => {
-    const handleUpdate = () => setStoreVersion((v) => v + 1);
-    window.addEventListener('dipxinh_store_updated', handleUpdate);
-    return () => {
-      window.removeEventListener('dipxinh_store_updated', handleUpdate);
-    };
-  }, []);
-
-  const currentShop = demoStore.getCurrentShop();
+  const isPlatformAdmin = user?.role === 'ROLE_PLATFORM_ADMIN';
+  const rawShop = shops.find((s) => s.slug === user?.currentShopSlug) || shops[0] || null;
+  const currentShop = rawShop ? mapBackendShopToShop(rawShop) : null;
+  const dashboardTarget = isPlatformAdmin
+    ? '/platform'
+    : currentShop
+      ? `/dashboard/${currentShop.slug}`
+      : isAuthenticated
+        ? '/dashboard/select-shop'
+        : '/login';
+  const storefrontTarget = currentShop ? `/shop/${currentShop.slug}/products` : '/register';
 
   const viewParam = searchParams.get('view');
   if (viewParam === 'dashboard') {
-    return <Navigate to={`/dashboard/${currentShop.slug}`} replace />;
+    return <Navigate to={dashboardTarget} replace />;
   }
   if (viewParam === 'storefront') {
-    return <Navigate to={`/shop/${currentShop.slug}/products`} replace />;
-  }
-  if (viewParam === 'showcase') {
-    return <Navigate to="/showcase" replace />;
+    return <Navigate to={storefrontTarget} replace />;
   }
 
   return (
@@ -37,8 +36,8 @@ export default function App() {
       <main className="flex-1">
         <MarketingHomePage
           currentShop={currentShop}
-          onGoToStorefront={() => navigate(`/shop/${currentShop.slug}/products`)}
-          onGoToDashboard={() => navigate(`/dashboard/${currentShop.slug}`)}
+          onGoToStorefront={() => navigate(storefrontTarget)}
+          onGoToDashboard={() => navigate(dashboardTarget)}
           onOpenCreateShop={() => navigate('/register')}
         />
       </main>

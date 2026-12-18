@@ -1,17 +1,43 @@
-import type { StaffMember, UserRole as DomainRole } from '@/shared/model/domain';
-
 export type ShopLifecycleStatus = 'ACTIVE' | 'RESTRICTED' | 'SUSPENDED';
 export type SubscriptionStatus = 'TRIALING' | 'ACTIVE' | 'GRACE_PERIOD' | 'RESTRICTED' | 'SUSPENDED';
 export type RentalDurationMode = 'ROLLING_24H' | 'CALENDAR_SLOT';
+
+export interface Shop {
+  id: string;
+  name: string;
+  slug: string;
+  phone: string;
+  address: string;
+  plan: 'TRIAL' | 'STARTER' | 'GROWTH' | 'PRO';
+  trialEndsAt: string;
+  accentColor: string;
+  logoUrl?: string;
+  bannerUrl?: string;
+  description: string;
+  status?: ShopLifecycleStatus;
+  timeZone?: string;
+  businessHours?: string;
+  postReturnBufferHours?: number;
+  lateReturnGraceMinutes?: number;
+  shippingFee?: number;
+  freeShippingThreshold?: number | null;
+}
 
 export interface BackendShopResponse {
   id: string;
   slug: string;
   name: string;
   status: ShopLifecycleStatus;
-  ownerUserId: string;
+  ownerUserId?: string;
   roleCode?: 'OWNER' | 'MANAGER' | 'STAFF';
-  createdAt: string;
+  createdAt?: string;
+  timeZone?: string;
+  storefrontTheme?: string;
+  businessHours?: string;
+  postReturnBufferHours?: number;
+  lateReturnGraceMinutes?: number;
+  shippingFee?: number;
+  freeShippingThreshold?: number | null;
 }
 
 export interface CreateShopDto {
@@ -30,18 +56,6 @@ export interface ShopSettingsDto {
   lateReturnGraceMinutes: number;
   shippingFee: number;
   freeShippingThreshold: number | null;
-  // Optional UI convenience fields
-  phone?: string;
-  address?: string;
-  description?: string;
-  accentColor?: string;
-  businessHoursOpen?: string;
-  businessHoursClose?: string;
-  fittingSlotMinutes?: number;
-  fittingCapacity?: number;
-  bankAccountName?: string;
-  bankAccountNumber?: string;
-  bankName?: string;
 }
 
 export interface SubscriptionQuotaSummary {
@@ -81,3 +95,34 @@ export interface ShopMemberItem {
 }
 
 export type TenantMember = ShopMemberItem;
+
+export function mapBackendShopToShop(bShop: BackendShopResponse): Shop {
+  let theme: Record<string, string> = {};
+  if (bShop.storefrontTheme) {
+    try {
+      theme = JSON.parse(bShop.storefrontTheme) as Record<string, string>;
+    } catch {
+      theme = {};
+    }
+  }
+  return {
+    id: bShop.id,
+    name: bShop.name,
+    slug: bShop.slug,
+    phone: theme.phone || '',
+    address: theme.address || '',
+    plan: 'TRIAL',
+    trialEndsAt: bShop.createdAt || new Date().toISOString(),
+    accentColor: theme.accentColor || theme.primaryColor || '#713F4B',
+    logoUrl: theme.logoUrl,
+    bannerUrl: theme.bannerUrl,
+    description: theme.description || 'Cửa hàng cho thuê & bán trang phục trên nền tảng DịpXinh.',
+    status: bShop.status,
+    timeZone: bShop.timeZone,
+    businessHours: bShop.businessHours,
+    postReturnBufferHours: bShop.postReturnBufferHours,
+    lateReturnGraceMinutes: bShop.lateReturnGraceMinutes,
+    shippingFee: bShop.shippingFee,
+    freeShippingThreshold: bShop.freeShippingThreshold,
+  };
+}

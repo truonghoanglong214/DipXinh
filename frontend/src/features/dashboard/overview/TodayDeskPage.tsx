@@ -20,10 +20,12 @@ import {
   type FittingAppointmentDto,
   type RentalOrderDto,
 } from '@/domains/rental';
-import type { Shop, UserRole as DomainRole } from '@/shared/model/domain';
+import type { DomainRole } from '@/domains/auth';
+import { reportingApi } from '@/domains/reporting';
+import type { Shop } from '@/domains/tenant';
 import { PageHeader } from '@/shared/patterns';
 import { Badge, Button, Card, CardContent, DataTable, Tabs, type DataTableColumn } from '@/shared/ui';
-import { formatDateTimeVi, formatTimeVi, formatVnd } from '@/shared/utils';
+import { formatDateTimeVi, formatTimeVi, formatVnd, getLocalDateString } from '@/shared/utils';
 import { RentalOrderDetailDrawer } from '../orders/RentalOrderDetailDrawer';
 import { WalkInPosDrawer } from '../orders/WalkInPosDrawer';
 
@@ -44,6 +46,7 @@ export const TodayDeskPage: React.FC = () => {
     name?: string;
     phone?: string;
     email?: string;
+    variantId?: string;
   } | null>(null);
 
   const isStaffOnly = currentRole === 'SHOP_STAFF';
@@ -51,10 +54,11 @@ export const TodayDeskPage: React.FC = () => {
   const loadOrders = useCallback(async () => {
     setIsLoading(true);
     try {
-      const today = new Date().toISOString().slice(0, 10);
+      const today = getLocalDateString();
       const [data, fits] = await Promise.all([
         bookingApi.listOrders(shop.id),
         fittingApi.listShopFittings(shop.id, today).catch(() => []),
+        reportingApi.getTodayDesk(shop.id).catch(() => null),
       ]);
       setOrders(data);
       setTodayFittings(fits);
@@ -335,6 +339,7 @@ export const TodayDeskPage: React.FC = () => {
                             name: fit.customer?.contactName,
                             phone: fit.customer?.contactPhone || undefined,
                             email: fit.customer?.contactEmail || undefined,
+                            variantId: fit.items?.[0]?.variantId,
                           });
                           setIsWalkInOpen(true);
                         }}

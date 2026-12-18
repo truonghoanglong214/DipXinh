@@ -57,9 +57,9 @@ export function ForgotPasswordPage() {
                 <CheckCircle2 className="w-6 h-6" />
               </div>
               <div className="space-y-1">
-                <h2 className="font-semibold text-ink text-sm">Đã gửi hướng dẫn khôi phục</h2>
+                <h2 className="font-semibold text-ink text-sm">Đã gửi email khôi phục</h2>
                 <p className="text-xs text-ink-muted leading-relaxed">
-                  Nếu email <strong className="text-ink">{email}</strong> tồn tại trên hệ thống, bạn sẽ nhận được hướng dẫn trong ít phút.
+                  Nếu email <strong className="text-ink">{email}</strong> tồn tại trên hệ thống, bạn sẽ nhận được liên kết đặt lại mật khẩu qua email trong ít phút.
                 </p>
               </div>
               <Link to="/login" className="inline-block pt-2">

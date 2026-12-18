@@ -11,13 +11,13 @@ import {
 } from 'lucide-react';
 import { catalogApi, type ProductDto } from '@/domains/catalog';
 import {
+  ApiClientError,
   fittingApi,
   type FittingAppointmentDto,
   type FittingSlotDto,
   type FittingSlotsDayDto,
 } from '@/domains/rental';
-import { ApiClientError } from '@/shared/http';
-import type { Shop } from '@/shared/model/domain';
+import type { Shop } from '@/domains/tenant';
 import {
   Badge,
   Button,
@@ -79,24 +79,37 @@ export const FittingBookingPage: React.FC = () => {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [bookedConfirmation, setBookedConfirmation] = useState<FittingAppointmentDto | null>(null);
 
-  const loadSlots = useCallback(async () => {
-    setIsLoadingSlots(true);
-    try {
-      const data = await fittingApi.getStorefrontSlots(shop.slug, selectedDate);
-      setSlotsData(data);
-    } catch (err) {
-      toast.error('Không thể tải khung giờ thử đồ', {
-        description: err instanceof Error ? err.message : undefined,
-      });
-    } finally {
-      setIsLoadingSlots(false);
-    }
-  }, [selectedDate, shop.slug, toast]);
+  const loadSlots = useCallback(
+    async (signal?: AbortSignal) => {
+      setIsLoadingSlots(true);
+      try {
+        const data = await fittingApi.getStorefrontSlots(shop.slug, selectedDate, signal);
+        setSlotsData(data);
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        toast.error('Không thể tải khung giờ thử đồ', {
+          description: err instanceof Error ? err.message : undefined,
+        });
+      } finally {
+        if (!signal?.aborted) {
+          setIsLoadingSlots(false);
+        }
+      }
+    },
+    [selectedDate, shop.slug, toast]
+  );
 
   useEffect(() => {
+    const controller = new AbortController();
     setSelectedSlot(null);
-    loadSlots();
+    loadSlots(controller.signal);
+    return () => controller.abort();
   }, [loadSlots]);
+
+  useEffect(() => {
+    const pre = searchParams.get('variantId');
+    setSelectedVariantIds(pre ? [pre] : []);
+  }, [searchParams, shop.slug]);
 
   useEffect(() => {
     catalogApi

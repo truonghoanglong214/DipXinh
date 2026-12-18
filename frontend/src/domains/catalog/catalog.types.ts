@@ -79,12 +79,11 @@ export interface InventoryMovementDto {
   id: string;
   shopId: string;
   variantId: string;
-  stockType: 'RENTAL' | 'SALE' | string;
   movementType: string;
   quantityDelta: number;
   reason?: string;
   actorUserId?: string;
-  createdAt: string;
+  recordedAt: string;
 }
 
 export interface VariantRentalAvailabilityDto {
@@ -110,6 +109,85 @@ export interface ProductRentalAvailabilityDto {
   postReturnBufferHours: number;
   rentalDays: number;
   variants: VariantRentalAvailabilityDto[];
+}
+
+export type RentalUnitCondition =
+  | 'READY'
+  | 'OUT'
+  | 'CLEANING'
+  | 'ALTERATION'
+  | 'MAINTENANCE'
+  | 'OUT_OF_SERVICE';
+
+export interface RentalUnitDto {
+  id: string;
+  shopId: string;
+  variantId: string;
+  productTitle: string;
+  variantSku: string;
+  sizeLabel?: string | null;
+  colorLabel?: string | null;
+  unitCode: string;
+  qrToken: string;
+  physicalCondition: RentalUnitCondition;
+  actualReadyAt?: string | null;
+  activeOrderId?: string | null;
+  activeOrderCode?: string | null;
+  activeCustomerName?: string | null;
+  activePickupAt?: string | null;
+  activeReturnDueAt?: string | null;
+}
+
+export interface UnitBusyBlockDto {
+  type: 'OUT' | 'CLEANING' | 'MAINTENANCE' | 'ALTERATION' | 'OUT_OF_SERVICE' | string;
+  startAt: string;
+  endAt: string;
+  orderId?: string | null;
+  orderCode?: string | null;
+  customerName?: string | null;
+}
+
+export interface RentalUnitScheduleRowDto {
+  unitId: string;
+  variantId: string;
+  productTitle: string;
+  variantSku: string;
+  sizeLabel?: string | null;
+  colorLabel?: string | null;
+  unitCode: string;
+  physicalCondition: RentalUnitCondition;
+  actualReadyAt?: string | null;
+  activeOrderId?: string | null;
+  activeOrderCode?: string | null;
+  activeCustomerName?: string | null;
+  activePickupAt?: string | null;
+  activeReturnDueAt?: string | null;
+  busyBlocks: UnitBusyBlockDto[];
+}
+
+export interface RentalUnitScheduleResponseDto {
+  from: string;
+  to: string;
+  units: RentalUnitScheduleRowDto[];
+}
+
+export interface StorefrontDayAvailabilityDto {
+  date: string;
+  availableQuantity: number;
+  bookedQuantity: number;
+}
+
+export interface StorefrontVariantCalendarDto {
+  variantId: string;
+  usableQuantity: number;
+  days: StorefrontDayAvailabilityDto[];
+}
+
+export interface ProductRentalCalendarDto {
+  productId: string;
+  from: string;
+  to: string;
+  variants: StorefrontVariantCalendarDto[];
 }
 
 export interface CreateVariantPayload {
