@@ -18,16 +18,49 @@ public interface SpringDataRentalOrderRepository extends JpaRepository<RentalOrd
 
     Optional<RentalOrderEntity> findByShopIdAndId(UUID shopId, UUID id);
 
+    Optional<RentalOrderEntity> findByShopIdAndPublicCodeIgnoreCase(UUID shopId, String publicCode);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT o FROM RentalOrderEntity o WHERE o.id = :id")
+    Optional<RentalOrderEntity> findForUpdateById(@Param("id") UUID id);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT o FROM RentalOrderEntity o WHERE o.shopId = :shopId AND o.id = :id")
     Optional<RentalOrderEntity> findForUpdateByShopIdAndId(@Param("shopId") UUID shopId, @Param("id") UUID id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT o FROM RentalOrderEntity o WHERE o.shopId = :shopId AND UPPER(o.publicCode) = UPPER(:publicCode)")
+    Optional<RentalOrderEntity> findForUpdateByShopIdAndPublicCodeIgnoreCase(
+        @Param("shopId") UUID shopId,
+        @Param("publicCode") String publicCode
+    );
+
+    @Query("""
+        SELECT COUNT(o)
+        FROM RentalOrderEntity o
+        JOIN CustomerProfileEntity c
+          ON c.shopId = o.shopId AND c.id = o.customerId
+        WHERE o.shopId = :shopId
+          AND c.normalizedPhone = :normalizedPhone
+          AND o.status = com.dipxinh.booking.internal.domain.RentalOrderStatus.PENDING_PAYMENT
+          AND (
+            o.holdStage = com.dipxinh.booking.internal.domain.RentalHoldStage.AWAITING_VERIFICATION
+            OR (o.holdExpiresAt IS NOT NULL AND o.holdExpiresAt > :now)
+          )
+        """)
+    long countActivePendingByShopIdAndNormalizedPhone(
+        @Param("shopId") UUID shopId,
+        @Param("normalizedPhone") String normalizedPhone,
+        @Param("now") Instant now
+    );
 
     @Modifying
     @Query("""
         UPDATE RentalOrderEntity o
         SET o.status = com.dipxinh.booking.internal.domain.RentalOrderStatus.EXPIRED,
             o.holdStage = com.dipxinh.booking.internal.domain.RentalHoldStage.RELEASED,
-            o.blockEndAt = :now
+            o.blockEndAt = :now,
+            o.version = o.version + 1
         WHERE o.shopId = :shopId
           AND o.status = com.dipxinh.booking.internal.domain.RentalOrderStatus.PENDING_PAYMENT
           AND o.holdStage = com.dipxinh.booking.internal.domain.RentalHoldStage.AWAITING_TRANSFER
@@ -35,6 +68,20 @@ public interface SpringDataRentalOrderRepository extends JpaRepository<RentalOrd
           AND o.holdExpiresAt <= :now
         """)
     int expireStaleHolds(@Param("shopId") UUID shopId, @Param("now") Instant now);
+
+    @Modifying
+    @Query("""
+        UPDATE RentalOrderEntity o
+        SET o.status = com.dipxinh.booking.internal.domain.RentalOrderStatus.EXPIRED,
+            o.holdStage = com.dipxinh.booking.internal.domain.RentalHoldStage.RELEASED,
+            o.blockEndAt = :now,
+            o.version = o.version + 1
+        WHERE o.status = com.dipxinh.booking.internal.domain.RentalOrderStatus.PENDING_PAYMENT
+          AND o.holdStage = com.dipxinh.booking.internal.domain.RentalHoldStage.AWAITING_TRANSFER
+          AND o.holdExpiresAt IS NOT NULL
+          AND o.holdExpiresAt <= :now
+        """)
+    int expireAllStaleHolds(@Param("now") Instant now);
 
     List<RentalOrderEntity> findAllByShopIdOrderByCreatedAtDesc(UUID shopId);
 

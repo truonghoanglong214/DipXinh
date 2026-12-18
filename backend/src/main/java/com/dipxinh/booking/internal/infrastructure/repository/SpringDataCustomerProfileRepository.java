@@ -15,6 +15,13 @@ public interface SpringDataCustomerProfileRepository extends JpaRepository<Custo
 
     Optional<CustomerProfileEntity> findFirstByShopIdAndContactPhone(UUID shopId, String contactPhone);
 
+    Optional<CustomerProfileEntity> findFirstByShopIdAndNormalizedPhone(UUID shopId, String normalizedPhone);
+
+    Optional<CustomerProfileEntity> findFirstByShopIdAndNormalizedPhoneAndUserIdIsNull(
+        UUID shopId,
+        String normalizedPhone
+    );
+
     List<CustomerProfileEntity> findAllByUserId(UUID userId);
 
     @Query("""

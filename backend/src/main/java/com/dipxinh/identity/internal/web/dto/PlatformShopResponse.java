@@ -14,6 +14,8 @@ public record PlatformShopResponse(
     String ownerEmail,
     String ownerDisplayName,
     String planCode,
+    String subscriptionStatus,
+    Instant subscriptionEndsAt,
     long staffUsed,
     int staffLimit,
     long productUsed,

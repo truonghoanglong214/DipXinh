@@ -95,7 +95,8 @@ public class DefaultShopDirectory implements ShopDirectory {
             settings.freeShippingThreshold(),
             settings.bankAccountInfo(),
             settings.businessHours(),
-            settings.timeZone()
+            settings.timeZone(),
+            settings.storefrontTheme()
         );
     }
 

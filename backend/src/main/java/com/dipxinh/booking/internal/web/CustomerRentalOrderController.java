@@ -45,4 +45,14 @@ public class CustomerRentalOrderController {
     ) {
         return ResponseEntity.ok(rentalBookingService.reportTransfer(orderId, principal.userId(), request));
     }
+
+    @PostMapping("/{orderId}/cancel")
+    public ResponseEntity<RentalOrderResponse> cancelMyOrder(
+        @PathVariable UUID orderId,
+        @AuthenticationPrincipal AuthenticatedUser principal,
+        @RequestBody(required = false) java.util.Map<String, String> body
+    ) {
+        String reason = body != null ? body.get("reason") : null;
+        return ResponseEntity.ok(rentalBookingService.cancelMyPendingOrder(orderId, principal.userId(), reason));
+    }
 }

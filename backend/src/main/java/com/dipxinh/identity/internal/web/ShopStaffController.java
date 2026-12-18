@@ -43,7 +43,7 @@ public class ShopStaffController {
         @PathVariable UUID shopId,
         @PathVariable UUID memberId,
         @AuthenticationPrincipal UserPrincipal principal,
-        @RequestBody UpdateMemberRequest request
+        @Valid @RequestBody UpdateMemberRequest request
     ) {
         var updated = shopStaffService.updateMember(
             shopId,
@@ -106,6 +106,7 @@ public class ShopStaffController {
             shop.status(),
             shop.ownerUserId(),
             result.roleCode(),
+            null,
             shop.createdAt()
         ));
     }

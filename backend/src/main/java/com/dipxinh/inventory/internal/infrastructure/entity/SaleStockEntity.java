@@ -44,7 +44,10 @@ public class SaleStockEntity {
     }
 
     public void release(int count) {
-        this.quantityReserved = Math.max(0, this.quantityReserved - count);
+        if (count > this.quantityReserved) {
+            throw new IllegalStateException("Cannot release more than currently reserved quantity");
+        }
+        this.quantityReserved -= count;
     }
 
     public SaleStockId getId() { return id; }

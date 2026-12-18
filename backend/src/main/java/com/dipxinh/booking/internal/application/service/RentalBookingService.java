@@ -1,5 +1,6 @@
 package com.dipxinh.booking.internal.application.service;
 
+import com.dipxinh.booking.api.CustomerDirectoryApi;
 import com.dipxinh.booking.internal.domain.OrderChannel;
 import com.dipxinh.booking.internal.domain.RentalHoldStage;
 import com.dipxinh.booking.internal.domain.RentalOrderStatus;
@@ -19,11 +20,20 @@ import com.dipxinh.identity.api.ShopDirectory;
 import com.dipxinh.identity.api.ShopRoleCode;
 import com.dipxinh.identity.api.TenantGuard;
 import com.dipxinh.inventory.api.RentalStockApi;
+import com.dipxinh.notification.api.EmailOutboxApi;
 import com.dipxinh.notification.api.ShopNotificationApi;
 import com.dipxinh.shared.exception.BusinessRuleException;
 import com.dipxinh.shared.exception.ConflictException;
+import com.dipxinh.shared.exception.ExpiredHoldException;
 import com.dipxinh.shared.exception.ForbiddenException;
 import com.dipxinh.shared.exception.ResourceNotFoundException;
+import com.dipxinh.shared.exception.TooManyRequestsException;
+import com.dipxinh.shared.util.BankAccountUtils;
+import com.dipxinh.shared.util.PhoneNormalizer;
+import com.dipxinh.shared.util.SlidingWindowIpRateLimiter;
+import com.dipxinh.shared.util.TrackingTokenUtils;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.core.type.TypeReference;
@@ -44,9 +54,12 @@ import java.util.stream.Collectors;
 public class RentalBookingService {
 
     private static final int HOLD_MINUTES = 15;
+    private static final int MAX_PENDING_ORDERS_PER_PHONE = 2;
     private static final long FREE_CANCEL_HOURS_BEFORE_PICKUP = 48L;
     private static final String CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     private static final SecureRandom RANDOM = new SecureRandom();
+    private final SlidingWindowIpRateLimiter guestRateLimiter =
+        new SlidingWindowIpRateLimiter(15, Duration.ofMinutes(10));
 
     private record OrderLineSpec(UUID variantId, int quantity) {}
 
@@ -74,12 +87,15 @@ public class RentalBookingService {
     private final RentalStockApi rentalStockApi;
     private final RentalFinanceApi rentalFinanceApi;
     private final ShopNotificationApi shopNotificationApi;
+    private final EmailOutboxApi emailOutboxApi;
+    private final CustomerDirectoryApi customerDirectoryApi;
     private final SpringDataCustomerProfileRepository customerRepo;
     private final SpringDataRentalOrderRepository orderRepo;
     private final SpringDataRentalOrderItemRepository itemRepo;
     private final SpringDataOrderIdempotencyKeyRepository idempotencyRepo;
     private final ObjectMapper objectMapper;
     private final Clock clock;
+    private final String publicUrl;
 
     public RentalBookingService(
         ShopDirectory shopDirectory,
@@ -88,12 +104,15 @@ public class RentalBookingService {
         RentalStockApi rentalStockApi,
         RentalFinanceApi rentalFinanceApi,
         ShopNotificationApi shopNotificationApi,
+        EmailOutboxApi emailOutboxApi,
+        CustomerDirectoryApi customerDirectoryApi,
         SpringDataCustomerProfileRepository customerRepo,
         SpringDataRentalOrderRepository orderRepo,
         SpringDataRentalOrderItemRepository itemRepo,
         SpringDataOrderIdempotencyKeyRepository idempotencyRepo,
         ObjectMapper objectMapper,
-        Clock clock
+        Clock clock,
+        @Value("${app.public-url:http://localhost:5173}") String publicUrl
     ) {
         this.shopDirectory = shopDirectory;
         this.tenantGuard = tenantGuard;
@@ -101,12 +120,15 @@ public class RentalBookingService {
         this.rentalStockApi = rentalStockApi;
         this.rentalFinanceApi = rentalFinanceApi;
         this.shopNotificationApi = shopNotificationApi;
+        this.emailOutboxApi = emailOutboxApi;
+        this.customerDirectoryApi = customerDirectoryApi;
         this.customerRepo = customerRepo;
         this.orderRepo = orderRepo;
         this.itemRepo = itemRepo;
         this.idempotencyRepo = idempotencyRepo;
         this.objectMapper = objectMapper;
         this.clock = clock;
+        this.publicUrl = publicUrl != null ? publicUrl.replaceAll("/+$", "") : "http://localhost:5173";
     }
 
     @Transactional
@@ -116,21 +138,72 @@ public class RentalBookingService {
         CreateStorefrontRentalOrderRequest request,
         String idempotencyKey
     ) {
+        return createStorefrontOrder(shopSlug, userId, request, idempotencyKey, null);
+    }
+
+    @Transactional
+    public RentalOrderResponse createStorefrontOrder(
+        String shopSlug,
+        UUID userId,
+        CreateStorefrontRentalOrderRequest request,
+        String idempotencyKey,
+        String clientIp
+    ) {
         ShopDirectory.ShopOperationalInfo shop = shopDirectory.findActiveStorefrontOperationalBySlug(shopSlug)
             .orElseThrow(() -> new ResourceNotFoundException("SHOP_NOT_FOUND", "Không tìm thấy cửa hàng"));
 
-        Optional<RentalOrderResponse> replay = findIdempotentOrder(shop.id(), "CREATE_STOREFRONT", idempotencyKey, shop);
+        Optional<RentalOrderResponse> replay = findIdempotentOrder(shop.id(), "CREATE_STOREFRONT", idempotencyKey, userId, null, shop);
         if (replay.isPresent()) {
             return replay.get();
         }
 
-        CustomerProfileEntity customer = resolveOrCreateStorefrontCustomer(
-            shop.id(),
-            userId,
-            request.customerName(),
-            request.customerEmail(),
-            request.customerPhone()
-        );
+        if (Boolean.FALSE.equals(request.acceptedTerms())) {
+            throw new BusinessRuleException("TERMS_NOT_ACCEPTED", "Vui lòng đồng ý điều khoản thuê và chính sách tiền cọc trước khi đặt đơn.");
+        }
+        if (!PhoneNormalizer.isValidVnPhone(request.customerPhone())) {
+            throw new BusinessRuleException("INVALID_PHONE_NUMBER", "Số điện thoại không hợp lệ (cần 9–11 chữ số, bắt đầu bằng 0 hoặc +84).");
+        }
+        if (!BankAccountUtils.isConfigured(objectMapper, shop.bankAccountInfo())) {
+            throw new BusinessRuleException(
+                "SHOP_BANK_NOT_CONFIGURED",
+                "Cửa hàng chưa cấu hình tài khoản ngân hàng nhận cọc online. Vui lòng liên hệ trực tiếp cửa hàng."
+            );
+        }
+
+        Instant now = Instant.now(clock);
+        if (userId == null) {
+            guestRateLimiter.enforce(
+                clientIp,
+                now,
+                "TOO_MANY_RENTAL_REQUESTS",
+                "Bạn thao tác quá nhanh, vui lòng thử lại sau ít phút."
+            );
+        }
+
+        String normalizedPhone = PhoneNormalizer.normalize(request.customerPhone());
+        long activePendingCount = orderRepo.countActivePendingByShopIdAndNormalizedPhone(shop.id(), normalizedPhone, now);
+        if (activePendingCount >= MAX_PENDING_ORDERS_PER_PHONE) {
+            throw new TooManyRequestsException(
+                "TOO_MANY_PENDING_ORDERS",
+                "Số điện thoại này đang có " + activePendingCount + " đơn thuê chờ thanh toán tại cửa hàng. Vui lòng hoàn tất hoặc hủy đơn cũ trước khi đặt thêm."
+            );
+        }
+
+        CustomerDirectoryApi.CustomerInfo customerInfo = userId != null
+            ? customerDirectoryApi.findOrCreateStorefrontCustomer(
+                shop.id(),
+                userId,
+                request.customerName(),
+                request.customerPhone(),
+                request.customerEmail()
+            )
+            : customerDirectoryApi.findOrCreateGuestCustomer(
+                shop.id(),
+                request.customerName(),
+                request.customerPhone(),
+                request.customerEmail()
+            );
+        CustomerProfileEntity customer = loadCustomer(customerInfo.id());
 
         List<OrderLineSpec> lines = request.items().stream()
             .map(i -> new OrderLineSpec(i.variantId(), i.quantity()))
@@ -157,7 +230,7 @@ public class RentalBookingService {
             idempotencyKey
         );
 
-        recordIdempotencyKey(shop.id(), "CREATE_STOREFRONT", idempotencyKey, created.id());
+        recordIdempotencyKey(shop.id(), "CREATE_STOREFRONT", idempotencyKey, created.id(), userId, created.id());
         shopNotificationApi.notifyShopStaff(
             shop.id(),
             "RENTAL_ORDER_CREATED",
@@ -183,17 +256,18 @@ public class RentalBookingService {
         tenantGuard.requireRole(shopId, actorUserId, ShopRoleCode.STAFF);
 
         ShopDirectory.ShopOperationalInfo shop = loadShopOperationalInfo(shopId);
-        Optional<RentalOrderResponse> replay = findIdempotentOrder(shopId, "CREATE_WALK_IN", idempotencyKey, shop);
+        Optional<RentalOrderResponse> replay = findIdempotentOrder(shopId, "CREATE_WALK_IN", idempotencyKey, actorUserId, null, shop);
         if (replay.isPresent()) {
             return replay.get();
         }
 
-        CustomerProfileEntity customer = resolveOrCreateWalkInCustomer(
+        CustomerDirectoryApi.CustomerInfo customerInfo = customerDirectoryApi.findOrCreateWalkInCustomer(
             shopId,
             request.customerName(),
-            request.customerEmail(),
-            request.customerPhone()
+            request.customerPhone(),
+            request.customerEmail()
         );
+        CustomerProfileEntity customer = loadCustomer(customerInfo.id());
 
         List<OrderLineSpec> lines = request.items().stream()
             .map(i -> new OrderLineSpec(i.variantId(), i.quantity()))
@@ -220,13 +294,13 @@ public class RentalBookingService {
             idempotencyKey
         );
 
-        recordIdempotencyKey(shopId, "CREATE_WALK_IN", idempotencyKey, created.id());
+        recordIdempotencyKey(shopId, "CREATE_WALK_IN", idempotencyKey, created.id(), actorUserId, created.id());
         return created;
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = ExpiredHoldException.class)
     public RentalOrderResponse reportTransfer(UUID orderId, UUID userId, ReportTransferRequest request) {
-        RentalOrderEntity order = orderRepo.findById(orderId)
+        RentalOrderEntity order = orderRepo.findForUpdateById(orderId)
             .orElseThrow(() -> new ResourceNotFoundException("ORDER_NOT_FOUND", "Không tìm thấy đơn thuê"));
 
         CustomerProfileEntity customer = customerRepo.findById(order.getCustomerId())
@@ -237,6 +311,80 @@ public class RentalBookingService {
         }
 
         ShopDirectory.ShopOperationalInfo shop = loadShopOperationalInfo(order.getShopId());
+        String proofRef = request != null && request.transferProofRef() != null
+            ? request.transferProofRef().trim()
+            : null;
+        return reportTransferCore(order, customer, shop, proofRef);
+    }
+
+    @Transactional(readOnly = true)
+    public RentalOrderResponse trackPublicOrder(String shopSlug, PublicTrackOrderRequest request) {
+        ShopDirectory.ShopOperationalInfo shop = shopDirectory.findActiveStorefrontOperationalBySlug(shopSlug)
+            .orElseThrow(() -> new ResourceNotFoundException("SHOP_NOT_FOUND", "Không tìm thấy cửa hàng"));
+        RentalOrderEntity order = orderRepo.findByShopIdAndPublicCodeIgnoreCase(shop.id(), request.publicCode().trim())
+            .orElseThrow(() -> new ResourceNotFoundException("ORDER_NOT_FOUND", "Không tìm thấy đơn thuê khớp với thông tin đã nhập"));
+        CustomerProfileEntity customer = loadCustomer(order.getCustomerId());
+        verifyPublicOrderAccess(order, customer, request.customerPhone(), request.trackingToken());
+        return toResponse(order, customer, shop);
+    }
+
+    @Transactional(noRollbackFor = ExpiredHoldException.class)
+    public RentalOrderResponse reportPublicTransfer(String shopSlug, String publicCode, PublicReportTransferRequest request) {
+        ShopDirectory.ShopOperationalInfo shop = shopDirectory.findActiveStorefrontOperationalBySlug(shopSlug)
+            .orElseThrow(() -> new ResourceNotFoundException("SHOP_NOT_FOUND", "Không tìm thấy cửa hàng"));
+        RentalOrderEntity order = orderRepo.findForUpdateByShopIdAndPublicCodeIgnoreCase(shop.id(), publicCode.trim())
+            .orElseThrow(() -> new ResourceNotFoundException("ORDER_NOT_FOUND", "Không tìm thấy đơn thuê khớp với thông tin đã nhập"));
+        CustomerProfileEntity customer = loadCustomer(order.getCustomerId());
+        verifyPublicOrderAccess(
+            order,
+            customer,
+            request != null ? request.customerPhone() : null,
+            request != null ? request.trackingToken() : null
+        );
+        String proofRef = request != null && request.transferProofRef() != null
+            ? request.transferProofRef().trim()
+            : null;
+        return reportTransferCore(order, customer, shop, proofRef);
+    }
+
+    @Transactional
+    public RentalOrderResponse cancelPublicPendingOrder(String shopSlug, String publicCode, PublicCancelOrderRequest request) {
+        ShopDirectory.ShopOperationalInfo shop = shopDirectory.findActiveStorefrontOperationalBySlug(shopSlug)
+            .orElseThrow(() -> new ResourceNotFoundException("SHOP_NOT_FOUND", "Không tìm thấy cửa hàng"));
+        RentalOrderEntity order = orderRepo.findForUpdateByShopIdAndPublicCodeIgnoreCase(shop.id(), publicCode.trim())
+            .orElseThrow(() -> new ResourceNotFoundException("ORDER_NOT_FOUND", "Không tìm thấy đơn thuê khớp với thông tin đã nhập"));
+        CustomerProfileEntity customer = loadCustomer(order.getCustomerId());
+        verifyPublicOrderAccess(
+            order,
+            customer,
+            request != null ? request.customerPhone() : null,
+            request != null ? request.trackingToken() : null
+        );
+        String reason = request != null && request.reason() != null && !request.reason().isBlank()
+            ? request.reason().trim()
+            : "Khách tự hủy đơn chờ thanh toán";
+        return cancelPendingOrderCore(order, customer, shop, reason);
+    }
+
+    @Transactional
+    public RentalOrderResponse cancelMyPendingOrder(UUID orderId, UUID userId, String reason) {
+        RentalOrderEntity order = orderRepo.findForUpdateById(orderId)
+            .orElseThrow(() -> new ResourceNotFoundException("ORDER_NOT_FOUND", "Không tìm thấy đơn thuê"));
+        CustomerProfileEntity customer = loadCustomer(order.getCustomerId());
+        if (!Objects.equals(customer.getUserId(), userId)) {
+            throw new ForbiddenException("FORBIDDEN_ORDER_ACCESS", "Bạn không có quyền thao tác trên đơn thuê này");
+        }
+        ShopDirectory.ShopOperationalInfo shop = loadShopOperationalInfo(order.getShopId());
+        String finalReason = reason != null && !reason.isBlank() ? reason.trim() : "Khách tự hủy đơn chờ thanh toán";
+        return cancelPendingOrderCore(order, customer, shop, finalReason);
+    }
+
+    private RentalOrderResponse reportTransferCore(
+        RentalOrderEntity order,
+        CustomerProfileEntity customer,
+        ShopDirectory.ShopOperationalInfo shop,
+        String proofRef
+    ) {
         Instant now = Instant.now(clock);
 
         if (order.getStatus() == RentalOrderStatus.PENDING_PAYMENT && order.getHoldStage() == RentalHoldStage.AWAITING_VERIFICATION) {
@@ -248,12 +396,11 @@ public class RentalBookingService {
         }
 
         if (order.getHoldExpiresAt() != null && !now.isBefore(order.getHoldExpiresAt())) {
-            throw new BusinessRuleException("HOLD_EXPIRED", "Thời gian giữ chỗ 15 phút đã hết hạn, vui lòng đặt lại đơn mới");
+            order.expire(now);
+            orderRepo.save(order);
+            throw new ExpiredHoldException("Thời gian giữ chỗ 15 phút đã hết hạn, vui lòng đặt lại đơn mới");
         }
 
-        String proofRef = request != null && request.transferProofRef() != null
-            ? request.transferProofRef().trim()
-            : null;
         order.reportTransfer(proofRef, now);
         RentalOrderEntity saved = orderRepo.save(order);
         shopNotificationApi.notifyShopStaff(
@@ -271,7 +418,42 @@ public class RentalBookingService {
         return toResponse(saved, customer, shop);
     }
 
-    @Transactional
+    private RentalOrderResponse cancelPendingOrderCore(
+        RentalOrderEntity order,
+        CustomerProfileEntity customer,
+        ShopDirectory.ShopOperationalInfo shop,
+        String reason
+    ) {
+        if (order.getStatus() != RentalOrderStatus.PENDING_PAYMENT) {
+            throw new ConflictException(
+                "INVALID_ORDER_STATE",
+                "Chỉ có thể tự hủy đơn khi đang ở trạng thái chờ thanh toán cọc."
+            );
+        }
+        Instant now = Instant.now(clock);
+        order.cancel(reason, now);
+        RentalOrderEntity saved = orderRepo.save(order);
+        return toResponse(saved, customer, shop);
+    }
+
+    private void verifyPublicOrderAccess(
+        RentalOrderEntity order,
+        CustomerProfileEntity customer,
+        String customerPhone,
+        String trackingToken
+    ) {
+        boolean tokenMatch = TrackingTokenUtils.matchesHash(trackingToken, order.getTrackingTokenHash());
+        String normInputPhone = PhoneNormalizer.normalize(customerPhone);
+        String normCustomerPhone = customer.getNormalizedPhone() != null
+            ? customer.getNormalizedPhone()
+            : PhoneNormalizer.normalize(customer.getContactPhone());
+        boolean phoneMatch = normInputPhone != null && normInputPhone.equals(normCustomerPhone);
+        if (!tokenMatch && !phoneMatch) {
+            throw new ResourceNotFoundException("ORDER_NOT_FOUND", "Không tìm thấy đơn thuê khớp với thông tin đã nhập");
+        }
+    }
+
+    @Transactional(noRollbackFor = ExpiredHoldException.class)
     public RentalOrderResponse confirmAdvance(
         UUID shopId,
         UUID orderId,
@@ -282,7 +464,7 @@ public class RentalBookingService {
         tenantGuard.requireRole(shopId, actorUserId, ShopRoleCode.STAFF);
         ShopDirectory.ShopOperationalInfo shop = loadShopOperationalInfo(shopId);
 
-        Optional<RentalOrderResponse> replay = findIdempotentOrder(shopId, "CONFIRM_ADVANCE", idempotencyKey, shop);
+        Optional<RentalOrderResponse> replay = findIdempotentOrder(shopId, "CONFIRM_ADVANCE", idempotencyKey, actorUserId, orderId, shop);
         if (replay.isPresent()) {
             return replay.get();
         }
@@ -298,22 +480,33 @@ public class RentalBookingService {
             && !now.isBefore(order.getHoldExpiresAt())) {
             order.expire(now);
             orderRepo.save(order);
-            throw new BusinessRuleException("HOLD_EXPIRED", "Đơn giữ chỗ đã quá hạn 15 phút");
+            throw new ExpiredHoldException("Đơn giữ chỗ đã quá hạn 15 phút");
         }
 
         BigDecimal advanceAmount = order.getAdvanceRequired();
         order.confirmAdvance(advanceAmount, now);
         RentalOrderEntity saved = orderRepo.save(order);
 
-        String method = request != null ? request.paymentMethod() : "BANK_TRANSFER";
+        String method = request != null && request.paymentMethod() != null
+            ? validatePaymentMethod(request.paymentMethod())
+            : "BANK_TRANSFER";
         String extRef = request != null && request.externalReference() != null
             ? request.externalReference()
             : order.getTransferProofRef();
         String txKey = effectiveKey(idempotencyKey, orderId, "CONFIRM_ADVANCE");
 
         rentalFinanceApi.recordAdvancePayment(shopId, orderId, advanceAmount, method, extRef, actorUserId, txKey);
-        recordIdempotencyKey(shopId, "CONFIRM_ADVANCE", idempotencyKey, orderId);
-        return toResponse(saved, loadCustomer(saved.getCustomerId()), shop);
+        recordIdempotencyKey(shopId, "CONFIRM_ADVANCE", idempotencyKey, orderId, actorUserId, orderId);
+        CustomerProfileEntity customer = loadCustomer(saved.getCustomerId());
+        enqueueCustomerEmail(
+            shopId,
+            "RENTAL_ADVANCE_CONFIRMED",
+            saved.getId(),
+            customer,
+            "[" + shop.name() + "] Đã xác nhận cọc đơn thuê #" + saved.getPublicCode(),
+            "Cửa hàng " + shop.name() + " đã xác nhận nhận cọc " + advanceAmount.toPlainString() + " đ cho đơn thuê #" + saved.getPublicCode() + ". Đơn của bạn đã chuyển sang trạng thái ĐÃ XÁC NHẬN."
+        );
+        return toResponse(saved, customer, shop);
     }
 
     @Transactional
@@ -327,7 +520,7 @@ public class RentalBookingService {
         tenantGuard.requireRole(shopId, actorUserId, ShopRoleCode.STAFF);
         ShopDirectory.ShopOperationalInfo shop = loadShopOperationalInfo(shopId);
 
-        Optional<RentalOrderResponse> replay = findIdempotentOrder(shopId, "HANDOVER", idempotencyKey, shop);
+        Optional<RentalOrderResponse> replay = findIdempotentOrder(shopId, "HANDOVER", idempotencyKey, actorUserId, orderId, shop);
         if (replay.isPresent()) {
             return replay.get();
         }
@@ -346,20 +539,46 @@ public class RentalBookingService {
         if (depositCollected.compareTo(BigDecimal.ZERO) < 0) {
             throw new BusinessRuleException("INVALID_DEPOSIT", "Tiền cọc thế chân không được âm");
         }
+        if (depositCollected.compareTo(order.getDepositRequired()) < 0) {
+            throw new BusinessRuleException("INSUFFICIENT_DEPOSIT", "Phải thu đủ 100% tiền cọc thế chân (" + order.getDepositRequired().toPlainString() + " đ) trước khi giao đồ");
+        }
 
         String checklistJson = request != null && request.accessoriesChecklist() != null
             ? serializeChecklist(request.accessoriesChecklist())
             : null;
         Instant now = Instant.now(clock);
 
+        List<RentalOrderItemEntity> orderItems = itemRepo.findAllByShopIdAndOrderId(shopId, orderId);
+        List<HandoverOrderRequest.ItemUnitSelection> requestedSelections =
+            request != null && request.unitAssignments() != null ? request.unitAssignments() : List.of();
+        List<RentalStockApi.ItemUnitAssignmentCommand> unitCommands = orderItems.stream()
+            .map(item -> {
+                List<UUID> selectedUnitIds = requestedSelections.stream()
+                    .filter(s -> (s.orderItemId() != null && s.orderItemId().equals(item.getId()))
+                        || (s.orderItemId() == null && s.variantId() != null && s.variantId().equals(item.getVariantId())))
+                    .findFirst()
+                    .map(HandoverOrderRequest.ItemUnitSelection::rentalUnitIds)
+                    .orElse(List.of());
+                return new RentalStockApi.ItemUnitAssignmentCommand(
+                    item.getId(),
+                    item.getVariantId(),
+                    item.getQuantity(),
+                    selectedUnitIds
+                );
+            })
+            .toList();
+        rentalStockApi.assignUnitsForHandover(shopId, orderId, actorUserId, unitCommands);
+
         order.handover(totalRentalDue, depositCollected, checklistJson, actorUserId, now);
         RentalOrderEntity saved = orderRepo.save(order);
 
-        String method = request != null ? request.paymentMethod() : "CASH";
+        String method = request != null && request.paymentMethod() != null
+            ? validatePaymentMethod(request.paymentMethod())
+            : "CASH";
         String txKey = effectiveKey(idempotencyKey, orderId, "HANDOVER");
 
         rentalFinanceApi.recordHandoverCollection(shopId, orderId, remainingRental, depositCollected, method, actorUserId, txKey);
-        recordIdempotencyKey(shopId, "HANDOVER", idempotencyKey, orderId);
+        recordIdempotencyKey(shopId, "HANDOVER", idempotencyKey, orderId, actorUserId, orderId);
         return toResponse(saved, loadCustomer(saved.getCustomerId()), shop);
     }
 
@@ -374,7 +593,7 @@ public class RentalBookingService {
         tenantGuard.requireRole(shopId, actorUserId, ShopRoleCode.STAFF);
         ShopDirectory.ShopOperationalInfo shop = loadShopOperationalInfo(shopId);
 
-        Optional<RentalOrderResponse> replay = findIdempotentOrder(shopId, "RETURN_SETTLE", idempotencyKey, shop);
+        Optional<RentalOrderResponse> replay = findIdempotentOrder(shopId, "RETURN_SETTLE", idempotencyKey, actorUserId, orderId, shop);
         if (replay.isPresent()) {
             return replay.get();
         }
@@ -422,6 +641,17 @@ public class RentalBookingService {
         );
         RentalOrderEntity saved = orderRepo.save(order);
 
+        List<RentalStockApi.UnitReturnOutcome> unitOutcomes = request != null && request.unitOutcomes() != null
+            ? request.unitOutcomes().stream()
+                .map(o -> new RentalStockApi.UnitReturnOutcome(o.rentalUnitId(), o.returnCondition(), o.notes()))
+                .toList()
+            : List.of();
+        boolean anyCleaning = rentalStockApi.releaseUnitsOnReturn(shopId, orderId, newBlockEndAt, unitOutcomes);
+        if (!anyCleaning || shop.postReturnBufferHours() <= 0) {
+            saved.releaseBufferEarly(now);
+            saved = orderRepo.save(saved);
+        }
+
         String method = request != null ? request.refundMethod() : "CASH";
         String txKey = effectiveKey(idempotencyKey, orderId, "RETURN_SETTLE");
 
@@ -436,8 +666,19 @@ public class RentalBookingService {
             actorUserId,
             txKey
         );
-        recordIdempotencyKey(shopId, "RETURN_SETTLE", idempotencyKey, orderId);
-        return toResponse(saved, loadCustomer(saved.getCustomerId()), shop);
+        recordIdempotencyKey(shopId, "RETURN_SETTLE", idempotencyKey, orderId, actorUserId, orderId);
+        CustomerProfileEntity customer = loadCustomer(saved.getCustomerId());
+        enqueueCustomerEmail(
+            shopId,
+            "RENTAL_SETTLED",
+            saved.getId(),
+            customer,
+            "[" + shop.name() + "] Biên nhận trả đồ & tất toán đơn #" + saved.getPublicCode(),
+            "Đơn thuê #" + saved.getPublicCode() + " đã hoàn tất trả đồ. Phí trễ: " + lateFee.toPlainString()
+                + " đ, Phí hỏng: " + damageFee.toPlainString() + " đ, Hoàn cọc: " + depositRefunded.toPlainString()
+                + " đ, Đóng bù thêm: " + extraChargeCollected.toPlainString() + " đ."
+        );
+        return toResponse(saved, customer, shop);
     }
 
     @Transactional
@@ -450,14 +691,22 @@ public class RentalBookingService {
             throw new BusinessRuleException("INVALID_ORDER_STATE", "Chỉ có thể mở kho sớm cho đơn đã hoàn tất trả đồ");
         }
 
-        order.releaseBufferEarly(Instant.now(clock));
-        RentalOrderEntity saved = orderRepo.save(order);
-        return toResponse(saved, loadCustomer(saved.getCustomerId()), shop);
+        if (order.getBufferReleasedAt() != null) {
+            return toResponse(order, loadCustomer(order.getCustomerId()), shop);
+        }
+
+        Instant now = Instant.now(clock);
+        if (order.getBlockEndAt() != null && order.getBlockEndAt().isAfter(now)) {
+            order.releaseBufferEarly(now);
+            order = orderRepo.save(order);
+        }
+        rentalStockApi.releaseOrderUnitsFromCleaning(shopId, orderId);
+        return toResponse(order, loadCustomer(order.getCustomerId()), shop);
     }
 
     @Transactional
     public RentalOrderResponse cancelOrder(UUID shopId, UUID orderId, UUID actorUserId, CancelOrderRequest request) {
-        tenantGuard.requireRole(shopId, actorUserId, ShopRoleCode.STAFF);
+        ShopRoleCode actorRole = tenantGuard.requireRole(shopId, actorUserId, ShopRoleCode.STAFF);
         ShopDirectory.ShopOperationalInfo shop = loadShopOperationalInfo(shopId);
         RentalOrderEntity order = lockOrderForShop(shopId, orderId);
 
@@ -470,6 +719,11 @@ public class RentalBookingService {
 
         Instant now = Instant.now(clock);
         boolean eligibleForFreeCancel = Duration.between(now, order.getPickupAt()).toHours() >= FREE_CANCEL_HOURS_BEFORE_PICKUP;
+        if (request != null && request.refundAdvance() != null && request.refundAdvance() != eligibleForFreeCancel) {
+            if (!actorRole.hasAtLeast(ShopRoleCode.MANAGER)) {
+                throw new ForbiddenException("MANAGER_REQUIRED", "Chỉ Quản lý hoặc Chủ cửa hàng mới được ghi đè quy tắc hoàn cọc 48 giờ");
+            }
+        }
         boolean shouldRefund = order.getAdvancePaid().compareTo(BigDecimal.ZERO) > 0
             && (request != null && request.refundAdvance() != null ? request.refundAdvance() : eligibleForFreeCancel);
 
@@ -544,7 +798,7 @@ public class RentalBookingService {
                     sid -> shopDirectory.findOperationalInfoByShopId(sid).orElse(null)
                 );
                 List<RentalOrderItemEntity> items = itemsByOrder.getOrDefault(order.getId(), List.of());
-                return buildResponse(order, customerById.get(order.getCustomerId()), items, shop, now);
+                return buildResponse(order, customerById.get(order.getCustomerId()), items, shop, now, null);
             })
             .toList();
     }
@@ -575,8 +829,19 @@ public class RentalBookingService {
     // -------------------------------------------------------------------------
 
     private RentalOrderResponse createOrderCore(CreateOrderCommand cmd, String idempotencyKey) {
+        Instant now = Instant.now(clock);
         if (cmd.pickupAt() == null || cmd.returnDueAt() == null || !cmd.pickupAt().isBefore(cmd.returnDueAt())) {
             throw new BusinessRuleException("INVALID_RENTAL_WINDOW", "Thời gian nhận đồ phải trước thời gian trả đồ");
+        }
+        if (cmd.channel() == OrderChannel.STOREFRONT && cmd.pickupAt().isBefore(now.minusSeconds(60))) {
+            throw new BusinessRuleException("INVALID_RENTAL_WINDOW", "Thời gian nhận đồ không được nằm trong quá khứ");
+        }
+        if (Duration.between(cmd.pickupAt(), cmd.returnDueAt()).toDays() > 90) {
+            throw new BusinessRuleException("INVALID_RENTAL_WINDOW", "Thời gian thuê tối đa là 90 ngày");
+        }
+        String pickupMethod = normalizePickupMethod(cmd.pickupMethod());
+        if ("LOCAL_DELIVERY".equals(pickupMethod) && (cmd.deliveryAddress() == null || cmd.deliveryAddress().isBlank())) {
+            throw new BusinessRuleException("MISSING_DELIVERY_ADDRESS", "Vui lòng nhập địa chỉ giao hàng");
         }
         if (cmd.lines() == null || cmd.lines().isEmpty()) {
             throw new BusinessRuleException("EMPTY_ORDER_ITEMS", "Đơn thuê phải có ít nhất 1 sản phẩm");
@@ -588,11 +853,14 @@ public class RentalBookingService {
             if (line.quantity() <= 0) {
                 throw new BusinessRuleException("INVALID_QUANTITY", "Số lượng thuê phải lớn hơn 0");
             }
-            qtyByVariant.merge(line.variantId(), line.quantity(), Integer::sum);
+            try {
+                qtyByVariant.merge(line.variantId(), line.quantity(), Math::addExact);
+            } catch (ArithmeticException ex) {
+                throw new BusinessRuleException("INVALID_QUANTITY", "Tổng số lượng thuê vượt quá giới hạn cho phép");
+            }
         }
 
         UUID shopId = cmd.shop().id();
-        Instant now = Instant.now(clock);
         int bufferHours = cmd.shop().postReturnBufferHours();
         Instant blockEndAt = cmd.returnDueAt().plus(bufferHours, ChronoUnit.HOURS);
         int rentalDays = rentalStockApi.calculateRentalDays(cmd.pickupAt(), cmd.returnDueAt());
@@ -681,7 +949,6 @@ public class RentalBookingService {
             .setScale(0, RoundingMode.HALF_UP)
             .setScale(2, RoundingMode.HALF_UP);
 
-        String pickupMethod = normalizePickupMethod(cmd.pickupMethod());
         String returnMethod = normalizeReturnMethod(cmd.returnMethod());
         Instant holdExpiresAt = cmd.confirmAdvanceImmediately() ? null : now.plus(HOLD_MINUTES, ChronoUnit.MINUTES);
 
@@ -705,6 +972,12 @@ public class RentalBookingService {
             totalDepositRequired,
             now
         );
+
+        String rawTrackingToken = null;
+        if (cmd.channel() == OrderChannel.STOREFRONT) {
+            rawTrackingToken = TrackingTokenUtils.generateRawToken();
+            order.setTrackingTokenHash(TrackingTokenUtils.sha256Hex(rawTrackingToken));
+        }
 
         if (cmd.confirmAdvanceImmediately()) {
             order.confirmAdvance(advanceRequired, now);
@@ -744,7 +1017,36 @@ public class RentalBookingService {
             );
         }
 
-        return toResponse(savedOrder, cmd.customer(), cmd.shop());
+        if (cmd.channel() == OrderChannel.STOREFRONT) {
+            String trackUrl = publicUrl + "/shop/" + cmd.shop().slug() + "/track?code="
+                + savedOrder.getPublicCode() + "&token=" + rawTrackingToken;
+            enqueueCustomerEmail(
+                shopId,
+                "RENTAL_ORDER_CREATED",
+                savedOrder.getId(),
+                cmd.customer(),
+                "[" + cmd.shop().name() + "] Giữ chỗ đơn thuê #" + savedOrder.getPublicCode(),
+                "Đơn thuê #" + savedOrder.getPublicCode() + " đang được giữ chỗ trong 15 phút. Số tiền cọc đặt trước 30%: "
+                    + advanceRequired.toPlainString() + " đ. Vui lòng chuyển khoản và xác nhận tại: " + trackUrl
+            );
+        }
+
+        return toResponse(savedOrder, cmd.customer(), cmd.shop(), rawTrackingToken);
+    }
+
+    private void enqueueCustomerEmail(
+        UUID shopId,
+        String eventType,
+        UUID orderId,
+        CustomerProfileEntity customer,
+        String subject,
+        String bodyText
+    ) {
+        if (customer == null || customer.getContactEmail() == null || customer.getContactEmail().isBlank()) {
+            return;
+        }
+        String html = "<p>Xin chào <strong>" + customer.getContactName() + "</strong>,</p><p>" + bodyText + "</p>";
+        emailOutboxApi.enqueueEmail(shopId, eventType, orderId, customer.getContactEmail(), subject, html, bodyText);
     }
 
     // -------------------------------------------------------------------------
@@ -766,71 +1068,67 @@ public class RentalBookingService {
             .orElseThrow(() -> new ResourceNotFoundException("CUSTOMER_NOT_FOUND", "Không tìm thấy thông tin khách hàng"));
     }
 
-    private CustomerProfileEntity resolveOrCreateStorefrontCustomer(
-        UUID shopId,
-        UUID userId,
-        String name,
-        String email,
-        String phone
-    ) {
-        return customerRepo.findByShopIdAndUserId(shopId, userId)
-            .map(existing -> {
-                existing.updateContactInfo(name, email, phone);
-                return customerRepo.save(existing);
-            })
-            .orElseGet(() -> customerRepo.save(new CustomerProfileEntity(
-                shopId,
-                userId,
-                name.trim(),
-                email != null ? email.trim() : null,
-                phone.trim()
-            )));
-    }
-
-    private CustomerProfileEntity resolveOrCreateWalkInCustomer(
-        UUID shopId,
-        String name,
-        String email,
-        String phone
-    ) {
-        String normalizedPhone = phone.trim();
-        return customerRepo.findFirstByShopIdAndContactPhone(shopId, normalizedPhone)
-            .map(existing -> {
-                existing.updateContactInfo(name, email, normalizedPhone);
-                return customerRepo.save(existing);
-            })
-            .orElseGet(() -> customerRepo.save(new CustomerProfileEntity(
-                shopId,
-                null,
-                name.trim(),
-                email != null ? email.trim() : null,
-                normalizedPhone
-            )));
-    }
-
     private Optional<RentalOrderResponse> findIdempotentOrder(
         UUID shopId,
         String operation,
         String idempotencyKey,
+        UUID actorUserId,
+        UUID targetOrderId,
         ShopDirectory.ShopOperationalInfo shop
     ) {
         if (idempotencyKey == null || idempotencyKey.isBlank()) {
             return Optional.empty();
         }
-        return idempotencyRepo.findById(new OrderIdempotencyKeyId(shopId, operation, idempotencyKey.trim()))
-            .flatMap(key -> orderRepo.findByShopIdAndId(shopId, key.getOrderId()))
-            .map(order -> toResponse(order, loadCustomer(order.getCustomerId()), shop));
+        String trimmed = validateIdempotencyKey(idempotencyKey);
+        return idempotencyRepo.findById(new OrderIdempotencyKeyId(shopId, operation, trimmed))
+            .map(key -> {
+                if ((key.getActorUserId() != null || actorUserId != null) && !Objects.equals(key.getActorUserId(), actorUserId)) {
+                    throw new ConflictException("IDEMPOTENCY_KEY_CONFLICT", "Idempotency-Key đã được sử dụng bởi tài khoản khác.");
+                }
+                if (targetOrderId != null && key.getTargetOrderId() != null && !Objects.equals(key.getTargetOrderId(), targetOrderId)) {
+                    throw new ConflictException("IDEMPOTENCY_KEY_CONFLICT", "Idempotency-Key đã được sử dụng cho đơn thuê khác.");
+                }
+                return orderRepo.findByShopIdAndId(shopId, key.getOrderId())
+                    .map(order -> toResponse(order, loadCustomer(order.getCustomerId()), shop))
+                    .orElse(null);
+            });
     }
 
-    private void recordIdempotencyKey(UUID shopId, String operation, String idempotencyKey, UUID orderId) {
+    private void recordIdempotencyKey(
+        UUID shopId,
+        String operation,
+        String idempotencyKey,
+        UUID orderId,
+        UUID actorUserId,
+        UUID targetOrderId
+    ) {
         if (idempotencyKey == null || idempotencyKey.isBlank()) {
             return;
         }
-        String trimmed = idempotencyKey.trim();
-        OrderIdempotencyKeyId id = new OrderIdempotencyKeyId(shopId, operation, trimmed);
-        if (!idempotencyRepo.existsById(id)) {
-            idempotencyRepo.save(new OrderIdempotencyKeyEntity(shopId, operation, trimmed, orderId, Instant.now(clock)));
+        String trimmed = validateIdempotencyKey(idempotencyKey);
+        try {
+            idempotencyRepo.saveAndFlush(new OrderIdempotencyKeyEntity(
+                shopId, operation, trimmed, orderId, actorUserId, targetOrderId, Instant.now(clock)
+            ));
+        } catch (DataIntegrityViolationException ex) {
+            throw new ConflictException("IDEMPOTENCY_KEY_CONFLICT", "Yêu cầu trùng lặp đang được xử lý, vui lòng thử lại.");
         }
+    }
+
+    private static String validateIdempotencyKey(String key) {
+        String trimmed = key.trim();
+        if (trimmed.length() > 80) {
+            throw new BusinessRuleException("INVALID_IDEMPOTENCY_KEY", "Idempotency-Key tối đa 80 ký tự.");
+        }
+        return trimmed;
+    }
+
+    private static String validatePaymentMethod(String raw) {
+        String normalized = raw.trim().toUpperCase(Locale.ROOT);
+        if (!"CASH".equals(normalized) && !"BANK_TRANSFER".equals(normalized)) {
+            throw new BusinessRuleException("INVALID_PAYMENT_METHOD", "Phương thức thanh toán phải là CASH hoặc BANK_TRANSFER.");
+        }
+        return normalized;
     }
 
     private BigDecimal resolveDeliveryFee(CreateOrderCommand cmd, BigDecimal rentalAmount) {
@@ -903,7 +1201,8 @@ public class RentalBookingService {
                 customerById.get(o.getCustomerId()),
                 itemsByOrder.getOrDefault(o.getId(), List.of()),
                 shop,
-                now
+                now,
+                null
             ))
             .toList();
     }
@@ -913,8 +1212,17 @@ public class RentalBookingService {
         CustomerProfileEntity customer,
         ShopDirectory.ShopOperationalInfo shop
     ) {
+        return toResponse(order, customer, shop, null);
+    }
+
+    private RentalOrderResponse toResponse(
+        RentalOrderEntity order,
+        CustomerProfileEntity customer,
+        ShopDirectory.ShopOperationalInfo shop,
+        String trackingToken
+    ) {
         List<RentalOrderItemEntity> items = itemRepo.findAllByShopIdAndOrderId(order.getShopId(), order.getId());
-        return buildResponse(order, customer, items, shop, Instant.now(clock));
+        return buildResponse(order, customer, items, shop, Instant.now(clock), trackingToken);
     }
 
     private RentalOrderResponse buildResponse(
@@ -922,7 +1230,8 @@ public class RentalBookingService {
         CustomerProfileEntity customer,
         List<RentalOrderItemEntity> items,
         ShopDirectory.ShopOperationalInfo shop,
-        Instant now
+        Instant now,
+        String trackingToken
     ) {
         int graceMinutes = shop != null ? shop.lateReturnGraceMinutes() : 60;
         BigDecimal suggestedLateFee = switch (order.getStatus()) {
@@ -943,6 +1252,9 @@ public class RentalBookingService {
             )
             : null;
 
+        Map<UUID, List<RentalStockApi.AssignedUnitInfo>> assignedByItem =
+            rentalStockApi.findAssignedUnitsByOrder(order.getShopId(), order.getId());
+
         List<RentalOrderResponse.OrderItemResponse> itemDtos = items.stream()
             .map(i -> new RentalOrderResponse.OrderItemResponse(
                 i.getId(),
@@ -958,14 +1270,25 @@ public class RentalBookingService {
                 i.getRentalExtraDayPrice(),
                 i.getDepositPerUnit(),
                 i.getLineRentalTotal(),
-                i.getLineDepositTotal()
+                i.getLineDepositTotal(),
+                assignedByItem.getOrDefault(i.getId(), List.of()).stream()
+                    .map(u -> new RentalOrderResponse.AssignedUnitDto(
+                        u.unitId(),
+                        u.unitCode(),
+                        u.physicalCondition(),
+                        u.returnCondition()
+                    ))
+                    .toList()
             ))
             .toList();
 
         return new RentalOrderResponse(
             order.getId(),
             order.getShopId(),
+            shop != null ? shop.name() : null,
+            shop != null ? shop.slug() : null,
             order.getPublicCode(),
+            trackingToken,
             order.getStatus().name(),
             order.getHoldStage().name(),
             order.getChannel().name(),

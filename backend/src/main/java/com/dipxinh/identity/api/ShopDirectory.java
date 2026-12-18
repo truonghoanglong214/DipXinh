@@ -29,7 +29,8 @@ public interface ShopDirectory {
         BigDecimal freeShippingThreshold,
         String bankAccountInfo,
         String businessHours,
-        String timeZone
+        String timeZone,
+        String storefrontTheme
     ) {}
 
     Optional<PublicShopInfo> findActiveStorefrontBySlug(String slug);

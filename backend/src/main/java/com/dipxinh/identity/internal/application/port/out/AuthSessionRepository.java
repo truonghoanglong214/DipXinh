@@ -10,6 +10,7 @@ import java.util.UUID;
 public interface AuthSessionRepository {
     AuthSession save(AuthSession authSession);
     Optional<AuthSession> findById(UUID id);
+    Optional<AuthSession> findForUpdateById(UUID id);
     List<AuthSession> findActiveByUserId(UUID userId, Instant now);
     void revokeAllByUserId(UUID userId, Instant revokedAt, String reason);
 }

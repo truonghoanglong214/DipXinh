@@ -66,7 +66,9 @@ public class AuthController {
             new UserProfileResponse(
                 result.user().getId(),
                 result.user().getEmail(),
-                result.user().getDisplayName()
+                result.user().getDisplayName(),
+                authService.isPlatformAdmin(result.user().getEmail()),
+                result.user().isEmailVerified()
             )
         );
 
@@ -81,10 +83,32 @@ public class AuthController {
         @RequestBody
         RegisterRequest request)
     {
-        var user = authService.register(request.email(), request.password(),request.displayName());
-        UserProfileResponse response = new UserProfileResponse(user.getId(), user.getEmail(), user.getDisplayName());
+        var user = authService.register(request.email(), request.password(), request.displayName(), request.redirect());
+        UserProfileResponse response = new UserProfileResponse(
+            user.getId(),
+            user.getEmail(),
+            user.getDisplayName(),
+            authService.isPlatformAdmin(user.getEmail()),
+            user.isEmailVerified()
+        );
 
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    }
+
+    @PostMapping("/verify-email")
+    public ResponseEntity<Void> verifyEmail(
+        @Valid @RequestBody VerifyEmailRequest request
+    ) {
+        authService.verifyEmail(request.token());
+        return ResponseEntity.ok().build();
+    }
+
+    @PostMapping("/resend-verification")
+    public ResponseEntity<Void> resendVerification(
+        @Valid @RequestBody ResendVerificationRequest request
+    ) {
+        authService.resendVerification(request.email());
+        return ResponseEntity.accepted().build();
     }
 
     @PostMapping("/refresh")
@@ -113,7 +137,9 @@ public class AuthController {
             new UserProfileResponse(
                 result.user().getId(),
                 result.user().getEmail(),
-                result.user().getDisplayName()
+                result.user().getDisplayName(),
+                authService.isPlatformAdmin(result.user().getEmail()),
+                result.user().isEmailVerified()
             )
         );
 
@@ -184,6 +210,11 @@ public class AuthController {
         @PathVariable UUID sessionId
     ) {
         authService.revokeSession(principal.userId(), sessionId);
+        if (sessionId.equals(principal.sessionId())) {
+            return ResponseEntity.noContent()
+                .header(HttpHeaders.SET_COOKIE, buildDeleteRefreshCookie().toString())
+                .build();
+        }
         return ResponseEntity.noContent().build();
     }
 

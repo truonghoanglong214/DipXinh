@@ -33,7 +33,9 @@ public class MeController {
         return ResponseEntity.ok(new UserProfileResponse(
             appUser.getId(),
             appUser.getEmail(),
-            appUser.getDisplayName()
+            appUser.getDisplayName(),
+            authService.isPlatformAdmin(appUser.getEmail()),
+            appUser.isEmailVerified()
         ));
     }
 
@@ -49,6 +51,7 @@ public class MeController {
                 item.shop().status(),
                 item.shop().ownerUserId(),
                 item.roleCode(),
+                item.storefrontTheme(),
                 item.shop().createdAt()
             ))
             .toList();

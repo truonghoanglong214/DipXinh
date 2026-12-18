@@ -39,7 +39,7 @@ public class JdbcRentalBookingOverlapAdapter implements RentalBookingOverlapPort
                 ro.pickup_at AS start_at,
                 CASE
                     WHEN ro.status = 'IN_PROGRESS' AND ro.return_due_at < ?
-                        THEN CAST(? AS timestamptz)
+                        THEN GREATEST(COALESCE(ro.block_end_at, ro.return_due_at + make_interval(hours => ?)), CAST(? AS timestamptz))
                     ELSE COALESCE(ro.block_end_at, ro.return_due_at + make_interval(hours => ?))
                 END AS end_at,
                 roi.quantity
@@ -68,7 +68,7 @@ public class JdbcRentalBookingOverlapAdapter implements RentalBookingOverlapPort
               AND (
                     CASE
                         WHEN ro.status = 'IN_PROGRESS' AND ro.return_due_at < ?
-                            THEN CAST(? AS timestamptz)
+                            THEN GREATEST(COALESCE(ro.block_end_at, ro.return_due_at + make_interval(hours => ?)), CAST(? AS timestamptz))
                         ELSE COALESCE(ro.block_end_at, ro.return_due_at + make_interval(hours => ?))
                     END
               ) > ?
@@ -79,6 +79,7 @@ public class JdbcRentalBookingOverlapAdapter implements RentalBookingOverlapPort
                 rs.getInt("quantity")
             ),
             nowTs,
+            defaultBufferHours,
             nowPlusBufferTs,
             defaultBufferHours,
             shopId,
@@ -87,6 +88,7 @@ public class JdbcRentalBookingOverlapAdapter implements RentalBookingOverlapPort
             nowTs,
             Timestamp.from(windowEnd),
             nowTs,
+            defaultBufferHours,
             nowPlusBufferTs,
             defaultBufferHours,
             Timestamp.from(windowStart)

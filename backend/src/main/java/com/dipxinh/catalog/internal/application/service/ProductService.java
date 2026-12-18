@@ -151,6 +151,10 @@ public class ProductService {
             .filter(v -> v.productId().equals(productId))
             .orElseThrow(() -> new ResourceNotFoundException("VARIANT_NOT_FOUND", "Không tìm thấy biến thể sản phẩm"));
 
+        Product parentProduct = productRepository.findByShopIdAndId(shopId, productId)
+            .orElseThrow(() -> new ResourceNotFoundException("PRODUCT_NOT_FOUND", "Không tìm thấy sản phẩm"));
+        validateVariantPricing(parentProduct, request);
+
         ProductVariant updated = variantRepository.save(new ProductVariant(
             existing.id(),
             existing.shopId(),
@@ -212,6 +216,10 @@ public class ProductService {
     }
 
     private ProductVariant saveNewVariant(UUID shopId, UUID productId, VariantRequest v) {
+        Product parentProduct = productRepository.findByShopIdAndId(shopId, productId)
+            .orElseThrow(() -> new ResourceNotFoundException("PRODUCT_NOT_FOUND", "Không tìm thấy sản phẩm"));
+        validateVariantPricing(parentProduct, v);
+
         String variantSku = v.variantSku().trim();
         if (variantRepository.existsByShopIdAndVariantSku(shopId, variantSku)) {
             throw new ConflictException("VARIANT_SKU_ALREADY_EXISTS", "Mã biến thể " + variantSku + " đã tồn tại trong cửa hàng");
@@ -268,9 +276,25 @@ public class ProductService {
         }
     }
 
+    private void validateVariantPricing(Product product, VariantRequest v) {
+        if (product.supportsRental()) {
+            if (v.rentalBasePrice() == null || v.rentalBasePrice().compareTo(BigDecimal.ZERO) <= 0) {
+                throw new BusinessRuleException("INVALID_RENTAL_PRICE", "Sản phẩm cho thuê phải có giá thuê cơ bản lớn hơn 0");
+            }
+        }
+        if (product.supportsSale()) {
+            if (v.salePrice() == null || v.salePrice().compareTo(BigDecimal.ZERO) <= 0) {
+                throw new BusinessRuleException("INVALID_SALE_PRICE", "Sản phẩm bán phải có giá bán lớn hơn 0");
+            }
+            if (v.compareAtSalePrice() != null && v.compareAtSalePrice().compareTo(v.salePrice()) < 0) {
+                throw new BusinessRuleException("INVALID_COMPARE_PRICE", "Giá gốc so sánh phải lớn hơn hoặc bằng giá bán");
+            }
+        }
+    }
+
     private void enforceProductLimit(UUID shopId) {
         shopDirectory.findProductLimit(shopId).ifPresent(limit -> {
-            if (limit > 0 && productRepository.countByShopId(shopId) >= limit) {
+            if (limit >= 0 && productRepository.countByShopId(shopId) >= limit) {
                 throw new BusinessRuleException(
                     "PRODUCT_LIMIT_REACHED",
                     "Cửa hàng đã đạt giới hạn sản phẩm của gói hiện tại (" + limit + " sản phẩm)"

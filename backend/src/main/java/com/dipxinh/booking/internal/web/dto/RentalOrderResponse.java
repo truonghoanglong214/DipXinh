@@ -8,7 +8,10 @@ import java.util.UUID;
 public record RentalOrderResponse(
     UUID id,
     UUID shopId,
+    String shopName,
+    String shopSlug,
     String publicCode,
+    String trackingToken,
     String status,
     String holdStage,
     String channel,
@@ -62,6 +65,14 @@ public record RentalOrderResponse(
         BigDecimal rentalExtraDayPrice,
         BigDecimal depositPerUnit,
         BigDecimal lineRentalTotal,
-        BigDecimal lineDepositTotal
+        BigDecimal lineDepositTotal,
+        List<AssignedUnitDto> assignedUnits
+    ) {}
+
+    public record AssignedUnitDto(
+        UUID unitId,
+        String unitCode,
+        String physicalCondition,
+        String returnCondition
     ) {}
 }

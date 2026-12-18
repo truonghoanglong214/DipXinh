@@ -1,5 +1,6 @@
 package com.dipxinh.identity.internal.domain;
 
+import java.time.Instant;
 import java.util.UUID;
 
 public final class AppUser {
@@ -9,6 +10,7 @@ public final class AppUser {
     private final String passwordHash;
     private final String displayName;
     private final UserStatus status;
+    private final Instant emailVerifiedAt;
 
     public AppUser(
         UUID id,
@@ -17,15 +19,31 @@ public final class AppUser {
         String displayName,
         UserStatus status
     ) {
+        this(id, email, passwordHash, displayName, status, null);
+    }
+
+    public AppUser(
+        UUID id,
+        String email,
+        String passwordHash,
+        String displayName,
+        UserStatus status,
+        Instant emailVerifiedAt
+    ) {
         this.id = id;
         this.email = email;
         this.passwordHash = passwordHash;
         this.displayName = displayName;
         this.status = status;
+        this.emailVerifiedAt = emailVerifiedAt;
     }
 
     public boolean canLogin() {
         return status == UserStatus.ACTIVE;
+    }
+
+    public boolean isEmailVerified() {
+        return emailVerifiedAt != null;
     }
 
     public UUID getId() {
@@ -46,5 +64,9 @@ public final class AppUser {
 
     public UserStatus getStatus() {
         return status;
+    }
+
+    public Instant getEmailVerifiedAt() {
+        return emailVerifiedAt;
     }
 }

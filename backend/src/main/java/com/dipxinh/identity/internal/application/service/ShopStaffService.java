@@ -13,13 +13,17 @@ import com.dipxinh.identity.internal.domain.Shop;
 import com.dipxinh.identity.internal.domain.ShopInvitation;
 import com.dipxinh.identity.internal.domain.ShopMembership;
 import com.dipxinh.identity.internal.domain.ShopRole;
+import com.dipxinh.identity.internal.domain.ShopStatus;
 import com.dipxinh.identity.internal.security.TokenHashUtils;
+import com.dipxinh.shared.event.EmailOutboxRequestEvent;
 import com.dipxinh.shared.exception.BusinessRuleException;
 import com.dipxinh.shared.exception.ConflictException;
 import com.dipxinh.shared.exception.ForbiddenException;
 import com.dipxinh.shared.exception.ResourceNotFoundException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -67,6 +71,8 @@ public class ShopStaffService {
     private final ShopInvitationRepository invitationRepository;
     private final AppUserRepository appUserRepository;
     private final ShopProvisioningPort shopProvisioningPort;
+    private final ApplicationEventPublisher eventPublisher;
+    private final String publicUrl;
     private final Clock clock;
 
     public ShopStaffService(
@@ -77,6 +83,8 @@ public class ShopStaffService {
         ShopInvitationRepository invitationRepository,
         AppUserRepository appUserRepository,
         ShopProvisioningPort shopProvisioningPort,
+        ApplicationEventPublisher eventPublisher,
+        @Value("${app.public-url:http://localhost:5173}") String publicUrl,
         Clock clock
     ) {
         this.tenantGuard = tenantGuard;
@@ -86,6 +94,8 @@ public class ShopStaffService {
         this.invitationRepository = invitationRepository;
         this.appUserRepository = appUserRepository;
         this.shopProvisioningPort = shopProvisioningPort;
+        this.eventPublisher = eventPublisher;
+        this.publicUrl = publicUrl != null ? publicUrl.replaceAll("/+$", "") : "http://localhost:5173";
         this.clock = clock;
     }
 
@@ -249,20 +259,36 @@ public class ShopStaffService {
         ));
 
         log.info(
-            "[DEV SHOP INVITATION] shopId={} email={} role={} token={}",
-            shopId, normalizedEmail, targetRole.name(), rawToken
+            "Created shop invitation shopId={} email={} role={}",
+            shopId, normalizedEmail, targetRole.name()
         );
+
+        String shopName = shopRepository.findById(shopId).map(Shop::name).orElse("DịpXinh");
+        String acceptLink = publicUrl + "/invitations/accept?token=" + rawToken;
+        String subject = "[DịpXinh] Lời mời tham gia cửa hàng " + shopName;
+        String text = "Bạn được mời tham gia quản lý cửa hàng " + shopName
+            + " với vai trò " + targetRole.getDisplayName() + ".\n"
+            + "Mở liên kết sau để chấp nhận lời mời (hiệu lực 72 giờ):\n" + acceptLink;
+        String html = "<p>Bạn được mời tham gia cửa hàng <strong>" + shopName + "</strong> với vai trò <strong>" + targetRole.getDisplayName() + "</strong>.</p>"
+            + "<p><a href=\"" + acceptLink + "\" style=\"display:inline-block;padding:10px 18px;background:#111827;color:#ffffff;text-decoration:none;border-radius:6px;\">Chấp nhận lời mời</a></p>";
+        eventPublisher.publishEvent(new EmailOutboxRequestEvent(
+            shopId, "SHOP_STAFF_INVITATION", saved.id(), normalizedEmail, subject, html, text
+        ));
 
         return new CreatedInvitationResult(saved, rawToken);
     }
 
     @Transactional
     public void revokeInvitation(UUID shopId, UUID invitationId, UUID actorUserId) {
-        tenantGuard.requireRole(shopId, actorUserId, ShopRoleCode.MANAGER);
+        ShopRoleCode actorRole = tenantGuard.requireRole(shopId, actorUserId, ShopRoleCode.MANAGER);
 
         ShopInvitation invitation = invitationRepository.findById(invitationId)
             .filter(i -> i.shopId().equals(shopId))
             .orElseThrow(() -> new ResourceNotFoundException("INVITATION_NOT_FOUND", "Không tìm thấy lời mời"));
+
+        if (ShopRoleCode.MANAGER.name().equals(invitation.roleCode()) && actorRole != ShopRoleCode.OWNER) {
+            throw new ForbiddenException("OWNER_REQUIRED", "Chỉ Chủ cửa hàng mới được thu hồi lời mời Quản lý");
+        }
 
         if (!invitation.isPending()) {
             throw new BusinessRuleException("INVITATION_NOT_PENDING", "Chỉ có thể thu hồi lời mời đang chờ xác nhận");
@@ -282,7 +308,7 @@ public class ShopStaffService {
         ));
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = BusinessRuleException.class)
     public AcceptedInvitationResult acceptInvitation(UUID actorUserId, String rawToken) {
         if (rawToken == null || rawToken.isBlank()) {
             throw new BusinessRuleException("INVALID_INVITATION_TOKEN", "Mã lời mời không hợp lệ");
@@ -322,6 +348,9 @@ public class ShopStaffService {
 
         Shop shop = shopRepository.findById(invitation.shopId())
             .orElseThrow(() -> new ResourceNotFoundException("SHOP_NOT_FOUND", "Không tìm thấy cửa hàng"));
+        if (shop.status() == ShopStatus.SUSPENDED) {
+            throw new ForbiddenException("SHOP_SUSPENDED", "Cửa hàng hiện đang bị tạm khóa, không thể nhận lời mời");
+        }
 
         ShopRole role = shopRoleRepository.findByShopIdAndCode(shop.id(), invitation.roleCode())
             .orElseThrow(() -> new ResourceNotFoundException("SHOP_ROLE_NOT_FOUND", "Không tìm thấy vai trò " + invitation.roleCode()));
@@ -389,7 +418,7 @@ public class ShopStaffService {
 
     private void enforceStaffLimitForInvitation(UUID shopId, Instant now) {
         shopProvisioningPort.findShopQuota(shopId).ifPresent(quota -> {
-            if (quota.staffLimit() > 0) {
+            if (quota.staffLimit() >= 0) {
                 long pendingCount = invitationRepository.countPendingActiveByShopId(shopId, now);
                 if (quota.staffUsed() + pendingCount >= quota.staffLimit()) {
                     throw new BusinessRuleException(

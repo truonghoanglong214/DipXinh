@@ -46,13 +46,14 @@ public class JpaAppUserRepositoryAdapter
                 user.getEmail(),
                 user.getPasswordHash(),
                 user.getDisplayName(),
-                user.getStatus()
+                user.getStatus(),
+                user.getEmailVerifiedAt()
             );
         }
         else {
             entity = jpaRepository.findById(user.getId())
                 .orElseThrow(() -> new IllegalStateException("User not found: " + user.getId()));
-            entity.update(user.getDisplayName(), user.getStatus());
+            entity.update(user.getDisplayName(), user.getStatus(), user.getEmailVerifiedAt());
             entity.updatePasswordHash(user.getPasswordHash());
         }
 
@@ -66,7 +67,8 @@ public class JpaAppUserRepositoryAdapter
             entity.getEmail(),
             entity.getPasswordHash(),
             entity.getDisplayName(),
-            entity.getStatus()
+            entity.getStatus(),
+            entity.getEmailVerifiedAt()
         );
     }
 }

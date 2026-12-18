@@ -153,6 +153,19 @@ public class ShopNotificationService implements ShopNotificationApi {
     }
 
     private static String truncateKey(String raw) {
-        return raw.length() <= 140 ? raw : raw.substring(0, 140);
+        if (raw.length() <= 140) {
+            return raw;
+        }
+        try {
+            var digest = java.security.MessageDigest.getInstance("SHA-256")
+                .digest(raw.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder(digest.length * 2);
+            for (byte b : digest) {
+                hex.append(String.format("%02x", b));
+            }
+            return hex.toString();
+        } catch (Exception ex) {
+            return raw.substring(raw.length() - 140);
+        }
     }
 }

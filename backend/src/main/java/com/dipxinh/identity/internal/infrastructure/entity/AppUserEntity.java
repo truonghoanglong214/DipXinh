@@ -3,6 +3,7 @@ package com.dipxinh.identity.internal.infrastructure.entity;
 import com.dipxinh.identity.internal.domain.UserStatus;
 import jakarta.persistence.*;
 
+import java.time.Instant;
 import java.util.UUID;
 
 @Entity
@@ -26,6 +27,9 @@ public class AppUserEntity {
     @Column(name = "status", nullable = false, length = 24)
     private UserStatus status = UserStatus.ACTIVE;
 
+    @Column(name = "email_verified_at")
+    private Instant emailVerifiedAt;
+
     protected AppUserEntity() {
 
     }
@@ -39,18 +43,24 @@ public class AppUserEntity {
         return email;
     }
 
-    public AppUserEntity(String email, String passwordHash, String displayName, UserStatus status)
+    public AppUserEntity(String email, String passwordHash, String displayName, UserStatus status, Instant emailVerifiedAt)
     {
         this.email = email;
         this.passwordHash = passwordHash;
         this.displayName = displayName;
         this.status = status != null ? status : UserStatus.ACTIVE;
+        this.emailVerifiedAt = emailVerifiedAt;
     }
 
-    public void update(String displayName, UserStatus status)
+    public void update(String displayName, UserStatus status, Instant emailVerifiedAt)
     {
         this.displayName = displayName;
         this.status = status;
+        this.emailVerifiedAt = emailVerifiedAt;
+    }
+
+    public Instant getEmailVerifiedAt() {
+        return emailVerifiedAt;
     }
     public String getDisplayName()
     {

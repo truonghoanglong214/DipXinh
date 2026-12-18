@@ -1,5 +1,6 @@
 package com.dipxinh.identity.internal.security;
 
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -13,6 +14,7 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+import org.springframework.web.servlet.HandlerExceptionResolver;
 
 import java.util.List;
 
@@ -20,13 +22,19 @@ import java.util.List;
 public class SecurityConfig {
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
     private final List<String> allowedOrigins;
+    private final HandlerExceptionResolver handlerExceptionResolver;
+    private final boolean swaggerEnabled;
 
     public SecurityConfig(
         JwtAuthenticationFilter jwtAuthenticationFilter,
-        @Value("${app.security.cors.allowed-origins}") List<String> allowedOrigins)
-    {
+        @Value("${app.security.cors.allowed-origins}") List<String> allowedOrigins,
+        @Qualifier("handlerExceptionResolver") HandlerExceptionResolver handlerExceptionResolver,
+        @Value("${springdoc.swagger-ui.enabled:true}") boolean swaggerEnabled
+    ) {
         this.jwtAuthenticationFilter = jwtAuthenticationFilter;
         this.allowedOrigins = allowedOrigins;
+        this.handlerExceptionResolver = handlerExceptionResolver;
+        this.swaggerEnabled = swaggerEnabled;
     }
     @Bean
     public PasswordEncoder passwordEncoder() {
@@ -41,16 +49,34 @@ public class SecurityConfig {
             .sessionManagement(session ->
                 session.sessionCreationPolicy(SessionCreationPolicy.STATELESS)
             )
-            .authorizeHttpRequests(auth -> auth
-                .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**").permitAll()
-                .requestMatchers(HttpMethod.GET, "/v1/storefront/shops/**").permitAll()
-                .requestMatchers(HttpMethod.POST, "/v1/storefront/shops/*/fitting-appointments").permitAll()
-                .requestMatchers(HttpMethod.GET, "/uploads/**").permitAll()
-                .requestMatchers("/error").permitAll()
-                .requestMatchers(HttpMethod.POST, "/v1/auth/login", "/v1/auth/register", "/v1/auth/refresh", "/v1/auth/logout", "/v1/auth/forgot-password", "/v1/auth/reset-password").permitAll()
-                .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html", "/swagger").permitAll()
-                .anyRequest().authenticated()
+            .exceptionHandling(ex -> ex
+                .authenticationEntryPoint((request, response, authException) ->
+                    handlerExceptionResolver.resolveException(request, response, null, authException)
+                )
+                .accessDeniedHandler((request, response, accessDeniedException) ->
+                    handlerExceptionResolver.resolveException(request, response, null, accessDeniedException)
+                )
             )
+            .authorizeHttpRequests(auth -> {
+                auth
+                    .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**").permitAll()
+                    .requestMatchers(HttpMethod.GET, "/v1/public/plans").permitAll()
+                    .requestMatchers(HttpMethod.GET, "/v1/storefront/shops/**").permitAll()
+                    .requestMatchers(HttpMethod.POST,
+                        "/v1/storefront/shops/*/fitting-appointments",
+                        "/v1/storefront/shops/*/rental-orders",
+                        "/v1/storefront/shops/*/rental-orders/track",
+                        "/v1/storefront/shops/*/rental-orders/*/report-transfer",
+                        "/v1/storefront/shops/*/rental-orders/*/cancel"
+                    ).permitAll()
+                    .requestMatchers(HttpMethod.GET, "/uploads/**").permitAll()
+                    .requestMatchers("/error").permitAll()
+                    .requestMatchers(HttpMethod.POST, "/v1/auth/login", "/v1/auth/register", "/v1/auth/verify-email", "/v1/auth/resend-verification", "/v1/auth/refresh", "/v1/auth/logout", "/v1/auth/forgot-password", "/v1/auth/reset-password").permitAll();
+                if (swaggerEnabled) {
+                    auth.requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html", "/swagger").permitAll();
+                }
+                auth.anyRequest().authenticated();
+            })
             .addFilterBefore(jwtAuthenticationFilter, org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter.class)
             .httpBasic(AbstractHttpConfigurer::disable)
             .formLogin(AbstractHttpConfigurer::disable);

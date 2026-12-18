@@ -164,6 +164,10 @@ public class RentalOrderEntity {
     @Column(name = "buffer_released_at")
     private Instant bufferReleasedAt;
 
+    @JdbcTypeCode(SqlTypes.CHAR)
+    @Column(name = "tracking_token_hash", length = 64)
+    private String trackingTokenHash;
+
     @Version
     @Column(name = "version", nullable = false)
     private long version;
@@ -332,5 +336,7 @@ public class RentalOrderEntity {
     public Instant getCancelledAt() { return cancelledAt; }
     public String getCancelReason() { return cancelReason; }
     public Instant getBufferReleasedAt() { return bufferReleasedAt; }
+    public String getTrackingTokenHash() { return trackingTokenHash; }
+    public void setTrackingTokenHash(String trackingTokenHash) { this.trackingTokenHash = trackingTokenHash; }
     public long getVersion() { return version; }
 }

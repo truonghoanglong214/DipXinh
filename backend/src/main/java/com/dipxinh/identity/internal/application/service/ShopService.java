@@ -28,7 +28,7 @@ import java.util.stream.Collectors;
 @Service
 public class ShopService {
 
-    public record MyShopItem(Shop shop, String roleCode) {}
+    public record MyShopItem(Shop shop, String roleCode, String storefrontTheme) {}
 
     private final ShopRepository shopRepository;
     private final ShopSettingRepository settingRepository;
@@ -108,7 +108,10 @@ public class ShopService {
             .map(m -> shopRepository.findById(m.shopId())
                 .map(shop -> new MyShopItem(
                     shop,
-                    roleCodeById.getOrDefault(m.roleId(), ShopRoleCode.STAFF.name())
+                    roleCodeById.getOrDefault(m.roleId(), ShopRoleCode.STAFF.name()),
+                    settingRepository.findByShopId(shop.id())
+                        .map(ShopSettings::storefrontTheme)
+                        .orElse(ShopSettings.DEFAULT_STOREFRONT_THEME)
                 ))
                 .orElse(null))
             .filter(Objects::nonNull)

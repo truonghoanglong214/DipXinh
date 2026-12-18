@@ -37,7 +37,7 @@ public class JpaAuthRefreshTokenRepositoryAdapter implements AuthRefreshTokenRep
             if (token.reuseDetectedAt() != null) entity.markAsReuseDetected(token.reuseDetectedAt());
         }
 
-        AuthRefreshTokenEntity saved = springDataRepo.save(entity);
+        AuthRefreshTokenEntity saved = springDataRepo.saveAndFlush(entity);
         return toDomain(saved);
     }
 

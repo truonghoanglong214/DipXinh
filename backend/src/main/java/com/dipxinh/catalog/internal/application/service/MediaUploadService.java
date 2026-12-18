@@ -61,6 +61,14 @@ public class MediaUploadService {
         }
 
         try {
+            byte[] headerBytes = new byte[12];
+            int readLen;
+            try (InputStream probe = file.getInputStream()) {
+                readLen = probe.read(headerBytes);
+            }
+            if (!matchesMagicBytes(contentType.toLowerCase(), headerBytes, readLen)) {
+                throw new BusinessRuleException("INVALID_IMAGE_CONTENT", "Nội dung tệp không khớp định dạng ảnh JPEG, PNG hoặc WebP");
+            }
             Files.createDirectories(shopDir);
             Path target = shopDir.resolve(filename).normalize();
             try (InputStream in = file.getInputStream()) {
@@ -72,5 +80,31 @@ public class MediaUploadService {
 
         String publicUrl = "/uploads/" + shopId + "/" + filename;
         return new UploadedMedia(publicUrl, contentType, file.getSize());
+    }
+
+    private static boolean matchesMagicBytes(String contentType, byte[] bytes, int len) {
+        if ("image/jpeg".equals(contentType)) {
+            return len >= 3
+                && (bytes[0] & 0xFF) == 0xFF
+                && (bytes[1] & 0xFF) == 0xD8
+                && (bytes[2] & 0xFF) == 0xFF;
+        }
+        if ("image/png".equals(contentType)) {
+            return len >= 8
+                && (bytes[0] & 0xFF) == 0x89
+                && bytes[1] == 0x50
+                && bytes[2] == 0x4E
+                && bytes[3] == 0x47
+                && bytes[4] == 0x0D
+                && bytes[5] == 0x0A
+                && bytes[6] == 0x1A
+                && bytes[7] == 0x0A;
+        }
+        if ("image/webp".equals(contentType)) {
+            return len >= 12
+                && bytes[0] == 'R' && bytes[1] == 'I' && bytes[2] == 'F' && bytes[3] == 'F'
+                && bytes[8] == 'W' && bytes[9] == 'E' && bytes[10] == 'B' && bytes[11] == 'P';
+        }
+        return false;
     }
 }

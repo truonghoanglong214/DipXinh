@@ -11,11 +11,17 @@ public record RegisterRequest(
     String email,
 
     @NotBlank(message = "Password can not be empty.")
-    @Size(min = 5, max = 100, message = "Password can not exceed 50 characters.")
+    @Size(min = 8, max = 100, message = "Mật khẩu phải từ 8 đến 100 ký tự.")
     String password,
 
     @NotBlank(message = "Display name can not be empty.")
     @Size(max = 150, message = "Display name can not exceed 150 characters.")
-    String displayName
+    String displayName,
+
+    @Size(max = 256)
+    String redirect
 ) {
+    public RegisterRequest(String email, String password, String displayName) {
+        this(email, password, displayName, null);
+    }
 }

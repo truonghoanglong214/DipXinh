@@ -4,6 +4,7 @@ import com.dipxinh.identity.api.AuthenticatedUser;
 import com.dipxinh.sales.internal.application.service.SaleOrderService;
 import com.dipxinh.sales.internal.web.dto.ReportSaleTransferRequest;
 import com.dipxinh.sales.internal.web.dto.SaleOrderResponse;
+import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
@@ -40,7 +41,7 @@ public class CustomerSaleOrderController {
     public ResponseEntity<SaleOrderResponse> reportTransfer(
         @PathVariable UUID orderId,
         @AuthenticationPrincipal AuthenticatedUser principal,
-        @RequestBody(required = false) ReportSaleTransferRequest request
+        @Valid @RequestBody(required = false) ReportSaleTransferRequest request
     ) {
         return ResponseEntity.ok(saleOrderService.reportTransfer(orderId, principal.userId(), request));
     }

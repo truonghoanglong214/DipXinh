@@ -22,6 +22,10 @@ public interface CustomerDirectoryApi {
 
     CustomerInfo findOrCreateWalkInCustomer(UUID shopId, String name, String phone, String email);
 
+    CustomerInfo findOrCreateGuestCustomer(UUID shopId, String name, String phone, String email);
+
+    CustomerInfo findOrCreateAnonymousFittingCustomer(UUID shopId, String name, String phone, String email);
+
     CustomerInfo findOrCreateStorefrontCustomer(UUID shopId, UUID userId, String name, String phone, String email);
 
     List<UUID> findCustomerIdsByUserId(UUID userId);

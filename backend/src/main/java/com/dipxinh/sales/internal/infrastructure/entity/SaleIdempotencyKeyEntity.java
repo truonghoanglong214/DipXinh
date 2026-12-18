@@ -25,16 +25,32 @@ public class SaleIdempotencyKeyEntity {
     @Column(name = "order_id", nullable = false)
     private UUID orderId;
 
+    @Column(name = "actor_user_id")
+    private UUID actorUserId;
+
+    @Column(name = "target_order_id")
+    private UUID targetOrderId;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
     protected SaleIdempotencyKeyEntity() {}
 
-    public SaleIdempotencyKeyEntity(UUID shopId, String operation, String idempotencyKey, UUID orderId, Instant createdAt) {
+    public SaleIdempotencyKeyEntity(
+        UUID shopId,
+        String operation,
+        String idempotencyKey,
+        UUID orderId,
+        UUID actorUserId,
+        UUID targetOrderId,
+        Instant createdAt
+    ) {
         this.shopId = shopId;
         this.operation = operation;
         this.idempotencyKey = idempotencyKey;
         this.orderId = orderId;
+        this.actorUserId = actorUserId;
+        this.targetOrderId = targetOrderId;
         this.createdAt = createdAt;
     }
 
@@ -42,5 +58,7 @@ public class SaleIdempotencyKeyEntity {
     public String getOperation() { return operation; }
     public String getIdempotencyKey() { return idempotencyKey; }
     public UUID getOrderId() { return orderId; }
+    public UUID getActorUserId() { return actorUserId; }
+    public UUID getTargetOrderId() { return targetOrderId; }
     public Instant getCreatedAt() { return createdAt; }
 }
