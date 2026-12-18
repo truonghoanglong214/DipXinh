@@ -292,6 +292,17 @@ class Part1CriticalFixesIntegrationTest {
         assertEquals(201, shopResp.status());
         String shopId = shopResp.json().path("id").asString();
 
+        assertEquals(200, sendJson(
+            "PUT",
+            "/v1/shops/" + shopId + "/settings",
+            objectMapper.writeValueAsString(Map.of(
+                "storeEnabled", true,
+                "bankAccountInfo", "{\"bankName\":\"Vietcombank\",\"accountNumber\":\"0123456789\",\"accountName\":\"DIPXINH\"}"
+            )),
+            ownerToken,
+            Map.of()
+        ).status());
+
         ApiResp catResp = postJson(
             "/v1/shops/" + shopId + "/categories",
             objectMapper.writeValueAsString(Map.of("name", "Áo dài bán")),
@@ -507,6 +518,17 @@ class Part1CriticalFixesIntegrationTest {
         );
         assertEquals(201, shopResp.status());
         String shopId = shopResp.json().path("id").asString();
+
+        assertEquals(200, sendJson(
+            "PUT",
+            "/v1/shops/" + shopId + "/settings",
+            objectMapper.writeValueAsString(Map.of(
+                "storeEnabled", true,
+                "bankAccountInfo", "{\"bankName\":\"Vietcombank\",\"accountNumber\":\"0123456789\",\"accountName\":\"DIPXINH\"}"
+            )),
+            ownerToken,
+            Map.of()
+        ).status());
 
         ApiResp catResp = postJson(
             "/v1/shops/" + shopId + "/categories",

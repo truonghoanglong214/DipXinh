@@ -67,7 +67,11 @@ public class SecurityConfig {
                         "/v1/storefront/shops/*/rental-orders",
                         "/v1/storefront/shops/*/rental-orders/track",
                         "/v1/storefront/shops/*/rental-orders/*/report-transfer",
-                        "/v1/storefront/shops/*/rental-orders/*/cancel"
+                        "/v1/storefront/shops/*/rental-orders/*/cancel",
+                        "/v1/storefront/shops/*/sale-orders/checkout",
+                        "/v1/storefront/shops/*/sale-orders/track",
+                        "/v1/storefront/shops/*/sale-orders/*/report-transfer",
+                        "/v1/storefront/shops/*/sale-orders/*/cancel"
                     ).permitAll()
                     .requestMatchers(HttpMethod.GET, "/uploads/**").permitAll()
                     .requestMatchers("/error").permitAll()

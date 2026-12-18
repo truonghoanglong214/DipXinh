@@ -12,6 +12,7 @@ public record SaleOrderResponse(
     String shopName,
     String shopBankAccountInfo,
     String publicCode,
+    String trackingToken,
     String channel,
     String status,
     String pickupMethod,

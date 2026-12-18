@@ -23,14 +23,22 @@ import com.dipxinh.shared.exception.ConflictException;
 import com.dipxinh.shared.exception.ExpiredHoldException;
 import com.dipxinh.shared.exception.ForbiddenException;
 import com.dipxinh.shared.exception.ResourceNotFoundException;
+import com.dipxinh.shared.exception.TooManyRequestsException;
+import com.dipxinh.shared.util.BankAccountUtils;
+import com.dipxinh.shared.util.PhoneNormalizer;
+import com.dipxinh.shared.util.SlidingWindowIpRateLimiter;
+import com.dipxinh.shared.util.TrackingTokenUtils;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.ObjectMapper;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.security.SecureRandom;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
@@ -40,8 +48,11 @@ import java.util.stream.Collectors;
 public class SaleOrderService {
 
     private static final int SALE_HOLD_MINUTES = 30;
+    private static final int MAX_PENDING_ORDERS_PER_PHONE = 2;
     private static final String CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     private static final SecureRandom RANDOM = new SecureRandom();
+    private final SlidingWindowIpRateLimiter guestRateLimiter =
+        new SlidingWindowIpRateLimiter(15, Duration.ofMinutes(10));
 
     private record AggregatedLine(UUID variantId, int quantity) {}
 
@@ -56,7 +67,9 @@ public class SaleOrderService {
     private final SpringDataSaleOrderRepository orderRepo;
     private final SpringDataSaleOrderItemRepository itemRepo;
     private final SpringDataSaleIdempotencyKeyRepository idempotencyRepo;
+    private final ObjectMapper objectMapper;
     private final Clock clock;
+    private final String publicUrl;
 
     public SaleOrderService(
         ShopDirectory shopDirectory,
@@ -70,7 +83,9 @@ public class SaleOrderService {
         SpringDataSaleOrderRepository orderRepo,
         SpringDataSaleOrderItemRepository itemRepo,
         SpringDataSaleIdempotencyKeyRepository idempotencyRepo,
-        Clock clock
+        ObjectMapper objectMapper,
+        Clock clock,
+        @Value("${app.public-url:http://localhost:5173}") String publicUrl
     ) {
         this.shopDirectory = shopDirectory;
         this.tenantGuard = tenantGuard;
@@ -83,7 +98,9 @@ public class SaleOrderService {
         this.orderRepo = orderRepo;
         this.itemRepo = itemRepo;
         this.idempotencyRepo = idempotencyRepo;
+        this.objectMapper = objectMapper;
         this.clock = clock;
+        this.publicUrl = publicUrl != null ? publicUrl.replaceAll("/+$", "") : "http://localhost:5173";
     }
 
     @Transactional
@@ -93,6 +110,17 @@ public class SaleOrderService {
         StorefrontSaleCheckoutRequest request,
         String idempotencyKey
     ) {
+        return checkoutStorefront(slug, userId, request, idempotencyKey, null);
+    }
+
+    @Transactional
+    public SaleOrderResponse checkoutStorefront(
+        String slug,
+        UUID userId,
+        StorefrontSaleCheckoutRequest request,
+        String idempotencyKey,
+        String clientIp
+    ) {
         ShopDirectory.ShopOperationalInfo shop = shopDirectory.findActiveStorefrontOperationalBySlug(slug)
             .orElseThrow(() -> new ResourceNotFoundException("SHOP_NOT_FOUND", "Không tìm thấy cửa hàng"));
 
@@ -101,15 +129,53 @@ public class SaleOrderService {
             return replay.get();
         }
 
-        holdExpirationService.expireExpiredForShopInCurrentTx(shop.id(), Instant.now(clock));
+        if (!PhoneNormalizer.isValidVnPhone(request.customerPhone())) {
+            throw new BusinessRuleException("INVALID_PHONE_NUMBER", "Số điện thoại không hợp lệ (cần 9–11 chữ số, bắt đầu bằng 0 hoặc +84).");
+        }
 
-        CustomerDirectoryApi.CustomerInfo customer = customerDirectoryApi.findOrCreateStorefrontCustomer(
-            shop.id(),
-            userId,
-            request.customerName(),
-            request.customerPhone(),
-            request.customerEmail()
-        );
+        String paymentMethod = normalizeStorefrontPaymentMethod(request.paymentMethod());
+        if ("BANK_TRANSFER".equals(paymentMethod) && !BankAccountUtils.isConfigured(objectMapper, shop.bankAccountInfo())) {
+            throw new BusinessRuleException(
+                "SHOP_BANK_NOT_CONFIGURED",
+                "Cửa hàng chưa cấu hình tài khoản ngân hàng nhận chuyển khoản. Vui lòng chọn COD hoặc liên hệ trực tiếp cửa hàng."
+            );
+        }
+
+        Instant now = Instant.now(clock);
+        if (userId == null) {
+            guestRateLimiter.enforce(
+                clientIp,
+                now,
+                "TOO_MANY_SALE_REQUESTS",
+                "Bạn thao tác quá nhanh, vui lòng thử lại sau ít phút."
+            );
+        }
+
+        holdExpirationService.expireExpiredForShopInCurrentTx(shop.id(), now);
+
+        String normalizedPhone = PhoneNormalizer.normalize(request.customerPhone());
+        long activePendingCount = orderRepo.countActivePendingByShopIdAndNormalizedPhone(shop.id(), normalizedPhone, now);
+        if (activePendingCount >= MAX_PENDING_ORDERS_PER_PHONE) {
+            throw new TooManyRequestsException(
+                "TOO_MANY_PENDING_ORDERS",
+                "Số điện thoại này đang có " + activePendingCount + " đơn mua chờ thanh toán tại cửa hàng. Vui lòng hoàn tất hoặc hủy đơn cũ trước khi đặt thêm."
+            );
+        }
+
+        CustomerDirectoryApi.CustomerInfo customer = userId != null
+            ? customerDirectoryApi.findOrCreateStorefrontCustomer(
+                shop.id(),
+                userId,
+                request.customerName(),
+                request.customerPhone(),
+                request.customerEmail()
+            )
+            : customerDirectoryApi.findOrCreateGuestCustomer(
+                shop.id(),
+                request.customerName(),
+                request.customerPhone(),
+                request.customerEmail()
+            );
 
         String pickupMethod = normalizePickupMethod(request.pickupMethod());
         String deliveryAddress = normalizeAddress(pickupMethod, request.deliveryAddress());
@@ -128,11 +194,11 @@ public class SaleOrderService {
         BigDecimal shippingFee = computeShippingFee(shop, pickupMethod, subtotal);
         BigDecimal totalAmount = subtotal.add(shippingFee).setScale(2, RoundingMode.HALF_UP);
 
-        Instant now = Instant.now(clock);
-        Instant holdExpiresAt = now.plus(SALE_HOLD_MINUTES, ChronoUnit.MINUTES);
+        Instant holdExpiresAt = "COD".equals(paymentMethod) ? null : now.plus(SALE_HOLD_MINUTES, ChronoUnit.MINUTES);
         String publicCode = generatePublicCode();
+        String rawTrackingToken = TrackingTokenUtils.generateRawToken();
 
-        SaleOrderEntity savedOrder = orderRepo.save(new SaleOrderEntity(
+        SaleOrderEntity entity = new SaleOrderEntity(
             shop.id(),
             customer.id(),
             publicCode,
@@ -144,11 +210,13 @@ public class SaleOrderService {
             subtotal,
             shippingFee,
             totalAmount,
-            "BANK_TRANSFER",
+            paymentMethod,
             holdExpiresAt,
             userId,
             now
-        ));
+        );
+        entity.setTrackingTokenHash(TrackingTokenUtils.sha256Hex(rawTrackingToken));
+        SaleOrderEntity savedOrder = orderRepo.save(entity);
 
         List<SaleOrderItemEntity> savedItems = saveOrderItems(shop.id(), savedOrder.getId(), lines, variants);
         recordIdempotencyKey(shop.id(), "STOREFRONT_SALE_CHECKOUT", idempotencyKey, savedOrder.getId(), userId, savedOrder.getId(), now);
@@ -158,8 +226,8 @@ public class SaleOrderService {
             "SALE_ORDER_CREATED",
             savedOrder.getId(),
             Map.of(
-                "title", "Đơn mua mới #" + savedOrder.getPublicCode(),
-                "message", customer.contactName() + " vừa đặt mua hàng (" + totalAmount.toPlainString() + " đ).",
+                "title", "Đơn mua mới #" + savedOrder.getPublicCode() + ("COD".equals(paymentMethod) ? " (COD)" : ""),
+                "message", customer.contactName() + " vừa đặt mua hàng (" + totalAmount.toPlainString() + " đ - " + paymentMethod + ").",
                 "orderId", savedOrder.getId().toString(),
                 "publicCode", savedOrder.getPublicCode(),
                 "targetPath", "/dashboard/" + shop.slug() + "/orders?tab=sales"
@@ -167,14 +235,21 @@ public class SaleOrderService {
         );
 
         if (customer.contactEmail() != null && !customer.contactEmail().isBlank()) {
-            String subject = "[" + shop.name() + "] Giữ hàng đơn mua #" + savedOrder.getPublicCode();
-            String text = "Đơn mua #" + savedOrder.getPublicCode() + " tổng " + totalAmount.toPlainString()
-                + " đ đang được giữ hàng trong 30 phút. Vui lòng chuyển khoản và xác nhận trên mục Đơn hàng của tôi.";
+            String trackUrl = publicUrl + "/shop/" + shop.slug() + "/track?code="
+                + savedOrder.getPublicCode() + "&token=" + rawTrackingToken;
+            String subject = "COD".equals(paymentMethod)
+                ? "[" + shop.name() + "] Xác nhận đơn mua COD #" + savedOrder.getPublicCode()
+                : "[" + shop.name() + "] Giữ hàng đơn mua #" + savedOrder.getPublicCode();
+            String text = "COD".equals(paymentMethod)
+                ? "Đơn mua COD #" + savedOrder.getPublicCode() + " tổng " + totalAmount.toPlainString()
+                    + " đ đã được ghi nhận (thanh toán tiền mặt khi nhận hàng). Theo dõi đơn tại: " + trackUrl
+                : "Đơn mua #" + savedOrder.getPublicCode() + " tổng " + totalAmount.toPlainString()
+                    + " đ đang được giữ hàng trong 30 phút. Vui lòng chuyển khoản và xác nhận tại: " + trackUrl;
             String html = "<p>Xin chào <strong>" + escapeHtml(customer.contactName()) + "</strong>,</p><p>" + escapeHtml(text) + "</p>";
             emailOutboxApi.enqueueEmail(shop.id(), "SALE_ORDER_CREATED", savedOrder.getId(), customer.contactEmail(), subject, html, text);
         }
 
-        return toResponse(savedOrder, savedItems, customer, shop);
+        return toResponse(savedOrder, savedItems, customer, shop, rawTrackingToken);
     }
 
     @Transactional
@@ -275,11 +350,90 @@ public class SaleOrderService {
         }
 
         ShopDirectory.ShopOperationalInfo shop = loadShopOperationalInfo(order.getShopId());
+        String proofRef = request != null ? trimOrNull(request.transferProofRef()) : null;
+        return reportTransferCore(order, customer, shop, proofRef);
+    }
+
+    @Transactional(readOnly = true)
+    public SaleOrderResponse trackPublicOrder(String slug, PublicSaleTrackRequest request) {
+        ShopDirectory.ShopOperationalInfo shop = shopDirectory.findActiveStorefrontOperationalBySlug(slug)
+            .orElseThrow(() -> new ResourceNotFoundException("SHOP_NOT_FOUND", "Không tìm thấy cửa hàng"));
+        SaleOrderEntity order = orderRepo.findByShopIdAndPublicCodeIgnoreCase(shop.id(), request.publicCode().trim())
+            .orElseThrow(() -> new ResourceNotFoundException("SALE_ORDER_NOT_FOUND", "Không tìm thấy đơn mua hàng khớp với thông tin đã nhập"));
+        CustomerDirectoryApi.CustomerInfo customer = customerDirectoryApi.findById(order.getCustomerId())
+            .orElseThrow(() -> new ResourceNotFoundException("CUSTOMER_NOT_FOUND", "Không tìm thấy khách hàng"));
+        verifyPublicOrderAccess(order, customer, request.customerPhone(), request.trackingToken());
+        List<SaleOrderItemEntity> items = itemRepo.findAllByShopIdAndOrderId(order.getShopId(), order.getId());
+        return toResponse(order, items, customer, shop, null);
+    }
+
+    @Transactional(noRollbackFor = ExpiredHoldException.class)
+    public SaleOrderResponse reportPublicTransfer(String slug, String publicCode, PublicSaleReportTransferRequest request) {
+        ShopDirectory.ShopOperationalInfo shop = shopDirectory.findActiveStorefrontOperationalBySlug(slug)
+            .orElseThrow(() -> new ResourceNotFoundException("SHOP_NOT_FOUND", "Không tìm thấy cửa hàng"));
+        SaleOrderEntity order = orderRepo.findForUpdateByShopIdAndPublicCodeIgnoreCase(shop.id(), publicCode.trim())
+            .orElseThrow(() -> new ResourceNotFoundException("SALE_ORDER_NOT_FOUND", "Không tìm thấy đơn mua hàng khớp với thông tin đã nhập"));
+        CustomerDirectoryApi.CustomerInfo customer = customerDirectoryApi.findById(order.getCustomerId())
+            .orElseThrow(() -> new ResourceNotFoundException("CUSTOMER_NOT_FOUND", "Không tìm thấy khách hàng"));
+        verifyPublicOrderAccess(
+            order,
+            customer,
+            request != null ? request.customerPhone() : null,
+            request != null ? request.trackingToken() : null
+        );
+        String proofRef = request != null ? trimOrNull(request.transferProofRef()) : null;
+        return reportTransferCore(order, customer, shop, proofRef);
+    }
+
+    @Transactional
+    public SaleOrderResponse cancelPublicPendingOrder(String slug, String publicCode, PublicSaleCancelRequest request) {
+        ShopDirectory.ShopOperationalInfo shop = shopDirectory.findActiveStorefrontOperationalBySlug(slug)
+            .orElseThrow(() -> new ResourceNotFoundException("SHOP_NOT_FOUND", "Không tìm thấy cửa hàng"));
+        SaleOrderEntity order = orderRepo.findForUpdateByShopIdAndPublicCodeIgnoreCase(shop.id(), publicCode.trim())
+            .orElseThrow(() -> new ResourceNotFoundException("SALE_ORDER_NOT_FOUND", "Không tìm thấy đơn mua hàng khớp với thông tin đã nhập"));
+        CustomerDirectoryApi.CustomerInfo customer = customerDirectoryApi.findById(order.getCustomerId())
+            .orElseThrow(() -> new ResourceNotFoundException("CUSTOMER_NOT_FOUND", "Không tìm thấy khách hàng"));
+        verifyPublicOrderAccess(
+            order,
+            customer,
+            request != null ? request.customerPhone() : null,
+            request != null ? request.trackingToken() : null
+        );
+        String reason = request != null && trimOrNull(request.reason()) != null
+            ? trimOrNull(request.reason())
+            : "Khách tự hủy đơn mua chờ thanh toán";
+        return cancelPendingOrderCore(order, customer, shop, reason);
+    }
+
+    @Transactional
+    public SaleOrderResponse cancelMyPendingOrder(UUID orderId, UUID userId, String reason) {
+        SaleOrderEntity order = orderRepo.findForUpdateById(orderId)
+            .orElseThrow(() -> new ResourceNotFoundException("SALE_ORDER_NOT_FOUND", "Không tìm thấy đơn mua hàng"));
+        CustomerDirectoryApi.CustomerInfo customer = customerDirectoryApi.findById(order.getCustomerId())
+            .orElseThrow(() -> new ResourceNotFoundException("CUSTOMER_NOT_FOUND", "Không tìm thấy khách hàng"));
+        if (!Objects.equals(customer.userId(), userId)) {
+            throw new ForbiddenException("FORBIDDEN_ORDER_ACCESS", "Bạn không có quyền thao tác trên đơn mua này");
+        }
+        ShopDirectory.ShopOperationalInfo shop = loadShopOperationalInfo(order.getShopId());
+        String finalReason = trimOrNull(reason) != null ? trimOrNull(reason) : "Khách tự hủy đơn mua chờ thanh toán";
+        return cancelPendingOrderCore(order, customer, shop, finalReason);
+    }
+
+    private SaleOrderResponse reportTransferCore(
+        SaleOrderEntity order,
+        CustomerDirectoryApi.CustomerInfo customer,
+        ShopDirectory.ShopOperationalInfo shop,
+        String proofRef
+    ) {
         Instant now = Instant.now(clock);
+
+        if ("COD".equalsIgnoreCase(order.getPaymentMethod())) {
+            throw new BusinessRuleException("COD_NO_TRANSFER_NEEDED", "Đơn COD thanh toán khi nhận hàng, không cần báo chuyển khoản.");
+        }
 
         if (order.getStatus() == SaleOrderStatus.PENDING_PAYMENT && order.getTransferReportedAt() != null) {
             List<SaleOrderItemEntity> items = itemRepo.findAllByShopIdAndOrderId(order.getShopId(), order.getId());
-            return toResponse(order, items, customer, shop);
+            return toResponse(order, items, customer, shop, null);
         }
 
         if (order.getStatus() != SaleOrderStatus.PENDING_PAYMENT) {
@@ -291,7 +445,6 @@ public class SaleOrderService {
             throw new ExpiredHoldException("Thời gian giữ hàng 30 phút đã hết hạn, vui lòng đặt lại đơn mới");
         }
 
-        String proofRef = request != null ? trimOrNull(request.transferProofRef()) : null;
         order.reportTransfer(proofRef, now);
         SaleOrderEntity saved = orderRepo.save(order);
 
@@ -310,7 +463,45 @@ public class SaleOrderService {
         );
 
         List<SaleOrderItemEntity> items = itemRepo.findAllByShopIdAndOrderId(saved.getShopId(), saved.getId());
-        return toResponse(saved, items, customer, shop);
+        return toResponse(saved, items, customer, shop, null);
+    }
+
+    private SaleOrderResponse cancelPendingOrderCore(
+        SaleOrderEntity order,
+        CustomerDirectoryApi.CustomerInfo customer,
+        ShopDirectory.ShopOperationalInfo shop,
+        String reason
+    ) {
+        if (order.getStatus() != SaleOrderStatus.PENDING_PAYMENT) {
+            throw new ConflictException(
+                "INVALID_ORDER_STATE",
+                "Chỉ có thể tự hủy đơn khi đang ở trạng thái chờ thanh toán."
+            );
+        }
+        List<SaleOrderItemEntity> items = itemRepo.findAllByShopIdAndOrderId(order.getShopId(), order.getId()).stream()
+            .sorted(Comparator.comparing(SaleOrderItemEntity::getVariantId))
+            .toList();
+        for (SaleOrderItemEntity item : items) {
+            saleStockApi.releaseReservation(order.getShopId(), item.getVariantId(), item.getQuantity());
+        }
+        order.markCancelled(reason, Instant.now(clock));
+        SaleOrderEntity saved = orderRepo.save(order);
+        return toResponse(saved, items, customer, shop, null);
+    }
+
+    private void verifyPublicOrderAccess(
+        SaleOrderEntity order,
+        CustomerDirectoryApi.CustomerInfo customer,
+        String customerPhone,
+        String trackingToken
+    ) {
+        boolean tokenMatch = TrackingTokenUtils.matchesHash(trackingToken, order.getTrackingTokenHash());
+        String normInputPhone = PhoneNormalizer.normalize(customerPhone);
+        String normCustomerPhone = PhoneNormalizer.normalize(customer.contactPhone());
+        boolean phoneMatch = normInputPhone != null && normInputPhone.equals(normCustomerPhone);
+        if (!tokenMatch && !phoneMatch) {
+            throw new ResourceNotFoundException("SALE_ORDER_NOT_FOUND", "Không tìm thấy đơn mua hàng khớp với thông tin đã nhập");
+        }
     }
 
     @Transactional(noRollbackFor = ExpiredHoldException.class)
@@ -517,7 +708,7 @@ public class SaleOrderService {
         String trimmed = validateIdempotencyKey(idempotencyKey);
         return idempotencyRepo.findById(new SaleIdempotencyKeyId(shopId, operation, trimmed))
             .map(k -> {
-                if (k.getActorUserId() != null && !Objects.equals(k.getActorUserId(), actorUserId)) {
+                if ((k.getActorUserId() != null || actorUserId != null) && !Objects.equals(k.getActorUserId(), actorUserId)) {
                     throw new ConflictException("IDEMPOTENCY_KEY_CONFLICT", "Idempotency-Key đã được sử dụng bởi tài khoản khác.");
                 }
                 if (targetOrderId != null && k.getTargetOrderId() != null && !Objects.equals(k.getTargetOrderId(), targetOrderId)) {
@@ -687,6 +878,16 @@ public class SaleOrderService {
         CustomerDirectoryApi.CustomerInfo customer,
         ShopDirectory.ShopOperationalInfo shop
     ) {
+        return toResponse(order, items, customer, shop, null);
+    }
+
+    private SaleOrderResponse toResponse(
+        SaleOrderEntity order,
+        List<SaleOrderItemEntity> items,
+        CustomerDirectoryApi.CustomerInfo customer,
+        ShopDirectory.ShopOperationalInfo shop,
+        String trackingToken
+    ) {
         return new SaleOrderResponse(
             order.getId(),
             order.getShopId(),
@@ -694,6 +895,7 @@ public class SaleOrderService {
             shop != null ? shop.name() : null,
             shop != null ? shop.bankAccountInfo() : null,
             order.getPublicCode(),
+            trackingToken,
             order.getChannel().name(),
             order.getStatus().name(),
             order.getPickupMethod(),
@@ -749,6 +951,18 @@ public class SaleOrderService {
             throw new BusinessRuleException("DELIVERY_ADDRESS_REQUIRED", "Vui lòng nhập địa chỉ giao hàng");
         }
         return trimmed;
+    }
+
+    private static String normalizeStorefrontPaymentMethod(String raw) {
+        String candidate = trimOrNull(raw);
+        if (candidate == null) {
+            return "BANK_TRANSFER";
+        }
+        String upper = candidate.toUpperCase(Locale.ROOT);
+        if (!"BANK_TRANSFER".equals(upper) && !"COD".equals(upper)) {
+            throw new BusinessRuleException("INVALID_PAYMENT_METHOD", "Phương thức thanh toán online phải là BANK_TRANSFER hoặc COD");
+        }
+        return upper;
     }
 
     private static String normalizePaymentMethod(String raw, String fallback) {

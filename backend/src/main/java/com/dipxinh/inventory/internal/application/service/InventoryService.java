@@ -32,6 +32,17 @@ import java.util.stream.Collectors;
 @Service
 public class InventoryService {
 
+    public record ProductSaleAvailability(
+        UUID productId,
+        List<VariantSaleAvailability> variants
+    ) {}
+
+    public record VariantSaleAvailability(
+        UUID variantId,
+        int availableQuantity,
+        boolean inStock
+    ) {}
+
     public record InventoryRow(
         UUID productId,
         String productSku,
@@ -292,5 +303,29 @@ public class InventoryService {
                 e.getRecordedAt()
             ))
             .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public ProductSaleAvailability getStorefrontSaleAvailability(String shopSlug, UUID productId) {
+        ShopDirectory.PublicShopInfo shop = shopDirectory.findActiveStorefrontBySlug(shopSlug)
+            .orElseThrow(() -> new ResourceNotFoundException("SHOP_NOT_FOUND", "Không tìm thấy cửa hàng"));
+
+        List<CatalogQueryApi.VariantCatalogInfo> variants = catalogQueryApi.findPublishedVariantsByProduct(shop.id(), productId);
+        if (variants.isEmpty()) {
+            throw new ResourceNotFoundException("PRODUCT_NOT_FOUND", "Không tìm thấy sản phẩm hoặc sản phẩm chưa có biến thể");
+        }
+
+        Map<UUID, SaleStockEntity> saleByVariant = saleStockRepository.findAllByIdShopId(shop.id()).stream()
+            .collect(Collectors.toMap(s -> s.getId().getVariantId(), s -> s));
+
+        List<VariantSaleAvailability> result = variants.stream()
+            .map(v -> {
+                SaleStockEntity s = saleByVariant.get(v.variantId());
+                int available = s != null ? Math.max(0, s.getQuantityOnHand() - s.getQuantityReserved()) : 0;
+                return new VariantSaleAvailability(v.variantId(), available, available > 0);
+            })
+            .toList();
+
+        return new ProductSaleAvailability(productId, result);
     }
 }

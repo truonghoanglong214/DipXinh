@@ -255,7 +255,7 @@ public class ProductService {
         return products.stream()
             .filter(p -> categoryId == null || categoryId.equals(p.categoryId()))
             .filter(p -> {
-                if ("RENTAL".equals(normalizedMode)) {
+                if ("RENTAL".equals(normalizedMode) || "RENT".equals(normalizedMode)) {
                     return p.supportsRental();
                 }
                 if ("SALE".equals(normalizedMode)) {

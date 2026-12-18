@@ -3,6 +3,8 @@ package com.dipxinh.sales.internal.infrastructure.entity;
 import com.dipxinh.sales.internal.domain.SaleChannel;
 import com.dipxinh.sales.internal.domain.SaleOrderStatus;
 import jakarta.persistence.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -90,6 +92,10 @@ public class SaleOrderEntity {
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
+
+    @JdbcTypeCode(SqlTypes.CHAR)
+    @Column(name = "tracking_token_hash", length = 64)
+    private String trackingTokenHash;
 
     @Version
     @Column(name = "version", nullable = false)
@@ -192,4 +198,7 @@ public class SaleOrderEntity {
     public String getCancelReason() { return cancelReason; }
     public UUID getCreatedBy() { return createdBy; }
     public Instant getCreatedAt() { return createdAt; }
+    public String getTrackingTokenHash() { return trackingTokenHash; }
+    public void setTrackingTokenHash(String trackingTokenHash) { this.trackingTokenHash = trackingTokenHash; }
+    public long getVersion() { return version; }
 }

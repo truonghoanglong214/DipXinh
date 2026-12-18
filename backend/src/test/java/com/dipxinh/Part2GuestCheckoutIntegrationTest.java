@@ -272,6 +272,186 @@ class Part2GuestCheckoutIntegrationTest {
         assertEquals(2, myOrders.json().size(), "Both previous guest order and new order must appear in /v1/me/rental-orders");
     }
 
+    @Test
+    void guestSaleCheckout_codAndBankTransfer_trackCancelAndSaleAvailability() throws Exception {
+        long suffix = System.nanoTime();
+        String ownerToken = registerAndLogin("p2s_owner_" + suffix + "@dipxinh.vn");
+        String slug = "p2s-shop-" + suffix;
+
+        ApiResp shopResp = postJson(
+            "/v1/shops",
+            objectMapper.writeValueAsString(Map.of("name", "Shop Sale P2 " + suffix, "slug", slug)),
+            ownerToken,
+            Map.of()
+        );
+        assertEquals(201, shopResp.status());
+        String shopId = shopResp.json().path("id").asString();
+
+        // Initially bankConfigured must be false
+        ApiResp sfShopBefore = getJson("/v1/storefront/shops/" + slug, null);
+        assertEquals(200, sfShopBefore.status());
+        assertFalse(sfShopBefore.json().path("bankConfigured").asBoolean());
+
+        String catId = postJson(
+            "/v1/shops/" + shopId + "/categories",
+            objectMapper.writeValueAsString(Map.of("name", "Áo dài bán P2")),
+            ownerToken,
+            Map.of()
+        ).json().path("id").asString();
+
+        ApiResp prodResp = postJson(
+            "/v1/shops/" + shopId + "/products",
+            objectMapper.writeValueAsString(Map.of(
+                "categoryId", catId,
+                "sku", "P2S-" + suffix,
+                "title", "Áo Dài Gấm P2",
+                "supportsRental", true,
+                "supportsSale", true,
+                "isPublished", true,
+                "includedAccessories", "[]",
+                "images", "[]",
+                "variants", List.of(Map.of(
+                    "variantSku", "P2SV-" + suffix,
+                    "sizeLabel", "M",
+                    "colorLabel", "Vàng",
+                    "rentalBasePrice", 300000,
+                    "rentalBaseDays", 1,
+                    "rentalExtraDayPrice", 80000,
+                    "securityDepositAmount", 400000,
+                    "salePrice", 1200000
+                ))
+            )),
+            ownerToken,
+            Map.of()
+        );
+        assertEquals(201, prodResp.status());
+        String productId = prodResp.json().path("id").asString();
+        String variantId = prodResp.json().path("variants").get(0).path("id").asString();
+
+        assertEquals(200, postJson(
+            "/v1/shops/" + shopId + "/variants/" + variantId + "/sale-stock/adjust",
+            objectMapper.writeValueAsString(Map.of("quantityDelta", 3, "reason", "Seed P2 sale")),
+            ownerToken,
+            Map.of()
+        ).status());
+
+        // mode=RENT alias should return this product
+        ApiResp rentModeList = getJson("/v1/storefront/shops/" + slug + "/products?mode=RENT", null);
+        assertEquals(200, rentModeList.status());
+        assertEquals(1, rentModeList.json().size());
+
+        // Sale availability should be 3
+        ApiResp avail1 = getJson("/v1/storefront/shops/" + slug + "/products/" + productId + "/sale-availability", null);
+        assertEquals(200, avail1.status());
+        assertEquals(3, avail1.json().path("variants").get(0).path("availableQuantity").asInt());
+        assertTrue(avail1.json().path("variants").get(0).path("inStock").asBoolean());
+
+        // Without bank info: BANK_TRANSFER fails 400 SHOP_BANK_NOT_CONFIGURED, COD succeeds
+        ApiResp bankFail = postJson(
+            "/v1/storefront/shops/" + slug + "/sale-orders/checkout",
+            objectMapper.writeValueAsString(Map.of(
+                "customerName", "Khách Mua CK",
+                "customerPhone", "0907111222",
+                "paymentMethod", "BANK_TRANSFER",
+                "pickupMethod", "IN_STORE",
+                "items", List.of(Map.of("variantId", variantId, "quantity", 1))
+            )),
+            null,
+            Map.of()
+        );
+        assertEquals(400, bankFail.status());
+        assertEquals("SHOP_BANK_NOT_CONFIGURED", bankFail.json().path("code").asString());
+
+        ApiResp codOk = postJson(
+            "/v1/storefront/shops/" + slug + "/sale-orders/checkout",
+            objectMapper.writeValueAsString(Map.of(
+                "customerName", "Khách Mua COD",
+                "customerPhone", "0907 111 222",
+                "customerEmail", "cod_guest@dipxinh.vn",
+                "paymentMethod", "COD",
+                "pickupMethod", "LOCAL_DELIVERY",
+                "deliveryAddress", "123 Lê Lợi, Q1",
+                "items", List.of(Map.of("variantId", variantId, "quantity", 1))
+            )),
+            null,
+            Map.of("Idempotency-Key", "cod-1-" + suffix)
+        );
+        assertEquals(200, codOk.status(), "Guest COD checkout must succeed: " + codOk.rawBody());
+        String codCode = codOk.json().path("publicCode").asString();
+        String codToken = codOk.json().path("trackingToken").asString();
+        assertEquals("COD", codOk.json().path("paymentMethod").asString());
+        assertTrue(codOk.json().path("holdExpiresAt").isNull());
+        assertFalse(codToken.isBlank());
+
+        // Report transfer on COD must fail 400 COD_NO_TRANSFER_NEEDED
+        ApiResp codReport = postJson(
+            "/v1/storefront/shops/" + slug + "/sale-orders/" + codCode + "/report-transfer",
+            objectMapper.writeValueAsString(Map.of("trackingToken", codToken)),
+            null,
+            Map.of()
+        );
+        assertEquals(400, codReport.status());
+        assertEquals("COD_NO_TRANSFER_NEEDED", codReport.json().path("code").asString());
+
+        // Sale availability dropped to 2; configure bank and test BANK_TRANSFER + self-cancel
+        ApiResp avail2 = getJson("/v1/storefront/shops/" + slug + "/products/" + productId + "/sale-availability", null);
+        assertEquals(2, avail2.json().path("variants").get(0).path("availableQuantity").asInt());
+
+        assertEquals(200, putJson(
+            "/v1/shops/" + shopId + "/settings",
+            objectMapper.writeValueAsString(Map.of(
+                "storeEnabled", true,
+                "bankAccountInfo", "{\"bankName\":\"MBBank\",\"accountNumber\":\"88889999\",\"accountName\":\"DIPXINH\"}"
+            )),
+            ownerToken
+        ).status());
+
+        ApiResp sfShopAfter = getJson("/v1/storefront/shops/" + slug, null);
+        assertTrue(sfShopAfter.json().path("bankConfigured").asBoolean());
+
+        ApiResp bankOk = postJson(
+            "/v1/storefront/shops/" + slug + "/sale-orders/checkout",
+            objectMapper.writeValueAsString(Map.of(
+                "customerName", "Khách Mua CK",
+                "customerPhone", "0907333444",
+                "paymentMethod", "BANK_TRANSFER",
+                "pickupMethod", "IN_STORE",
+                "items", List.of(Map.of("variantId", variantId, "quantity", 1))
+            )),
+            null,
+            Map.of()
+        );
+        assertEquals(200, bankOk.status());
+        String bankCode = bankOk.json().path("publicCode").asString();
+
+        // Track with wrong phone -> 404; right phone -> 200
+        assertEquals(404, postJson(
+            "/v1/storefront/shops/" + slug + "/sale-orders/track",
+            objectMapper.writeValueAsString(Map.of("publicCode", bankCode, "customerPhone", "0999000111")),
+            null,
+            Map.of()
+        ).status());
+        assertEquals(200, postJson(
+            "/v1/storefront/shops/" + slug + "/sale-orders/track",
+            objectMapper.writeValueAsString(Map.of("publicCode", bankCode, "customerPhone", "+84907333444")),
+            null,
+            Map.of()
+        ).status());
+
+        // Self-cancel pending BANK_TRANSFER order -> CANCELLED and stock restored to 2
+        ApiResp cancelBank = postJson(
+            "/v1/storefront/shops/" + slug + "/sale-orders/" + bankCode + "/cancel",
+            objectMapper.writeValueAsString(Map.of("customerPhone", "0907333444", "reason", "Đổi ý")),
+            null,
+            Map.of()
+        );
+        assertEquals(200, cancelBank.status());
+        assertEquals("CANCELLED", cancelBank.json().path("status").asString());
+
+        ApiResp avail3 = getJson("/v1/storefront/shops/" + slug + "/products/" + productId + "/sale-availability", null);
+        assertEquals(2, avail3.json().path("variants").get(0).path("availableQuantity").asInt());
+    }
+
     // -------------------------------------------------------------------------
     // Helpers
     // -------------------------------------------------------------------------
