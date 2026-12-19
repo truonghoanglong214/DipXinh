@@ -8,6 +8,7 @@ import {
   Landmark,
   RefreshCw,
   ShieldAlert,
+  Sparkles,
   TrendingUp,
   Wallet,
 } from 'lucide-react';
@@ -16,6 +17,7 @@ import {
   type Granularity,
   type ShopAnalyticsDto,
 } from '@/domains/reporting';
+import { ticketApi, type ShopAiInsightsDto } from '@/domains/support';
 import type { Shop } from '@/domains/tenant';
 import { PageHeader } from '@/shared/patterns';
 import {
@@ -66,6 +68,27 @@ export const FinancePage: React.FC = () => {
 
   const [analytics, setAnalytics] = useState<ShopAnalyticsDto | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [insights, setInsights] = useState<ShopAiInsightsDto | null>(null);
+  const [insightsError, setInsightsError] = useState<string | null>(null);
+  const [isLoadingInsights, setIsLoadingInsights] = useState(false);
+
+  const handleGenerateInsights = useCallback(async () => {
+    setIsLoadingInsights(true);
+    setInsightsError(null);
+    try {
+      const result = await ticketApi.generateShopInsights(shop.id, fromDate, toDate);
+      setInsights(result);
+    } catch (err) {
+      setInsights(null);
+      setInsightsError(
+        err instanceof Error
+          ? err.message
+          : 'Trợ lý AI hiện chưa được bật hoặc tạm thời gián đoạn.'
+      );
+    } finally {
+      setIsLoadingInsights(false);
+    }
+  }, [fromDate, shop.id, toDate]);
 
   const loadAnalytics = useCallback(async () => {
     setIsLoading(true);
@@ -238,6 +261,72 @@ export const FinancePage: React.FC = () => {
               />
             </div>
           </div>
+
+          {/* AI Business Insights Card */}
+          <Card className="border-primary-border bg-primary-soft/25">
+            <CardContent className="p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-lg bg-primary text-primary-foreground flex items-center justify-center shrink-0">
+                    <Sparkles className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h2 className="text-sm font-semibold text-ink">AI Phân tích kinh doanh</h2>
+                    <p className="text-xs text-ink-muted">
+                      Nhận định cơ hội tăng trưởng & cảnh báo rủi ro cọc kỳ {fromDate} → {toDate}
+                    </p>
+                  </div>
+                </div>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  leftIcon={<Sparkles className="w-3.5 h-3.5" />}
+                  isLoading={isLoadingInsights}
+                  onClick={handleGenerateInsights}
+                >
+                  {insights ? 'Phân tích lại' : 'Phân tích bằng AI'}
+                </Button>
+              </div>
+
+              {insightsError && (
+                <div className="p-3 rounded-lg border border-status-warning-border bg-status-warning-soft/60 text-xs text-status-warning-text">
+                  {insightsError}
+                </div>
+              )}
+
+              {insights && (
+                <div className="space-y-3">
+                  <p className="text-sm font-medium text-ink">{insights.headline}</p>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                    <div className="p-3 rounded-lg bg-surface border border-border-default space-y-1.5">
+                      <div className="font-semibold text-status-success-text">Điểm nổi bật</div>
+                      <ul className="list-disc pl-4 space-y-1 text-ink">
+                        {insights.highlights.map((h, i) => (
+                          <li key={i}>{h}</li>
+                        ))}
+                      </ul>
+                    </div>
+                    <div className="p-3 rounded-lg bg-surface border border-border-default space-y-1.5">
+                      <div className="font-semibold text-status-warning-text">Rủi ro cần lưu ý</div>
+                      <ul className="list-disc pl-4 space-y-1 text-ink">
+                        {insights.risks.map((r, i) => (
+                          <li key={i}>{r}</li>
+                        ))}
+                      </ul>
+                    </div>
+                    <div className="p-3 rounded-lg bg-surface border border-border-default space-y-1.5">
+                      <div className="font-semibold text-primary">Gợi ý hành động</div>
+                      <ul className="list-disc pl-4 space-y-1 text-ink">
+                        {insights.recommendedActions.map((a, i) => (
+                          <li key={i}>{a}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </CardContent>
+          </Card>
 
           {/* Tier 2: Visual Analytics Grid */}
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
