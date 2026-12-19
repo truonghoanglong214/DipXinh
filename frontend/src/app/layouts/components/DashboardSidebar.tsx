@@ -5,6 +5,7 @@ import {
   ClipboardList,
   ExternalLink,
   LayoutDashboard,
+  LifeBuoy,
   Package,
   PanelLeftClose,
   PanelLeftOpen,
@@ -101,6 +102,12 @@ export function buildDashboardNavItems(
           label: 'Cấu hình Shop',
           path: `/dashboard/${shopSlug}/settings`,
           icon: <Settings className="w-4 h-4" />,
+        },
+        {
+          id: 'support',
+          label: 'Hỗ trợ & Báo lỗi',
+          path: `/dashboard/${shopSlug}/support`,
+          icon: <LifeBuoy className="w-4 h-4" />,
         },
       ];
 

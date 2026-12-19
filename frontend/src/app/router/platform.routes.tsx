@@ -30,6 +30,11 @@ const PlatformPlansPage = lazy(() =>
     default: m.PlatformPlansPage,
   }))
 );
+const PlatformTicketsPage = lazy(() =>
+  import('@/features/platform/PlatformTicketsPage').then((m) => ({
+    default: m.PlatformTicketsPage,
+  }))
+);
 
 export function renderPlatformRoutes() {
   return (
@@ -40,6 +45,7 @@ export function renderPlatformRoutes() {
           <Route path="shops" element={<PlatformTenantsPage />} />
           <Route path="users" element={<PlatformUsersPage />} />
           <Route path="plans" element={<PlatformPlansPage />} />
+          <Route path="tickets" element={<PlatformTicketsPage />} />
           <Route path="subscriptions" element={<Navigate to="/platform/shops" replace />} />
           <Route path="invoices" element={<Navigate to="/platform/shops" replace />} />
           <Route path="system" element={<PlatformSystemPage />} />

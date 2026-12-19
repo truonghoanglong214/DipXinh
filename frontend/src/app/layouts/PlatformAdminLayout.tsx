@@ -8,6 +8,7 @@ import {
   Activity,
   Users,
   Layers,
+  LifeBuoy,
   ChevronRight,
   Menu,
   X,
@@ -60,6 +61,12 @@ export const PlatformAdminLayout: React.FC<PlatformAdminLayoutProps> = ({
       path: '/platform/plans',
       icon: <Layers className="w-4 h-4" />,
       description: 'Tạo/sửa gói SaaS, hạn mức & bảng giá tháng',
+    },
+    {
+      label: 'Hỗ trợ & Khiếu nại',
+      path: '/platform/tickets',
+      icon: <LifeBuoy className="w-4 h-4" />,
+      description: 'Xử lý ticket từ các shop kèm AI Auto-Triage',
     },
     {
       label: 'Hệ Thống & Nhật Ký',
