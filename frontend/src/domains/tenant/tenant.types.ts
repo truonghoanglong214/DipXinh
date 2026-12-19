@@ -66,6 +66,9 @@ export interface ShopSettingsDto {
   lateReturnGraceMinutes: number;
   shippingFee: number;
   freeShippingThreshold: number | null;
+  aiStylistEnabled?: boolean;
+  aiStylistPersona?: string | null;
+  aiMonthlyTurnLimit?: number;
 }
 
 export interface SubscriptionQuotaSummary {

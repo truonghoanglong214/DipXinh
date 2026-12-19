@@ -20,6 +20,7 @@ import {
   Switch,
   Tabs,
   TenantThemeScope,
+  Textarea,
   useToast,
 } from '@/shared/ui';
 
@@ -73,6 +74,9 @@ export const ShopSettingsPage: React.FC = () => {
   const [fittingBufferMinutes, setFittingBufferMinutes] = useState(0);
   const [shippingFee, setShippingFee] = useState(0);
   const [freeShippingThreshold, setFreeShippingThreshold] = useState(0);
+  const [aiStylistEnabled, setAiStylistEnabled] = useState(true);
+  const [aiStylistPersona, setAiStylistPersona] = useState('');
+  const [aiMonthlyTurnLimit, setAiMonthlyTurnLimit] = useState(500);
 
   const loadSettings = React.useCallback(() => {
     let active = true;
@@ -115,6 +119,9 @@ export const ShopSettingsPage: React.FC = () => {
         setFittingBufferMinutes(fitting.bufferMinutes ?? 0);
         setShippingFee(settings.shippingFee ?? 0);
         setFreeShippingThreshold(settings.freeShippingThreshold ?? 0);
+        setAiStylistEnabled(settings.aiStylistEnabled ?? true);
+        setAiStylistPersona(settings.aiStylistPersona ?? '');
+        setAiMonthlyTurnLimit(settings.aiMonthlyTurnLimit ?? 500);
         setQuota(sub);
       })
       .catch((err) => {
@@ -166,6 +173,8 @@ export const ShopSettingsPage: React.FC = () => {
           lateReturnGraceMinutes: graceMinutes,
           shippingFee,
           freeShippingThreshold: freeShippingThreshold > 0 ? freeShippingThreshold : null,
+          aiStylistEnabled,
+          aiStylistPersona: aiStylistPersona.trim(),
         }),
         fittingApi.updateFittingPolicy(shop.id, {
           slotMinutes: fittingSlotMinutes,
@@ -692,6 +701,35 @@ export const ShopSettingsPage: React.FC = () => {
                 <MoneyInput
                   value={freeShippingThreshold}
                   onChange={setFreeShippingThreshold}
+                />
+              </FormField>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardContent className="p-5 sm:p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-semibold text-ink">Trợ lý AI Stylist (Storefront Chat)</h3>
+                  <p className="text-xs text-ink-muted mt-0.5">
+                    Tự động tư vấn trang phục theo dịp, ngân sách, ảnh mẫu và kiểm tra lịch trống thật. Hạn mức tháng: <strong className="font-mono text-ink">{aiMonthlyTurnLimit}</strong> lượt.
+                  </p>
+                </div>
+                <Switch
+                  checked={aiStylistEnabled}
+                  onChange={(checked) => setAiStylistEnabled(checked)}
+                />
+              </div>
+              <FormField
+                label="Phong cách tư vấn & lưu ý riêng của shop"
+                helperText="Tối đa 1000 ký tự. Ví dụ: Xưng em/chị thân thiện, nhấn mạnh miễn phí chỉnh số đo cơ bản."
+              >
+                <Textarea
+                  value={aiStylistPersona}
+                  onChange={(e) => setAiStylistPersona(e.target.value)}
+                  maxLength={1000}
+                  rows={3}
+                  placeholder="Nhập hướng dẫn giọng điệu, chính sách ưu tiên hoặc lưu ý khi AI tư vấn khách..."
                 />
               </FormField>
             </CardContent>

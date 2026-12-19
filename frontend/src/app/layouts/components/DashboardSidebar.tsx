@@ -6,6 +6,7 @@ import {
   ExternalLink,
   LayoutDashboard,
   LifeBuoy,
+  MessageSquare,
   Package,
   PanelLeftClose,
   PanelLeftOpen,
@@ -34,6 +35,7 @@ export interface DashboardSidebarProps {
   currentRole: DomainRole;
   quota: SubscriptionQuotaSummary | null;
   pendingOrdersCount: number;
+  unreadInboxCount?: number;
   isCollapsed: boolean;
   onToggleCollapse?: () => void;
   onSelectShop: (shopId: string) => void;
@@ -45,7 +47,8 @@ export interface DashboardSidebarProps {
 export function buildDashboardNavItems(
   shopSlug: string,
   role: DomainRole,
-  pendingOrdersCount: number
+  pendingOrdersCount: number,
+  unreadInboxCount = 0
 ): { primary: DashboardNavItem[]; settings: DashboardNavItem[] } {
   const isStaff = role === 'SHOP_STAFF';
 
@@ -63,6 +66,13 @@ export function buildDashboardNavItems(
       path: `/dashboard/${shopSlug}/orders`,
       icon: <ClipboardList className="w-4 h-4" />,
       badgeCount: pendingOrdersCount > 0 ? pendingOrdersCount : undefined,
+    },
+    {
+      id: 'inbox',
+      label: 'Hộp thư Khách hàng',
+      path: `/dashboard/${shopSlug}/inbox`,
+      icon: <MessageSquare className="w-4 h-4" />,
+      badgeCount: unreadInboxCount > 0 ? unreadInboxCount : undefined,
     },
     {
       id: 'schedule',
@@ -120,6 +130,7 @@ export const DashboardSidebar: React.FC<DashboardSidebarProps> = ({
   currentRole,
   quota,
   pendingOrdersCount,
+  unreadInboxCount = 0,
   isCollapsed,
   onToggleCollapse,
   onSelectShop,
@@ -127,7 +138,12 @@ export const DashboardSidebar: React.FC<DashboardSidebarProps> = ({
   onNavigateItem,
   showCollapseControl = true,
 }) => {
-  const { primary, settings } = buildDashboardNavItems(shop.slug, currentRole, pendingOrdersCount);
+  const { primary, settings } = buildDashboardNavItems(
+    shop.slug,
+    currentRole,
+    pendingOrdersCount,
+    unreadInboxCount
+  );
 
   const productPercent =
     quota && quota.productLimit > 0

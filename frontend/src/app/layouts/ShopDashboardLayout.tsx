@@ -3,6 +3,7 @@ import { Navigate, Outlet, useLocation, useNavigate, useParams } from 'react-rou
 import { AlertTriangle } from 'lucide-react';
 import { useAuth, type DomainRole } from '@/domains/auth';
 import { reportingApi, type NotificationDto } from '@/domains/reporting';
+import { chatApi } from '@/domains/support';
 import { mapBackendShopToShop, shopApi, type Shop, type SubscriptionQuotaSummary } from '@/domains/tenant';
 import { CreateShopDialog } from '@/features/dashboard/customers-staff/CreateShopDialog';
 import { Drawer, LoadingState } from '@/shared/ui';
@@ -32,6 +33,7 @@ export const ShopDashboardLayout: React.FC = () => {
   const [quota, setQuota] = useState<SubscriptionQuotaSummary | null>(null);
   const [notifications, setNotifications] = useState<NotificationDto[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [unreadInboxCount, setUnreadInboxCount] = useState(0);
   const [pendingOrdersCount, setPendingOrdersCount] = useState(0);
   const [isCollapsed, setIsCollapsed] = useState<boolean>(() => {
     try {
@@ -104,6 +106,12 @@ export const ShopDashboardLayout: React.FC = () => {
       .getTodayDesk(shop.id)
       .then((desk) => {
         setPendingOrdersCount((desk.pendingRentalOrders || 0) + (desk.pendingSaleOrders || 0));
+      })
+      .catch(() => {});
+    chatApi
+      .getUnreadCount(shop.id)
+      .then((res) => {
+        setUnreadInboxCount(res.unreadCount || 0);
       })
       .catch(() => {});
   }, [shop?.id]);
@@ -210,6 +218,7 @@ export const ShopDashboardLayout: React.FC = () => {
           currentRole={currentRole}
           quota={quota}
           pendingOrdersCount={pendingOrdersCount}
+          unreadInboxCount={unreadInboxCount}
           isCollapsed={isCollapsed}
           onToggleCollapse={toggleCollapse}
           onSelectShop={handleSelectShop}
@@ -232,6 +241,7 @@ export const ShopDashboardLayout: React.FC = () => {
             currentRole={currentRole}
             quota={quota}
             pendingOrdersCount={pendingOrdersCount}
+            unreadInboxCount={unreadInboxCount}
             isCollapsed={false}
             showCollapseControl={false}
             onSelectShop={handleSelectShop}
