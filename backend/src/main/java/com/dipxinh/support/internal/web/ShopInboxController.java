@@ -1,6 +1,7 @@
 package com.dipxinh.support.internal.web;
 
 import com.dipxinh.identity.api.AuthenticatedUser;
+import com.dipxinh.support.internal.application.dto.AiClientDtos.StylistCopilotResult;
 import com.dipxinh.support.internal.application.service.ShopInboxService;
 import com.dipxinh.support.internal.web.dto.ChatWebDtos.*;
 import org.springframework.http.HttpStatus;
@@ -99,6 +100,15 @@ public class ShopInboxController {
             shopId, principal.userId(), conversationId, request != null ? request.status() : null
         );
         return ResponseEntity.ok(ChatConversationResponse.fromDomain(updated));
+    }
+
+    @PostMapping("/conversations/{conversationId}/copilot")
+    public ResponseEntity<StylistCopilotResult> generateCopilot(
+        @PathVariable UUID shopId,
+        @PathVariable UUID conversationId,
+        @AuthenticationPrincipal AuthenticatedUser principal
+    ) {
+        return ResponseEntity.ok(inboxService.generateCopilotDraft(shopId, principal.userId(), conversationId));
     }
 
     @GetMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)

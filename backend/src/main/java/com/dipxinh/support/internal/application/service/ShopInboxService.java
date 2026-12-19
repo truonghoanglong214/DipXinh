@@ -1,9 +1,15 @@
 package com.dipxinh.support.internal.application.service;
 
+import com.dipxinh.identity.api.ShopDirectory;
 import com.dipxinh.identity.api.ShopRoleCode;
 import com.dipxinh.identity.api.TenantGuard;
 import com.dipxinh.shared.exception.BusinessRuleException;
 import com.dipxinh.shared.exception.ResourceNotFoundException;
+import com.dipxinh.shared.exception.ServiceUnavailableException;
+import com.dipxinh.support.internal.application.dto.AiClientDtos.ChatTurnPayload;
+import com.dipxinh.support.internal.application.dto.AiClientDtos.StylistCopilotRequest;
+import com.dipxinh.support.internal.application.dto.AiClientDtos.StylistCopilotResult;
+import com.dipxinh.support.internal.application.port.out.AiServicePort;
 import com.dipxinh.support.internal.application.port.out.ChatConversationRepository;
 import com.dipxinh.support.internal.application.port.out.ChatEventStreamPort;
 import com.dipxinh.support.internal.application.port.out.ChatMessageRepository;
@@ -27,22 +33,28 @@ public class ShopInboxService {
     private static final int MAX_PREVIEW_LEN = 260;
 
     private final TenantGuard tenantGuard;
+    private final ShopDirectory shopDirectory;
     private final ChatConversationRepository conversationRepository;
     private final ChatMessageRepository messageRepository;
     private final ChatEventStreamPort eventStreamPort;
+    private final AiServicePort aiServicePort;
     private final Clock clock;
 
     public ShopInboxService(
         TenantGuard tenantGuard,
+        ShopDirectory shopDirectory,
         ChatConversationRepository conversationRepository,
         ChatMessageRepository messageRepository,
         ChatEventStreamPort eventStreamPort,
+        AiServicePort aiServicePort,
         Clock clock
     ) {
         this.tenantGuard = tenantGuard;
+        this.shopDirectory = shopDirectory;
         this.conversationRepository = conversationRepository;
         this.messageRepository = messageRepository;
         this.eventStreamPort = eventStreamPort;
+        this.aiServicePort = aiServicePort;
         this.clock = clock;
     }
 
@@ -162,6 +174,35 @@ public class ShopInboxService {
         eventStreamPort.publishToConversation(conv.id(), "conversation.updated", saved);
         eventStreamPort.publishToShop(shopId, "conversation.updated", saved);
         return saved;
+    }
+
+    @Transactional(readOnly = true)
+    public StylistCopilotResult generateCopilotDraft(UUID shopId, UUID actorUserId, UUID conversationId) {
+        tenantGuard.requireRoleAllowingSuspendedSettlement(shopId, actorUserId, ShopRoleCode.STAFF);
+        if (!aiServicePort.isEnabled()) {
+            throw new ServiceUnavailableException("AI_SERVICE_UNAVAILABLE", "Trợ lý AI Copilot hiện chưa được bật.");
+        }
+        ChatConversation conv = requireConversation(shopId, conversationId);
+        ShopDirectory.ShopOperationalInfo shop = shopDirectory.findOperationalInfoByShopId(shopId)
+            .orElseThrow(() -> new ResourceNotFoundException("SHOP_NOT_FOUND", "Không tìm thấy cửa hàng"));
+
+        List<ChatMessage> history = messageRepository.findAllByConversationId(conv.id());
+        int fromIdx = Math.max(0, history.size() - 15);
+        List<ChatTurnPayload> turns = history.subList(fromIdx, history.size()).stream()
+            .map(m -> new ChatTurnPayload(m.senderType().name(), m.body()))
+            .toList();
+
+        try {
+            return aiServicePort.generateCopilotDraft(new StylistCopilotRequest(
+                shop.name(),
+                shop.aiStylistPersona(),
+                turns
+            ));
+        } catch (ServiceUnavailableException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            throw new ServiceUnavailableException("AI_SERVICE_UNAVAILABLE", "Không thể tạo gợi ý AI lúc này. Bạn vẫn có thể trả lời trực tiếp.");
+        }
     }
 
     public void authorizeShopStream(UUID shopId, UUID actorUserId) {

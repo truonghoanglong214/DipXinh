@@ -1,6 +1,7 @@
 package com.dipxinh.support.internal.application.service;
 
 import com.dipxinh.booking.api.CustomerDirectoryApi;
+import com.dipxinh.catalog.api.CatalogQueryApi;
 import com.dipxinh.identity.api.ShopDirectory;
 import com.dipxinh.notification.api.ShopNotificationApi;
 import com.dipxinh.shared.exception.BusinessRuleException;
@@ -9,28 +10,26 @@ import com.dipxinh.shared.exception.ResourceNotFoundException;
 import com.dipxinh.shared.util.PhoneNormalizer;
 import com.dipxinh.shared.util.SlidingWindowIpRateLimiter;
 import com.dipxinh.shared.util.TrackingTokenUtils;
-import com.dipxinh.support.internal.application.dto.AiClientDtos.UploadedSupportMedia;
-import com.dipxinh.support.internal.application.port.out.ChatConversationRepository;
-import com.dipxinh.support.internal.application.port.out.ChatEventStreamPort;
-import com.dipxinh.support.internal.application.port.out.ChatMessageRepository;
-import com.dipxinh.support.internal.application.port.out.SupportMediaStoragePort;
-import com.dipxinh.support.internal.domain.ChatAiMode;
-import com.dipxinh.support.internal.domain.ChatConversation;
-import com.dipxinh.support.internal.domain.ChatMessage;
-import com.dipxinh.support.internal.domain.ChatSenderType;
+import com.dipxinh.support.internal.application.dto.AiClientDtos.*;
+import com.dipxinh.support.internal.application.port.out.*;
+import com.dipxinh.support.internal.domain.*;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.Clock;
-import java.time.Duration;
-import java.time.Instant;
+import java.time.*;
 import java.util.*;
+import java.util.stream.Collectors;
 
 @Service
 public class StorefrontChatService {
 
+    private static final Logger log = LoggerFactory.getLogger(StorefrontChatService.class);
     private static final long MAX_CHAT_IMAGE_BYTES = 3L * 1024 * 1024;
     private static final int MAX_PREVIEW_LEN = 260;
+    private static final int MAX_AI_TURNS_PER_CONVERSATION = 20;
+    private static final int MAX_HISTORY_SENT_TO_AI = 12;
 
     private final SlidingWindowIpRateLimiter createLimiter = new SlidingWindowIpRateLimiter(20, Duration.ofMinutes(10));
     private final SlidingWindowIpRateLimiter mediaLimiter = new SlidingWindowIpRateLimiter(15, Duration.ofMinutes(10));
@@ -42,29 +41,35 @@ public class StorefrontChatService {
 
     private final ShopDirectory shopDirectory;
     private final CustomerDirectoryApi customerDirectoryApi;
+    private final CatalogQueryApi catalogQueryApi;
     private final ChatConversationRepository conversationRepository;
     private final ChatMessageRepository messageRepository;
     private final ChatEventStreamPort eventStreamPort;
     private final SupportMediaStoragePort mediaStoragePort;
+    private final AiServicePort aiServicePort;
     private final ShopNotificationApi shopNotificationApi;
     private final Clock clock;
 
     public StorefrontChatService(
         ShopDirectory shopDirectory,
         CustomerDirectoryApi customerDirectoryApi,
+        CatalogQueryApi catalogQueryApi,
         ChatConversationRepository conversationRepository,
         ChatMessageRepository messageRepository,
         ChatEventStreamPort eventStreamPort,
         SupportMediaStoragePort mediaStoragePort,
+        AiServicePort aiServicePort,
         ShopNotificationApi shopNotificationApi,
         Clock clock
     ) {
         this.shopDirectory = shopDirectory;
         this.customerDirectoryApi = customerDirectoryApi;
+        this.catalogQueryApi = catalogQueryApi;
         this.conversationRepository = conversationRepository;
         this.messageRepository = messageRepository;
         this.eventStreamPort = eventStreamPort;
         this.mediaStoragePort = mediaStoragePort;
+        this.aiServicePort = aiServicePort;
         this.shopNotificationApi = shopNotificationApi;
         this.clock = clock;
     }
@@ -214,8 +219,143 @@ public class StorefrontChatService {
         eventStreamPort.publishToShop(shop.id(), "message.created", savedMsg);
         eventStreamPort.publishToShop(shop.id(), "conversation.updated", updatedConv);
 
-        notifyShopNewCustomerMessage(shop.id(), updatedConv, preview);
+        boolean aiHandled = tryInvokeAiStylist(shop, updatedConv, savedMsg, now);
+        if (!aiHandled) {
+            notifyShopNewCustomerMessage(shop.id(), updatedConv, preview);
+        }
         return savedMsg;
+    }
+
+    private boolean tryInvokeAiStylist(
+        ShopDirectory.ShopOperationalInfo shop,
+        ChatConversation conv,
+        ChatMessage latestCustomerMsg,
+        Instant now
+    ) {
+        if (!aiServicePort.isEnabled()
+            || !shop.aiStylistEnabled()
+            || conv.aiMode() != ChatAiMode.AI_ACTIVE
+            || conv.aiTurnsUsed() >= MAX_AI_TURNS_PER_CONVERSATION) {
+            return false;
+        }
+
+        Instant monthStart = now.atZone(ZoneOffset.UTC).withDayOfMonth(1).toLocalDate()
+            .atStartOfDay(ZoneOffset.UTC).toInstant();
+        long usedThisMonth = messageRepository.countAiMessagesByShopSince(shop.id(), monthStart);
+        if (shop.aiMonthlyTurnLimit() > 0 && usedThisMonth >= shop.aiMonthlyTurnLimit()) {
+            return false;
+        }
+
+        try {
+            List<ChatMessage> fullHistory = messageRepository.findAllByConversationId(conv.id());
+            int fromIdx = Math.max(0, fullHistory.size() - MAX_HISTORY_SENT_TO_AI);
+            List<ChatTurnPayload> turns = fullHistory.subList(fromIdx, fullHistory.size()).stream()
+                .map(m -> new ChatTurnPayload(m.senderType().name(), m.body()))
+                .toList();
+
+            List<InlineImage> images = new ArrayList<>();
+            if (latestCustomerMsg.attachments() != null && !latestCustomerMsg.attachments().isEmpty()) {
+                mediaStoragePort.readInlineImageIfSafe(latestCustomerMsg.attachments().get(0), MAX_CHAT_IMAGE_BYTES)
+                    .ifPresent(images::add);
+            }
+
+            StylistReplyResult aiResult = aiServicePort.generateStylistReply(new StylistReplyRequest(
+                shop.id().toString(),
+                shop.name(),
+                shop.aiStylistPersona(),
+                now.atZone(ZoneOffset.UTC).toLocalDate().toString(),
+                turns,
+                images
+            ));
+            if (aiResult == null || aiResult.replyText() == null || aiResult.replyText().isBlank()) {
+                return false;
+            }
+
+            List<StylistProductCard> verifiedCards = filterTenantValidCards(shop.id(), aiResult.cards());
+            Instant replyTime = Instant.now(clock);
+            Map<String, Object> meta = new LinkedHashMap<>();
+            if (aiResult.model() != null) {
+                meta.put("model", aiResult.model());
+            }
+            if (aiResult.toolsCalled() != null && !aiResult.toolsCalled().isEmpty()) {
+                meta.put("toolsCalled", aiResult.toolsCalled());
+            }
+
+            ChatMessage aiMsg = messageRepository.save(new ChatMessage(
+                UUID.randomUUID(),
+                conv.id(),
+                shop.id(),
+                ChatSenderType.AI_STYLIST,
+                null,
+                aiResult.replyText().trim(),
+                List.of(),
+                verifiedCards,
+                meta,
+                replyTime
+            ));
+
+            ChatAiMode nextMode = aiResult.handoffSuggested() ? ChatAiMode.HUMAN_HANDOFF : conv.aiMode();
+            String nextSummary = aiResult.conversationSummary() != null && !aiResult.conversationSummary().isBlank()
+                ? aiResult.conversationSummary().trim()
+                : conv.aiSummary();
+            String aiPreview = aiResult.replyText().trim();
+            if (aiPreview.length() > MAX_PREVIEW_LEN) {
+                aiPreview = aiPreview.substring(0, MAX_PREVIEW_LEN);
+            }
+
+            ChatConversation afterAi = conversationRepository.save(new ChatConversation(
+                conv.id(), conv.shopId(), conv.customerUserId(), conv.customerProfileId(),
+                conv.visitorTokenHash(), conv.guestName(), conv.guestPhone(), ChatConversation.STATUS_OPEN,
+                nextMode, nextSummary, conv.aiTurnsUsed() + 1, aiPreview,
+                replyTime, aiResult.handoffSuggested() ? conv.unreadForShop() : Math.max(0, conv.unreadForShop() - 1),
+                conv.unreadForCustomer() + 1,
+                conv.createdAt(), replyTime
+            ));
+
+            eventStreamPort.publishToConversation(conv.id(), "message.created", aiMsg);
+            eventStreamPort.publishToConversation(conv.id(), "conversation.updated", afterAi);
+            eventStreamPort.publishToShop(shop.id(), "message.created", aiMsg);
+            eventStreamPort.publishToShop(shop.id(), "conversation.updated", afterAi);
+
+            if (aiResult.handoffSuggested()) {
+                shopNotificationApi.notifyShopStaff(
+                    shop.id(),
+                    "CHAT_HANDOFF_REQUESTED",
+                    conv.id(),
+                    Map.of(
+                        "conversationId", conv.id().toString(),
+                        "customerName", conv.guestName() != null ? conv.guestName() : "Khách hàng"
+                    )
+                );
+            }
+            return true;
+        } catch (Exception ex) {
+            log.warn("AI Stylist failed gracefully for shop={} conv={}: {}", shop.id(), conv.id(), ex.getMessage());
+            return false;
+        }
+    }
+
+    private List<StylistProductCard> filterTenantValidCards(UUID shopId, List<StylistCardPayload> rawCards) {
+        if (rawCards == null || rawCards.isEmpty()) {
+            return List.of();
+        }
+        Set<String> validProductIds = catalogQueryApi.findPublishedProductsByShop(shopId).stream()
+            .map(p -> p.productId().toString())
+            .collect(Collectors.toSet());
+        List<StylistProductCard> safe = new ArrayList<>();
+        for (StylistCardPayload c : rawCards) {
+            if (c == null || c.productId() == null || !validProductIds.contains(c.productId())) {
+                continue;
+            }
+            safe.add(new StylistProductCard(
+                c.productId(), c.variantId(), c.title(), c.imageUrl(),
+                c.sizeLabel(), c.colorLabel(), c.priceLabel(), c.availabilityLabel(), c.reason()
+            ));
+            if (safe.size() >= 5) {
+                break;
+            }
+        }
+        return safe;
     }
 
     @Transactional

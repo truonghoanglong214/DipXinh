@@ -3,6 +3,10 @@ package com.dipxinh.support.internal.infrastructure.client;
 import com.dipxinh.shared.exception.ServiceUnavailableException;
 import com.dipxinh.support.internal.application.dto.AiClientDtos.ShopInsightsRequest;
 import com.dipxinh.support.internal.application.dto.AiClientDtos.ShopInsightsResult;
+import com.dipxinh.support.internal.application.dto.AiClientDtos.StylistCopilotRequest;
+import com.dipxinh.support.internal.application.dto.AiClientDtos.StylistCopilotResult;
+import com.dipxinh.support.internal.application.dto.AiClientDtos.StylistReplyRequest;
+import com.dipxinh.support.internal.application.dto.AiClientDtos.StylistReplyResult;
 import com.dipxinh.support.internal.application.dto.AiClientDtos.TriageRequest;
 import com.dipxinh.support.internal.application.port.out.AiServicePort;
 import com.dipxinh.support.internal.domain.AiTriageResult;
@@ -62,6 +66,30 @@ public class RestAiServiceAdapter implements AiServicePort {
             .body(request)
             .retrieve()
             .body(ShopInsightsResult.class);
+    }
+
+    @Override
+    public StylistReplyResult generateStylistReply(StylistReplyRequest request) {
+        ensureEnabled();
+        return restClient.post()
+            .uri("/internal/v1/stylist/reply")
+            .header(HEADER_INTERNAL_KEY, properties.getInternalKey().trim())
+            .contentType(MediaType.APPLICATION_JSON)
+            .body(request)
+            .retrieve()
+            .body(StylistReplyResult.class);
+    }
+
+    @Override
+    public StylistCopilotResult generateCopilotDraft(StylistCopilotRequest request) {
+        ensureEnabled();
+        return restClient.post()
+            .uri("/internal/v1/stylist/copilot")
+            .header(HEADER_INTERNAL_KEY, properties.getInternalKey().trim())
+            .contentType(MediaType.APPLICATION_JSON)
+            .body(request)
+            .retrieve()
+            .body(StylistCopilotResult.class);
     }
 
     private void ensureEnabled() {

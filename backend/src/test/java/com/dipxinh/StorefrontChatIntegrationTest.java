@@ -1,5 +1,6 @@
 package com.dipxinh;
 
+import com.dipxinh.support.internal.application.dto.AiClientDtos;
 import com.dipxinh.support.internal.application.port.out.AiServicePort;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -26,8 +27,8 @@ import java.util.Map;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.Mockito.reset;
-import static org.mockito.Mockito.when;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.*;
 
 @Testcontainers
 @SpringBootTest(
@@ -215,6 +216,152 @@ class StorefrontChatIntegrationTest {
         );
         assertEquals(200, statusResp.status(), statusResp.rawBody());
         assertEquals("RESOLVED", statusResp.json().path("status").asString());
+    }
+
+    @Test
+    void shouldTriggerAiStylistFilterForeignCardsRespectHandoffSurviveOutageAndGenerateCopilot() throws Exception {
+        ShopFixture shopA = createShop("stya");
+        ShopFixture shopB = createShop("styb");
+        String validProductId = createPublishedProduct(shopA.ownerToken(), shopA.shopId(), "Áo Dài Sen Hồng");
+        String foreignProductId = createPublishedProduct(shopB.ownerToken(), shopB.shopId(), "Đầm Shop B Bí Mật");
+
+        reset(aiServicePort);
+        when(aiServicePort.isEnabled()).thenReturn(true);
+        when(aiServicePort.generateStylistReply(any())).thenReturn(new AiClientDtos.StylistReplyResult(
+            "Dạ shop gợi ý mẫu Áo Dài Sen Hồng đang sẵn lịch ạ!",
+            List.of(
+                new AiClientDtos.StylistCardPayload(validProductId, null, "Áo Dài Sen Hồng", null, "S", "Hồng", "500.000đ", "Còn trống", "Hợp dáng"),
+                new AiClientDtos.StylistCardPayload(foreignProductId, null, "Đầm Shop B Bí Mật", null, "M", "Đỏ", "900.000đ", "Còn trống", "Cross-tenant attack")
+            ),
+            false,
+            "Khách tìm áo dài hồng",
+            List.of("search_catalog"),
+            "gemini-2.5-flash"
+        ));
+
+        // 1. Start guest chat in shopA & send message -> AI replies with ONLY valid shopA card
+        ApiResp created = request(
+            "POST",
+            "/v1/storefront/shops/" + shopA.shopSlug() + "/chat/conversations",
+            null,
+            null,
+            Map.of("guestName", "Minh Thư")
+        );
+        assertEquals(201, created.status(), created.rawBody());
+        String convId = created.json().path("conversation").path("id").asString();
+        String visitorToken = created.json().path("visitorToken").asString();
+
+        ApiResp msg1 = request(
+            "POST",
+            "/v1/storefront/shops/" + shopA.shopSlug() + "/chat/conversations/" + convId + "/messages",
+            null,
+            visitorToken,
+            Map.of("body", "Tư vấn áo dài hồng đi tiệc", "attachments", List.of())
+        );
+        assertEquals(201, msg1.status(), msg1.rawBody());
+
+        ApiResp thread1 = request(
+            "GET",
+            "/v1/storefront/shops/" + shopA.shopSlug() + "/chat/conversations/" + convId + "/messages",
+            null,
+            visitorToken,
+            null
+        );
+        assertEquals(200, thread1.status(), thread1.rawBody());
+        assertEquals(2, thread1.json().size(), "Expected CUSTOMER + AI_STYLIST messages");
+        JsonNode aiMsg = thread1.json().get(1);
+        assertEquals("AI_STYLIST", aiMsg.path("senderType").asString());
+        assertEquals(1, aiMsg.path("structuredCards").size(), "Foreign shop card MUST be stripped");
+        assertEquals(validProductId, aiMsg.path("structuredCards").get(0).path("productId").asString());
+
+        // 2. Staff Copilot draft
+        when(aiServicePort.generateCopilotDraft(any())).thenReturn(new AiClientDtos.StylistCopilotResult(
+            "Khách quan tâm Áo Dài Sen Hồng",
+            List.of("Chị cho shop xin ngày lấy đồ nhé!", "Shop mời chị ghé thử mẫu ạ.")
+        ));
+        ApiResp copilotResp = request(
+            "POST",
+            "/v1/shops/" + shopA.shopId() + "/chat/conversations/" + convId + "/copilot",
+            shopA.ownerToken(),
+            null,
+            Map.of()
+        );
+        assertEquals(200, copilotResp.status(), copilotResp.rawBody());
+        assertEquals(2, copilotResp.json().path("suggestedReplies").size());
+
+        // 3. Staff replies -> HUMAN_HANDOFF -> next guest message MUST NOT call AI
+        ApiResp staffReply = request(
+            "POST",
+            "/v1/shops/" + shopA.shopId() + "/chat/conversations/" + convId + "/messages",
+            shopA.ownerToken(),
+            null,
+            Map.of("body", "Chào chị, em hỗ trợ trực tiếp ạ!")
+        );
+        assertEquals(201, staffReply.status(), staffReply.rawBody());
+
+        clearInvocations(aiServicePort);
+        ApiResp msg2 = request(
+            "POST",
+            "/v1/storefront/shops/" + shopA.shopSlug() + "/chat/conversations/" + convId + "/messages",
+            null,
+            visitorToken,
+            Map.of("body", "Cảm ơn em, chị muốn thử thứ 7", "attachments", List.of())
+        );
+        assertEquals(201, msg2.status(), msg2.rawBody());
+        verify(aiServicePort, never()).generateStylistReply(any());
+
+        // 4. AI outage resilience: fresh conversation, AI throws -> still returns 201 Created without 500
+        reset(aiServicePort);
+        when(aiServicePort.isEnabled()).thenReturn(true);
+        when(aiServicePort.generateStylistReply(any())).thenThrow(new RuntimeException("ai-service connection refused"));
+
+        ApiResp created2 = request(
+            "POST",
+            "/v1/storefront/shops/" + shopA.shopSlug() + "/chat/conversations",
+            null,
+            null,
+            Map.of("guestName", "Khách Outage")
+        );
+        String conv2Id = created2.json().path("conversation").path("id").asString();
+        String token2 = created2.json().path("visitorToken").asString();
+
+        ApiResp msgOutage = request(
+            "POST",
+            "/v1/storefront/shops/" + shopA.shopSlug() + "/chat/conversations/" + conv2Id + "/messages",
+            null,
+            token2,
+            Map.of("body", "Shop ơi còn hàng không?", "attachments", List.of())
+        );
+        assertEquals(201, msgOutage.status(), "Customer message must succeed even if AI throws");
+    }
+
+    private String createPublishedProduct(String token, String shopId, String title) throws Exception {
+        String sku = "STY-" + UUID.randomUUID().toString().substring(0, 6).toUpperCase();
+        ApiResp prodResp = request(
+            "POST",
+            "/v1/shops/" + shopId + "/products",
+            token,
+            null,
+            Map.of(
+                "sku", sku,
+                "title", title,
+                "description", "Lụa cao cấp",
+                "supportsRental", true,
+                "supportsSale", false,
+                "isPublished", true,
+                "variants", List.of(Map.of(
+                    "variantSku", sku + "-S",
+                    "sizeLabel", "S",
+                    "colorLabel", "Hồng",
+                    "rentalBasePrice", 500000,
+                    "rentalBaseDays", 3,
+                    "rentalExtraDayPrice", 100000,
+                    "securityDepositAmount", 300000
+                ))
+            )
+        );
+        assertEquals(201, prodResp.status(), prodResp.rawBody());
+        return prodResp.json().path("id").asString();
     }
 
     private ShopFixture createShop(String suffix) throws Exception {
