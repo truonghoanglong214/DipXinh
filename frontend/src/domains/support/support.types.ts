@@ -139,3 +139,63 @@ export function ticketPriorityTone(
       return 'neutral';
   }
 }
+
+// --- Storefront Chat & AI Stylist Types ---
+
+export type ChatAiMode = 'AI_ACTIVE' | 'HUMAN_HANDOFF' | 'AI_DISABLED';
+export type ChatSenderType = 'CUSTOMER' | 'SHOP_STAFF' | 'AI_STYLIST' | 'SYSTEM';
+export type ChatConversationStatus = 'OPEN' | 'RESOLVED';
+
+export interface StylistProductCardDto {
+  productId: string;
+  variantId: string | null;
+  title: string;
+  imageUrl: string | null;
+  sizeLabel: string | null;
+  colorLabel: string | null;
+  priceLabel: string | null;
+  availabilityLabel: string | null;
+  reason: string | null;
+}
+
+export interface ChatConversationDto {
+  id: string;
+  shopId: string;
+  customerUserId: string | null;
+  customerProfileId: string | null;
+  guestName: string | null;
+  guestPhone: string | null;
+  status: ChatConversationStatus;
+  aiMode: ChatAiMode;
+  aiSummary: string | null;
+  aiTurnsUsed: number;
+  lastMessagePreview: string | null;
+  lastMessageAt: string;
+  unreadForShop: number;
+  unreadForCustomer: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StartConversationResponseDto {
+  conversation: ChatConversationDto;
+  visitorToken: string | null;
+}
+
+export interface ChatMessageDto {
+  id: string;
+  conversationId: string;
+  shopId: string;
+  senderType: ChatSenderType;
+  senderUserId: string | null;
+  body: string;
+  attachments: string[];
+  structuredCards: StylistProductCardDto[];
+  metadata: Record<string, unknown>;
+  createdAt: string;
+}
+
+export interface StylistCopilotDto {
+  conversationSummary: string;
+  suggestedReplies: string[];
+}

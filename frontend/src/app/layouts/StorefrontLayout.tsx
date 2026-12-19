@@ -23,6 +23,7 @@ import { SALE_CART_UPDATED_EVENT, saleCartStore } from '@/domains/sales';
 import { mapBackendShopToShop, shopApi, type Shop } from '@/domains/tenant';
 import { RentalCartDrawer } from '@/features/storefront/cart-rental/RentalCartDrawer';
 import { SaleCartDrawer } from '@/features/storefront/cart-sales/SaleCartDrawer';
+import { StorefrontChatWidget } from '@/features/storefront/chat/StorefrontChatWidget';
 import { Button, Drawer, Input, TenantThemeScope } from '@/shared/ui';
 
 export const StorefrontLayout: React.FC = () => {
@@ -479,6 +480,7 @@ export const StorefrontLayout: React.FC = () => {
           isOpen={isCartOpen}
           onClose={() => setIsCartOpen(false)}
         />
+        <StorefrontChatWidget shop={shop} />
 
         <Drawer
           isOpen={isMobileMenuOpen}
