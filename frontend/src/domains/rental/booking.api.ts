@@ -8,13 +8,20 @@ import type {
   RentalOrderStatus,
   ReturnAndSettlePayload,
   StorefrontOrderPayload,
+  UpdateCustomerPayload,
   WalkInOrderPayload,
 } from './rental.types';
 
 export const bookingApi = {
   listOrders: async (
     shopId: string,
-    filter?: { status?: RentalOrderStatus | string; search?: string }
+    filter?: {
+      status?: RentalOrderStatus | string;
+      search?: string;
+      customerId?: string;
+      page?: number;
+      size?: number;
+    }
   ): Promise<RentalOrderDto[]> => {
     return apiClient.get<RentalOrderDto[]>(
       `/v1/shops/${encodeURIComponent(shopId)}/rental-orders`,
@@ -22,6 +29,9 @@ export const bookingApi = {
         params: {
           status: filter?.status || undefined,
           search: filter?.search || undefined,
+          customerId: filter?.customerId || undefined,
+          page: filter?.page,
+          size: filter?.size,
         },
       }
     );
@@ -102,10 +112,32 @@ export const bookingApi = {
     );
   },
 
+  rejectTransfer: async (
+    shopId: string,
+    orderId: string,
+    reason?: string
+  ): Promise<RentalOrderDto> => {
+    return apiClient.post<RentalOrderDto>(
+      `/v1/shops/${encodeURIComponent(shopId)}/rental-orders/${encodeURIComponent(orderId)}/reject-transfer`,
+      { reason }
+    );
+  },
+
   searchCustomers: async (shopId: string, query?: string): Promise<CustomerSummaryDto[]> => {
     return apiClient.get<CustomerSummaryDto[]>(
       `/v1/shops/${encodeURIComponent(shopId)}/customers`,
       { params: { q: query || undefined } }
+    );
+  },
+
+  updateCustomer: async (
+    shopId: string,
+    customerId: string,
+    payload: UpdateCustomerPayload
+  ): Promise<CustomerSummaryDto> => {
+    return apiClient.put<CustomerSummaryDto>(
+      `/v1/shops/${encodeURIComponent(shopId)}/customers/${encodeURIComponent(customerId)}`,
+      payload
     );
   },
 
@@ -129,6 +161,48 @@ export const bookingApi = {
     return apiClient.post<RentalOrderDto>(
       `/v1/me/rental-orders/${encodeURIComponent(orderId)}/report-transfer`,
       { transferProofRef }
+    );
+  },
+
+  cancelMyOrder: async (orderId: string, reason?: string): Promise<RentalOrderDto> => {
+    return apiClient.post<RentalOrderDto>(
+      `/v1/me/rental-orders/${encodeURIComponent(orderId)}/cancel`,
+      { reason }
+    );
+  },
+
+  trackPublicOrder: async (
+    slug: string,
+    payload: { publicCode: string; customerPhone?: string; trackingToken?: string }
+  ): Promise<RentalOrderDto> => {
+    return apiClient.post<RentalOrderDto>(
+      `/v1/storefront/shops/${encodeURIComponent(slug)}/rental-orders/track`,
+      payload,
+      { skipAuth: true }
+    );
+  },
+
+  reportPublicTransfer: async (
+    slug: string,
+    publicCode: string,
+    payload: { customerPhone?: string; trackingToken?: string; transferProofRef?: string }
+  ): Promise<RentalOrderDto> => {
+    return apiClient.post<RentalOrderDto>(
+      `/v1/storefront/shops/${encodeURIComponent(slug)}/rental-orders/${encodeURIComponent(publicCode)}/report-transfer`,
+      payload,
+      { skipAuth: true }
+    );
+  },
+
+  cancelPublicOrder: async (
+    slug: string,
+    publicCode: string,
+    payload: { customerPhone?: string; trackingToken?: string; reason?: string }
+  ): Promise<RentalOrderDto> => {
+    return apiClient.post<RentalOrderDto>(
+      `/v1/storefront/shops/${encodeURIComponent(slug)}/rental-orders/${encodeURIComponent(publicCode)}/cancel`,
+      payload,
+      { skipAuth: true }
     );
   },
 };

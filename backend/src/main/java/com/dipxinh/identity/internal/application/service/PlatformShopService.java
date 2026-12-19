@@ -224,6 +224,11 @@ public class PlatformShopService {
 
     @Transactional
     public PlatformShopSummary updateShopStatus(UUID shopId, UUID actorUserId, ShopStatus newStatus) {
+        return updateShopStatus(shopId, actorUserId, newStatus, null);
+    }
+
+    @Transactional
+    public PlatformShopSummary updateShopStatus(UUID shopId, UUID actorUserId, ShopStatus newStatus, String reason) {
         tenantGuard.requirePlatformAdmin(actorUserId);
 
         if (newStatus != ShopStatus.ACTIVE && newStatus != ShopStatus.SUSPENDED) {
@@ -249,7 +254,7 @@ public class PlatformShopService {
             "SHOP",
             shopId,
             Map.of("status", current.status().name()),
-            Map.of("status", newStatus.name())
+            Map.of("status", newStatus.name(), "reason", reason == null ? "" : reason.trim())
         );
 
         return toSummary(updated);

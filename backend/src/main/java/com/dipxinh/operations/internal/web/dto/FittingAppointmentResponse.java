@@ -28,6 +28,18 @@ public record FittingAppointmentResponse(
         String productTitle,
         String variantSku,
         String sizeLabel,
-        String colorLabel
-    ) {}
+        String colorLabel,
+        boolean hasAvailabilityConflict
+    ) {
+        public FittingItemSummary(
+            UUID variantId,
+            UUID productId,
+            String productTitle,
+            String variantSku,
+            String sizeLabel,
+            String colorLabel
+        ) {
+            this(variantId, productId, productTitle, variantSku, sizeLabel, colorLabel, false);
+        }
+    }
 }

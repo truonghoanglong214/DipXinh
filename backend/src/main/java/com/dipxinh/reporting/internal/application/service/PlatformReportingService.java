@@ -275,7 +275,7 @@ public class PlatformReportingService {
         }
 
         jdbcTemplate.update(
-            "UPDATE outbox_events SET status = 'PENDING', next_attempt_at = now() WHERE id = ? AND status = 'FAILED'",
+            "UPDATE outbox_events SET status = 'PENDING', attempts = 0, next_attempt_at = now() WHERE id = ? AND status = 'FAILED'",
             eventId
         );
     }
@@ -350,6 +350,8 @@ public class PlatformReportingService {
                 a.action,
                 a.aggregate_type,
                 a.aggregate_id,
+                a.before_data::text AS before_data,
+                a.after_data::text AS after_data,
                 a.occurred_at
             FROM audit_logs a
             LEFT JOIN shops s ON s.id = a.shop_id
@@ -366,6 +368,8 @@ public class PlatformReportingService {
                 rs.getString("action"),
                 rs.getString("aggregate_type"),
                 rs.getObject("aggregate_id", UUID.class),
+                rs.getString("before_data"),
+                rs.getString("after_data"),
                 rs.getTimestamp("occurred_at").toInstant()
             ),
             safeLimit
@@ -436,14 +440,23 @@ public class PlatformReportingService {
                  WHERE r.status IN ('CONFIRMED', 'IN_PROGRESS', 'COMPLETED')
                    AND COALESCE(r.confirmed_at, r.handed_over_at, r.settled_at, r.created_at) >= ?
                    AND COALESCE(r.confirmed_at, r.handed_over_at, r.settled_at, r.created_at) < ?) AS rental_orders,
-                (SELECT COALESCE(SUM(so.paid_amount), 0)
-                 FROM sale_orders so
-                 WHERE so.status IN ('PAID', 'COMPLETED')
-                   AND so.paid_at >= ?
-                   AND so.paid_at < ?) AS sale_gmv,
+                (
+                    (SELECT COALESCE(SUM(so.paid_amount), 0)
+                     FROM sale_orders so
+                     WHERE so.paid_at IS NOT NULL
+                       AND so.paid_at >= ?
+                       AND so.paid_at < ?)
+                    -
+                    (SELECT COALESCE(SUM(so.refunded_amount), 0)
+                     FROM sale_orders so
+                     WHERE so.refunded_amount > 0
+                       AND so.refunded_at IS NOT NULL
+                       AND so.refunded_at >= ?
+                       AND so.refunded_at < ?)
+                ) AS sale_gmv,
                 (SELECT COUNT(*)
                  FROM sale_orders so
-                 WHERE so.status IN ('PAID', 'COMPLETED')
+                 WHERE so.paid_at IS NOT NULL
                    AND so.paid_at >= ?
                    AND so.paid_at < ?) AS sale_orders,
                 (SELECT COUNT(*)
@@ -456,7 +469,7 @@ public class PlatformReportingService {
                 BigDecimal refundedAdv = scale2(rs.getBigDecimal("refunded_advance_sum"));
                 BigDecimal lateFee = scale2(rs.getBigDecimal("late_fee_sum"));
                 BigDecimal damageFee = scale2(rs.getBigDecimal("damage_fee_sum"));
-                BigDecimal rentalGmv = rentalPaid.subtract(refundedAdv).max(BigDecimal.ZERO)
+                BigDecimal rentalGmv = rentalPaid.subtract(refundedAdv)
                     .add(lateFee).add(damageFee).setScale(2, RoundingMode.HALF_UP);
                 return new PeriodMetrics(
                     rentalGmv,
@@ -466,6 +479,7 @@ public class PlatformReportingService {
                     rs.getLong("new_shops_count")
                 );
             },
+            start, end,
             start, end,
             start, end,
             start, end,
@@ -516,16 +530,26 @@ public class PlatformReportingService {
                    AND r.status IN ('CONFIRMED', 'IN_PROGRESS', 'COMPLETED')
                    AND COALESCE(r.confirmed_at, r.handed_over_at, r.settled_at, r.created_at) >= ?
                    AND COALESCE(r.confirmed_at, r.handed_over_at, r.settled_at, r.created_at) < ?) AS rental_orders,
-                (SELECT COALESCE(SUM(so.paid_amount), 0)
-                 FROM sale_orders so
-                 WHERE so.shop_id = ?
-                   AND so.status IN ('PAID', 'COMPLETED')
-                   AND so.paid_at >= ?
-                   AND so.paid_at < ?) AS sale_gmv,
+                (
+                    (SELECT COALESCE(SUM(so.paid_amount), 0)
+                     FROM sale_orders so
+                     WHERE so.shop_id = ?
+                       AND so.paid_at IS NOT NULL
+                       AND so.paid_at >= ?
+                       AND so.paid_at < ?)
+                    -
+                    (SELECT COALESCE(SUM(so.refunded_amount), 0)
+                     FROM sale_orders so
+                     WHERE so.shop_id = ?
+                       AND so.refunded_amount > 0
+                       AND so.refunded_at IS NOT NULL
+                       AND so.refunded_at >= ?
+                       AND so.refunded_at < ?)
+                ) AS sale_gmv,
                 (SELECT COUNT(*)
                  FROM sale_orders so
                  WHERE so.shop_id = ?
-                   AND so.status IN ('PAID', 'COMPLETED')
+                   AND so.paid_at IS NOT NULL
                    AND so.paid_at >= ?
                    AND so.paid_at < ?) AS sale_orders
             """,
@@ -534,7 +558,7 @@ public class PlatformReportingService {
                 BigDecimal refundedAdv = scale2(rs.getBigDecimal("refunded_advance_sum"));
                 BigDecimal lateFee = scale2(rs.getBigDecimal("late_fee_sum"));
                 BigDecimal damageFee = scale2(rs.getBigDecimal("damage_fee_sum"));
-                BigDecimal rentalGmv = rentalPaid.subtract(refundedAdv).max(BigDecimal.ZERO)
+                BigDecimal rentalGmv = rentalPaid.subtract(refundedAdv)
                     .add(lateFee).add(damageFee).setScale(2, RoundingMode.HALF_UP);
                 return new PeriodMetrics(
                     rentalGmv,
@@ -544,6 +568,7 @@ public class PlatformReportingService {
                     0L
                 );
             },
+            shopId, start, end,
             shopId, start, end,
             shopId, start, end,
             shopId, start, end,
@@ -742,7 +767,7 @@ public class PlatformReportingService {
                    COALESCE(SUM(so.paid_amount), 0) AS amt,
                    COUNT(*) AS cnt
             FROM sale_orders so
-            WHERE so.status IN ('PAID', 'COMPLETED')
+            WHERE so.paid_at IS NOT NULL
               AND so.paid_at >= ?
               AND so.paid_at < ?
             GROUP BY 1
@@ -755,6 +780,27 @@ public class PlatformReportingService {
             if (acc != null) {
                 acc.saleGmv = acc.saleGmv.add(scale2(rs.getBigDecimal("amt")));
                 acc.ordersCount += rs.getLong("cnt");
+            }
+        }, start, end);
+
+        String saleRefundSql = String.format(
+            """
+            SELECT date_trunc('%s', so.refunded_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS bucket,
+                   COALESCE(SUM(so.refunded_amount), 0) AS amt
+            FROM sale_orders so
+            WHERE so.refunded_amount > 0
+              AND so.refunded_at IS NOT NULL
+              AND so.refunded_at >= ?
+              AND so.refunded_at < ?
+            GROUP BY 1
+            """,
+            truncUnit
+        );
+        jdbcTemplate.query(saleRefundSql, rs -> {
+            LocalDate b = rs.getDate("bucket").toLocalDate();
+            BucketAcc acc = buckets.get(b);
+            if (acc != null) {
+                acc.saleGmv = acc.saleGmv.subtract(scale2(rs.getBigDecimal("amt")));
             }
         }, start, end);
 
@@ -780,7 +826,7 @@ public class PlatformReportingService {
         List<PlatformOverviewResponse.TimeSeriesPoint> result = new ArrayList<>(buckets.size());
         for (Map.Entry<LocalDate, BucketAcc> entry : buckets.entrySet()) {
             BucketAcc acc = entry.getValue();
-            BigDecimal rentalGmv = acc.rentalPaid.subtract(acc.advRefunded).max(BigDecimal.ZERO)
+            BigDecimal rentalGmv = acc.rentalPaid.subtract(acc.advRefunded)
                 .add(acc.rentalFees).setScale(2, RoundingMode.HALF_UP);
             result.add(new PlatformOverviewResponse.TimeSeriesPoint(
                 entry.getKey().toString(),
@@ -860,8 +906,16 @@ public class PlatformReportingService {
             sale_agg AS (
                 SELECT so.shop_id, COALESCE(SUM(so.paid_amount), 0) AS amt, COUNT(*) AS cnt
                 FROM sale_orders so
-                WHERE so.status IN ('PAID', 'COMPLETED')
+                WHERE so.paid_at IS NOT NULL
                   AND so.paid_at >= ? AND so.paid_at < ?
+                GROUP BY so.shop_id
+            ),
+            sale_refund_agg AS (
+                SELECT so.shop_id, COALESCE(SUM(so.refunded_amount), 0) AS amt
+                FROM sale_orders so
+                WHERE so.refunded_amount > 0
+                  AND so.refunded_at IS NOT NULL
+                  AND so.refunded_at >= ? AND so.refunded_at < ?
                 GROUP BY so.shop_id
             )
             SELECT
@@ -870,9 +924,10 @@ public class PlatformReportingService {
                 s.name,
                 s.status,
                 COALESCE(p.code, 'TRIAL') AS plan_code,
-                (GREATEST(0, COALESCE(rp.amt, 0) - COALESCE(ar.amt, 0))
+                ((COALESCE(rp.amt, 0) - COALESCE(ar.amt, 0))
                     + COALESCE(rf.amt, 0)
-                    + COALESCE(sa.amt, 0)) AS gmv,
+                    + COALESCE(sa.amt, 0)
+                    - COALESCE(sra.amt, 0)) AS gmv,
                 (COALESCE(rc.cnt, 0) + COALESCE(sa.cnt, 0)) AS orders_count
             FROM shops s
             LEFT JOIN LATERAL (
@@ -888,6 +943,7 @@ public class PlatformReportingService {
             LEFT JOIN rental_fees rf ON rf.shop_id = s.id
             LEFT JOIN rental_cnt rc ON rc.shop_id = s.id
             LEFT JOIN sale_agg sa ON sa.shop_id = s.id
+            LEFT JOIN sale_refund_agg sra ON sra.shop_id = s.id
             ORDER BY gmv DESC, orders_count DESC, s.created_at ASC
             LIMIT 8
             """,
@@ -900,6 +956,7 @@ public class PlatformReportingService {
                 scale2(rs.getBigDecimal("gmv")),
                 rs.getLong("orders_count")
             ),
+            start, end,
             start, end,
             start, end,
             start, end,

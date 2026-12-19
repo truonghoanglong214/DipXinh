@@ -1,7 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Navigate, Outlet, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { AlertTriangle } from 'lucide-react';
-import { mapAuthRoleToDomainRole, useAuth, type DomainRole } from '@/domains/auth';
+import { useAuth, type DomainRole } from '@/domains/auth';
 import { reportingApi, type NotificationDto } from '@/domains/reporting';
 import { mapBackendShopToShop, shopApi, type Shop, type SubscriptionQuotaSummary } from '@/domains/tenant';
 import { CreateShopDialog } from '@/features/dashboard/customers-staff/CreateShopDialog';
@@ -54,12 +54,28 @@ export const ShopDashboardLayout: React.FC = () => {
   }, []);
 
   const mappedShops: Shop[] = useMemo(() => shops.map(mapBackendShopToShop), [shops]);
-  const shop: Shop | undefined =
-    mappedShops.find((s) => s.slug === shopSlug) || mappedShops[0];
+  const matchedBackendShop = useMemo(
+    () => shops.find((s) => s.slug === shopSlug),
+    [shops, shopSlug]
+  );
+  const shop: Shop | undefined = useMemo(
+    () => (shopSlug ? mappedShops.find((s) => s.slug === shopSlug) : mappedShops[0]),
+    [mappedShops, shopSlug]
+  );
 
-  const currentRole: DomainRole = user?.role
-    ? mapAuthRoleToDomainRole(user.role)
-    : 'SHOP_STAFF';
+  const currentRole: DomainRole = user?.platformAdmin
+    ? 'PLATFORM_ADMIN'
+    : matchedBackendShop?.roleCode === 'OWNER'
+      ? 'SHOP_OWNER'
+      : matchedBackendShop?.roleCode === 'MANAGER'
+        ? 'SHOP_MANAGER'
+        : 'SHOP_STAFF';
+
+  useEffect(() => {
+    if (shop?.slug) {
+      switchShop(shop.slug);
+    }
+  }, [shop?.slug, switchShop]);
 
   useEffect(() => {
     if (!shop?.id) return;
@@ -75,30 +91,31 @@ export const ShopDashboardLayout: React.FC = () => {
     };
   }, [shop?.id, location.pathname]);
 
-  useEffect(() => {
+  const fetchNotificationsAndDesk = useCallback(() => {
     if (!shop?.id) return;
-    let active = true;
     reportingApi
       .listNotifications(shop.id)
       .then((res) => {
-        if (active) {
-          setNotifications(res.items);
-          setUnreadCount(res.unreadCount);
-        }
+        setNotifications(res.items);
+        setUnreadCount(res.unreadCount);
       })
       .catch(() => {});
     reportingApi
       .getTodayDesk(shop.id)
       .then((desk) => {
-        if (active) {
-          setPendingOrdersCount((desk.pendingRentalOrders || 0) + (desk.pendingSaleOrders || 0));
-        }
+        setPendingOrdersCount((desk.pendingRentalOrders || 0) + (desk.pendingSaleOrders || 0));
       })
       .catch(() => {});
+  }, [shop?.id]);
+
+  useEffect(() => {
+    if (!shop?.id) return;
+    fetchNotificationsAndDesk();
+    const timer = window.setInterval(fetchNotificationsAndDesk, 45_000);
     return () => {
-      active = false;
+      window.clearInterval(timer);
     };
-  }, [shop?.id, location.pathname]);
+  }, [shop?.id, location.pathname, fetchNotificationsAndDesk]);
 
   const toggleCollapse = () => {
     setIsCollapsed((prev) => {
@@ -115,9 +132,13 @@ export const ShopDashboardLayout: React.FC = () => {
   const liveAlerts = useMemo<DashboardAlertSummary[]>(() => {
     if (!shop) return [];
     if (notifications.length > 0) {
-      return notifications.slice(0, 8).map((n) => ({
+      return notifications.slice(0, 30).map((n) => ({
         id: n.id,
         label: `${n.title}${n.message ? ` — ${n.message}` : ''}`,
+        title: n.title,
+        message: n.message,
+        templateCode: n.templateCode,
+        createdAt: n.createdAt,
         path: n.targetPath || `/dashboard/${shop.slug}/orders`,
         unread: n.unread,
       }));
@@ -167,10 +188,12 @@ export const ShopDashboardLayout: React.FC = () => {
   };
 
   const showPlanBanner =
-    quota &&
-    (quota.status === 'GRACE_PERIOD' ||
-      quota.status === 'RESTRICTED' ||
-      quota.status === 'SUSPENDED');
+    shop.status === 'SUSPENDED' ||
+    (quota &&
+      (quota.status === 'GRACE_PERIOD' ||
+        quota.status === 'RESTRICTED' ||
+        quota.status === 'SUSPENDED' ||
+        (quota.status as string) === 'CANCELLED'));
 
   return (
     <div className="dashboard-shell min-h-screen bg-canvas text-ink flex antialiased selection:bg-primary-soft selection:text-ink">
@@ -256,7 +279,9 @@ export const ShopDashboardLayout: React.FC = () => {
           >
             <AlertTriangle className="w-4 h-4 text-status-warning shrink-0" />
             <span>
-              Gói thuê bao đang ở trạng thái <strong>{quota.status}</strong>: tạm khóa tạo đơn/sản phẩm mới, nhưng toàn bộ quyền giao nhận, QC, đối soát và hoàn cọc đơn cũ vẫn hoạt động bình thường.
+              {shop.status === 'SUSPENDED'
+                ? 'Cửa hàng đang bị tạm khóa (SUSPENDED): tạm ngừng tạo đơn/sản phẩm mới, nhưng toàn bộ quyền đọc, trả đồ và hoàn cọc cho khách vẫn hoạt động bình thường.'
+                : `Gói thuê bao đang ở trạng thái ${quota?.status || 'HẠN CHẾ'}: tạm khóa tạo đơn/sản phẩm mới, nhưng toàn bộ quyền giao nhận, QC, đối soát và hoàn cọc đơn cũ vẫn hoạt động bình thường.`}
             </span>
           </div>
         )}
@@ -270,6 +295,7 @@ export const ShopDashboardLayout: React.FC = () => {
         isOpen={isQuickLookupOpen}
         onClose={() => setIsQuickLookupOpen(false)}
         shop={shop}
+        currentRole={currentRole}
       />
 
       <CreateShopDialog

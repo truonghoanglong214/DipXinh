@@ -8,6 +8,7 @@ import {
   Undo2,
   XCircle,
 } from 'lucide-react';
+import type { DomainRole } from '@/domains/auth';
 import {
   inventoryApi,
   type RentalUnitDto,
@@ -39,6 +40,7 @@ import { formatDateTimeVi, formatVnd } from '@/shared/utils';
 export interface RentalOrderDetailDrawerProps {
   order: RentalOrderDto | null;
   shopId: string;
+  currentRole?: DomainRole;
   isOpen: boolean;
   onClose: () => void;
   onOrderUpdated: (updated: RentalOrderDto) => void;
@@ -47,12 +49,17 @@ export interface RentalOrderDetailDrawerProps {
 export const RentalOrderDetailDrawer: React.FC<RentalOrderDetailDrawerProps> = ({
   order,
   shopId,
+  currentRole,
   isOpen,
   onClose,
   onOrderUpdated,
 }) => {
   const { toast } = useToast();
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const canManageOverride =
+    currentRole === 'SHOP_OWNER' ||
+    currentRole === 'SHOP_MANAGER' ||
+    currentRole === 'PLATFORM_ADMIN';
 
   // Confirm Advance state
   const [advanceMethod, setAdvanceMethod] = useState<'BANK_TRANSFER' | 'CASH'>('BANK_TRANSFER');
@@ -70,10 +77,15 @@ export const RentalOrderDetailDrawer: React.FC<RentalOrderDetailDrawerProps> = (
   const [damageFee, setDamageFee] = useState<number>(0);
   const [settlementNote, setSettlementNote] = useState('');
   const [refundMethod, setRefundMethod] = useState<'CASH' | 'BANK_TRANSFER'>('CASH');
+  const [extraChargeMethod, setExtraChargeMethod] = useState<'CASH' | 'BANK_TRANSFER'>('CASH');
   const [returnOutcomesByUnit, setReturnOutcomesByUnit] = useState<Record<string, string>>({});
+  const [returnNotesByUnit, setReturnNotesByUnit] = useState<Record<string, string>>({});
 
-  // Cancel dialog
+  // Cancel & Reject Transfer dialogs
   const [isCancelOpen, setIsCancelOpen] = useState(false);
+  const [isRejectOpen, setIsRejectOpen] = useState(false);
+  const [cancelRefundAdvance, setCancelRefundAdvance] = useState(true);
+  const [cancelRefundMethod, setCancelRefundMethod] = useState<'CASH' | 'BANK_TRANSFER'>('BANK_TRANSFER');
   const [actionIdempotencyKey, setActionIdempotencyKey] = useState(() =>
     generateIdempotencyKey('ord')
   );
@@ -94,6 +106,10 @@ export const RentalOrderDetailDrawer: React.FC<RentalOrderDetailDrawerProps> = (
     setLateFee(order.suggestedLateFee || 0);
     setDamageFee(0);
     setSettlementNote('');
+    setExtraChargeMethod('CASH');
+    setReturnNotesByUnit({});
+    setCancelRefundAdvance(true);
+    setCancelRefundMethod('BANK_TRANSFER');
 
     const initOutcomes: Record<string, string> = {};
     for (const item of order.items) {
@@ -214,10 +230,13 @@ export const RentalOrderDetailDrawer: React.FC<RentalOrderDetailDrawerProps> = (
           damageFee,
           settlementNote: settlementNote.trim() || undefined,
           refundMethod,
+          extraChargeMethod:
+            settlementPreview.customerMustPayExtra > 0 ? extraChargeMethod : undefined,
           accessoriesChecklist: checklist,
           unitOutcomes: Object.entries(returnOutcomesByUnit).map(([rentalUnitId, returnCondition]) => ({
             rentalUnitId,
             returnCondition,
+            notes: returnNotesByUnit[rentalUnitId]?.trim() || undefined,
           })),
         },
         actionIdempotencyKey
@@ -253,12 +272,31 @@ export const RentalOrderDetailDrawer: React.FC<RentalOrderDetailDrawerProps> = (
     try {
       const updated = await bookingApi.cancelOrder(shopId, order.id, {
         reason: payload.reason,
+        ...(canManageOverride && order.advancePaid > 0
+          ? { refundAdvance: cancelRefundAdvance, refundMethod: cancelRefundMethod }
+          : {}),
       });
       toast.success(`Đã hủy đơn ${updated.publicCode}`);
       setIsCancelOpen(false);
       onOrderUpdated(updated);
     } catch (err) {
       toast.error('Không thể hủy đơn', {
+        description: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleRejectTransfer = async (payload: { reason: string }) => {
+    setIsSubmitting(true);
+    try {
+      const updated = await bookingApi.rejectTransfer(shopId, order.id, payload.reason);
+      toast.success(`Đã từ chối chứng từ & hủy đơn ${updated.publicCode}`);
+      setIsRejectOpen(false);
+      onOrderUpdated(updated);
+    } catch (err) {
+      toast.error('Không thể từ chối chứng từ', {
         description: err instanceof Error ? err.message : undefined,
       });
     } finally {
@@ -340,7 +378,8 @@ export const RentalOrderDetailDrawer: React.FC<RentalOrderDetailDrawerProps> = (
         footer={
           <div className="flex flex-wrap items-center justify-between gap-2 w-full">
             <div className="flex items-center gap-2">
-              {(order.status === 'PENDING_PAYMENT' || order.status === 'CONFIRMED') && (
+              {(order.status === 'PENDING_PAYMENT' ||
+                (order.status === 'CONFIRMED' && canManageOverride)) && (
                 <Button
                   variant="outline"
                   size="sm"
@@ -349,6 +388,17 @@ export const RentalOrderDetailDrawer: React.FC<RentalOrderDetailDrawerProps> = (
                   disabled={isSubmitting}
                 >
                   Hủy đơn
+                </Button>
+              )}
+              {order.status === 'PENDING_PAYMENT' && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  leftIcon={<XCircle className="w-3.5 h-3.5 text-status-warning" />}
+                  onClick={() => setIsRejectOpen(true)}
+                  disabled={isSubmitting}
+                >
+                  Từ chối chứng từ
                 </Button>
               )}
               {canReleaseEarly && (
@@ -666,33 +716,46 @@ export const RentalOrderDetailDrawer: React.FC<RentalOrderDetailDrawerProps> = (
                       (item.assignedUnits || []).map((u) => (
                         <div
                           key={u.unitId}
-                          className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-lg bg-surface-subtle border border-border-subtle"
+                          className="p-2.5 rounded-lg bg-surface-subtle border border-border-subtle space-y-2"
                         >
-                          <span className="font-mono text-xs font-semibold text-ink">
-                            {u.unitCode}{' '}
-                            <span className="font-sans font-normal text-ink-muted">
-                              ({item.productTitle})
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-mono text-xs font-semibold text-ink">
+                              {u.unitCode}{' '}
+                              <span className="font-sans font-normal text-ink-muted">
+                                ({item.productTitle})
+                              </span>
                             </span>
-                          </span>
-                          <div className="w-44">
-                            <Select
-                              sizeVariant="sm"
-                              aria-label={`Tình trạng sau trả ${u.unitCode}`}
-                              value={returnOutcomesByUnit[u.unitId] || 'CLEANING'}
-                              onChange={(e) =>
-                                setReturnOutcomesByUnit((prev) => ({
-                                  ...prev,
-                                  [u.unitId]: e.target.value,
-                                }))
-                              }
-                              options={[
-                                { value: 'CLEANING', label: 'Đưa vào giặt ủi' },
-                                { value: 'ALTERATION', label: 'Cần sửa đồ' },
-                                { value: 'MAINTENANCE', label: 'Cần bảo trì / hỏng' },
-                                { value: 'READY', label: 'Sẵn sàng ngay' },
-                              ]}
-                            />
+                            <div className="w-48">
+                              <Select
+                                sizeVariant="sm"
+                                aria-label={`Tình trạng sau trả ${u.unitCode}`}
+                                value={returnOutcomesByUnit[u.unitId] || 'CLEANING'}
+                                onChange={(e) =>
+                                  setReturnOutcomesByUnit((prev) => ({
+                                    ...prev,
+                                    [u.unitId]: e.target.value,
+                                  }))
+                                }
+                                options={[
+                                  { value: 'CLEANING', label: 'Đưa vào giặt ủi' },
+                                  { value: 'ALTERATION', label: 'Cần sửa đồ' },
+                                  { value: 'MAINTENANCE', label: 'Cần bảo trì / hỏng' },
+                                  { value: 'OUT_OF_SERVICE', label: 'Ngưng sử dụng / Hỏng nặng' },
+                                  { value: 'READY', label: 'Sẵn sàng ngay' },
+                                ]}
+                              />
+                            </div>
                           </div>
+                          <Input
+                            value={returnNotesByUnit[u.unitId] || ''}
+                            onChange={(e) =>
+                              setReturnNotesByUnit((prev) => ({
+                                ...prev,
+                                [u.unitId]: e.target.value,
+                              }))
+                            }
+                            placeholder={`Ghi chú tình trạng chiếc ${u.unitCode} (tuỳ chọn)...`}
+                          />
                         </div>
                       ))
                     )}
@@ -743,7 +806,7 @@ export const RentalOrderDetailDrawer: React.FC<RentalOrderDetailDrawerProps> = (
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <FormField label="Phương thức hoàn cọc / thu bù">
+                <FormField label="Phương thức hoàn cọc">
                   <Select
                     id="ret-method"
                     value={refundMethod}
@@ -754,6 +817,21 @@ export const RentalOrderDetailDrawer: React.FC<RentalOrderDetailDrawerProps> = (
                     ]}
                   />
                 </FormField>
+                {settlementPreview.customerMustPayExtra > 0 && (
+                  <FormField label="Phương thức khách đóng bù thêm">
+                    <Select
+                      id="ret-extra-method"
+                      value={extraChargeMethod}
+                      onChange={(e) =>
+                        setExtraChargeMethod(e.target.value as 'CASH' | 'BANK_TRANSFER')
+                      }
+                      options={[
+                        { value: 'CASH', label: 'Tiền mặt tại quầy' },
+                        { value: 'BANK_TRANSFER', label: 'Chuyển khoản ngân hàng' },
+                      ]}
+                    />
+                  </FormField>
+                )}
                 <FormField label="Ghi chú tất toán">
                   <Textarea
                     id="ret-note"
@@ -766,6 +844,31 @@ export const RentalOrderDetailDrawer: React.FC<RentalOrderDetailDrawerProps> = (
               </div>
 
               <MoneySummaryList title="Kết quả tất toán cọc" items={settlementItems} />
+            </div>
+          )}
+
+          {(order.handedOverAt || order.returnedAt || order.settlementNote || order.cancelReason) && (
+            <div className="p-3.5 rounded-lg border border-border-default bg-surface-subtle text-xs space-y-1">
+              {order.handedOverAt && (
+                <p className="text-ink-muted">
+                  Đã giao đồ lúc: <strong className="text-ink">{formatDateTimeVi(order.handedOverAt)}</strong>
+                </p>
+              )}
+              {order.returnedAt && (
+                <p className="text-ink-muted">
+                  Đã nhận trả lúc: <strong className="text-ink">{formatDateTimeVi(order.returnedAt)}</strong>
+                </p>
+              )}
+              {order.settlementNote && (
+                <p className="text-ink-muted">
+                  Ghi chú tất toán: <strong className="text-ink">{order.settlementNote}</strong>
+                </p>
+              )}
+              {order.cancelReason && (
+                <p className="text-status-danger-text">
+                  Lý do hủy: <strong>{order.cancelReason}</strong>
+                </p>
+              )}
             </div>
           )}
 
@@ -811,6 +914,44 @@ export const RentalOrderDetailDrawer: React.FC<RentalOrderDetailDrawerProps> = (
         reasonLabel="Lý do hủy đơn"
         reasonPlaceholder="VD: Khách đổi ý / Quá hẹn không đến nhận đồ..."
         confirmLabel="Xác nhận hủy đơn"
+      >
+        {canManageOverride && order.advancePaid > 0 && (
+          <div className="space-y-3 pt-1">
+            <Checkbox
+              checked={cancelRefundAdvance}
+              onChange={setCancelRefundAdvance}
+              label={`Hoàn lại tiền cọc giữ lịch (${formatVnd(order.advancePaid)})`}
+            />
+            {cancelRefundAdvance && (
+              <FormField label="Phương thức hoàn cọc">
+                <Select
+                  id="cancel-refund-method"
+                  value={cancelRefundMethod}
+                  onChange={(e) =>
+                    setCancelRefundMethod(e.target.value as 'CASH' | 'BANK_TRANSFER')
+                  }
+                  options={[
+                    { value: 'BANK_TRANSFER', label: 'Chuyển khoản ngân hàng' },
+                    { value: 'CASH', label: 'Tiền mặt tại quầy' },
+                  ]}
+                />
+              </FormField>
+            )}
+          </div>
+        )}
+      </AuditConfirmDialog>
+
+      <AuditConfirmDialog
+        isOpen={isRejectOpen}
+        onClose={() => setIsRejectOpen(false)}
+        onConfirm={handleRejectTransfer}
+        isLoading={isSubmitting}
+        variant="danger"
+        title={`Từ chối chứng từ chuyển khoản ${order.publicCode}?`}
+        description="Đơn thuê sẽ bị hủy và giải phóng giữ chỗ ngay lập tức; email thông báo sẽ được gửi cho khách."
+        reasonLabel="Lý do từ chối chứng từ"
+        reasonPlaceholder="VD: Chưa nhận được tiền vào tài khoản / Sai nội dung chuyển khoản..."
+        confirmLabel="Xác nhận từ chối"
       />
     </>
   );

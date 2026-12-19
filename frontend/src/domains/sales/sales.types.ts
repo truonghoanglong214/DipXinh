@@ -39,6 +39,7 @@ export interface SaleOrderDto {
   shopName?: string | null;
   shopBankAccountInfo?: string | null;
   publicCode: string;
+  trackingToken?: string | null;
   channel: SaleChannel;
   status: SaleOrderStatus;
   pickupMethod: 'IN_STORE' | 'LOCAL_DELIVERY' | string;
@@ -54,7 +55,7 @@ export interface SaleOrderDto {
   shippingFee: number;
   totalAmount: number;
   paidAmount: number;
-  paymentMethod: 'CASH' | 'BANK_TRANSFER' | string;
+  paymentMethod: 'CASH' | 'BANK_TRANSFER' | 'COD' | string;
   holdExpiresAt?: string | null;
   transferReportedAt?: string | null;
   transferProofRef?: string | null;
@@ -62,6 +63,9 @@ export interface SaleOrderDto {
   completedAt?: string | null;
   cancelledAt?: string | null;
   cancelReason?: string | null;
+  refundedAmount?: number;
+  refundedAt?: string | null;
+  refundMethod?: string | null;
   createdAt: string;
   items: SaleOrderItemDto[];
 }
@@ -70,6 +74,7 @@ export interface StorefrontSaleCheckoutPayload {
   customerName: string;
   customerPhone: string;
   customerEmail?: string;
+  paymentMethod?: 'BANK_TRANSFER' | 'COD';
   pickupMethod: 'IN_STORE' | 'LOCAL_DELIVERY';
   deliveryAddress?: string;
   customerNote?: string;

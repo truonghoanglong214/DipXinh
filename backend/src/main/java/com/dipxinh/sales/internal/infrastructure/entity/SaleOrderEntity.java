@@ -3,6 +3,8 @@ package com.dipxinh.sales.internal.infrastructure.entity;
 import com.dipxinh.sales.internal.domain.SaleChannel;
 import com.dipxinh.sales.internal.domain.SaleOrderStatus;
 import jakarta.persistence.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -85,11 +87,24 @@ public class SaleOrderEntity {
     @Column(name = "cancel_reason", columnDefinition = "text")
     private String cancelReason;
 
+    @Column(name = "refunded_amount", nullable = false, precision = 14, scale = 2)
+    private BigDecimal refundedAmount = BigDecimal.ZERO;
+
+    @Column(name = "refunded_at")
+    private Instant refundedAt;
+
+    @Column(name = "refund_method", length = 24)
+    private String refundMethod;
+
     @Column(name = "created_by")
     private UUID createdBy;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
+
+    @JdbcTypeCode(SqlTypes.CHAR)
+    @Column(name = "tracking_token_hash", length = 64)
+    private String trackingTokenHash;
 
     @Version
     @Column(name = "version", nullable = false)
@@ -163,6 +178,15 @@ public class SaleOrderEntity {
         this.cancelledAt = cancelledAt;
     }
 
+    public void markCancelledWithRefund(String reason, BigDecimal refundedAmount, String refundMethod, Instant now) {
+        this.status = SaleOrderStatus.CANCELLED;
+        this.cancelReason = reason;
+        this.cancelledAt = now;
+        this.refundedAmount = refundedAmount != null ? refundedAmount : BigDecimal.ZERO;
+        this.refundedAt = now;
+        this.refundMethod = refundMethod;
+    }
+
     public void markExpired() {
         this.status = SaleOrderStatus.EXPIRED;
     }
@@ -190,6 +214,12 @@ public class SaleOrderEntity {
     public UUID getCompletedBy() { return completedBy; }
     public Instant getCancelledAt() { return cancelledAt; }
     public String getCancelReason() { return cancelReason; }
+    public BigDecimal getRefundedAmount() { return refundedAmount; }
+    public Instant getRefundedAt() { return refundedAt; }
+    public String getRefundMethod() { return refundMethod; }
     public UUID getCreatedBy() { return createdBy; }
     public Instant getCreatedAt() { return createdAt; }
+    public String getTrackingTokenHash() { return trackingTokenHash; }
+    public void setTrackingTokenHash(String trackingTokenHash) { this.trackingTokenHash = trackingTokenHash; }
+    public long getVersion() { return version; }
 }

@@ -31,7 +31,10 @@ import static org.junit.jupiter.api.Assertions.*;
 @Testcontainers
 @SpringBootTest(
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-    properties = "app.mail.require-email-verification=false"
+    properties = {
+        "app.mail.require-email-verification=false",
+        "app.security.rate-limit.auth-per-ip-10m=500"
+    }
 )
 class DipXinhCriticalInvariantsTest {
 

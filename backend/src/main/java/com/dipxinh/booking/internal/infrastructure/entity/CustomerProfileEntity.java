@@ -5,6 +5,7 @@ import jakarta.persistence.*;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
+import java.time.Instant;
 import java.util.UUID;
 
 @Entity
@@ -43,6 +44,15 @@ public class CustomerProfileEntity {
     @Column(name = "measurements", nullable = false, columnDefinition = "jsonb")
     private String measurements = "{}";
 
+    @Column(name = "crm_notes", columnDefinition = "text")
+    private String crmNotes;
+
+    @Column(name = "risk_flag", nullable = false, length = 24)
+    private String riskFlag = "NONE";
+
+    @Column(name = "updated_at", nullable = false)
+    private Instant updatedAt = Instant.now();
+
     protected CustomerProfileEntity() {}
 
     public CustomerProfileEntity(
@@ -74,6 +84,27 @@ public class CustomerProfileEntity {
         }
     }
 
+    public void updateCrmProfile(
+        String contactName,
+        String contactPhone,
+        String contactEmail,
+        String measurements,
+        String crmNotes,
+        String riskFlag,
+        Instant now
+    ) {
+        this.contactName = contactName.trim();
+        this.contactPhone = contactPhone.trim();
+        this.normalizedPhone = PhoneNormalizer.normalize(this.contactPhone);
+        this.contactEmail = (contactEmail != null && !contactEmail.isBlank()) ? contactEmail.trim() : null;
+        if (measurements != null && !measurements.isBlank()) {
+            this.measurements = measurements;
+        }
+        this.crmNotes = (crmNotes != null && !crmNotes.isBlank()) ? crmNotes.trim() : null;
+        this.riskFlag = riskFlag;
+        this.updatedAt = now != null ? now : Instant.now();
+    }
+
     public void linkUserId(UUID userId) {
         if (this.userId == null && userId != null) {
             this.userId = userId;
@@ -88,4 +119,7 @@ public class CustomerProfileEntity {
     public String getContactPhone() { return contactPhone; }
     public String getNormalizedPhone() { return normalizedPhone; }
     public String getMeasurements() { return measurements; }
+    public String getCrmNotes() { return crmNotes; }
+    public String getRiskFlag() { return riskFlag; }
+    public Instant getUpdatedAt() { return updatedAt; }
 }

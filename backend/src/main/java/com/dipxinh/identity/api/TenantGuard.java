@@ -18,6 +18,19 @@ public interface TenantGuard {
     ShopRoleCode requireRole(UUID shopId, UUID userId, ShopRoleCode minimumRole);
 
     /**
+     * Verifies shop is ACTIVE, subscription is not RESTRICTED/CANCELLED, and user has at least {@code minimumRole}.
+     * Used on creation endpoints (walk-in orders, POS sales, create product, invite staff).
+     */
+    ShopRoleCode requireActiveSubscriptionForCreate(UUID shopId, UUID userId, ShopRoleCode minimumRole);
+
+    /**
+     * Verifies shop exists and user has at least {@code minimumRole}, even when shop is SUSPENDED or RESTRICTED.
+     * Used on read endpoints and existing-order settlement/return/refund endpoints so customer deposits
+     * can always be returned.
+     */
+    ShopRoleCode requireRoleAllowingSuspendedSettlement(UUID shopId, UUID userId, ShopRoleCode minimumRole);
+
+    /**
      * Verifies that the authenticated user is a configured Platform Admin.
      */
     void requirePlatformAdmin(UUID userId);

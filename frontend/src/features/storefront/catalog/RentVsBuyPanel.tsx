@@ -6,7 +6,9 @@ import {
   type ProductDto,
   type ProductRentalAvailabilityDto,
   type ProductRentalCalendarDto,
+  type ProductSaleAvailabilityDto,
 } from '@/domains/catalog';
+import { rentalCartStore } from '@/domains/rental';
 import { saleCartStore } from '@/domains/sales';
 import { MoneySummaryList, type MoneySummaryItem } from '@/shared/patterns';
 import { Button, FormField, Input, SegmentedControl, useToast } from '@/shared/ui';
@@ -57,13 +59,35 @@ export const RentVsBuyPanel: React.FC<RentVsBuyPanelProps> = ({ shopSlug, produc
 
   const [availability, setAvailability] = useState<ProductRentalAvailabilityDto | null>(null);
   const [calendarData, setCalendarData] = useState<ProductRentalCalendarDto | null>(null);
+  const [saleAvailability, setSaleAvailability] = useState<ProductSaleAvailabilityDto | null>(null);
+  const [isLoadingSaleStock, setIsLoadingSaleStock] = useState(false);
   const [isChecking, setIsChecking] = useState(false);
   const [availError, setAvailError] = useState<string | null>(null);
+  const [rentalCartFeedback, setRentalCartFeedback] = useState<{
+    type: 'added' | 'mismatch';
+    message: string;
+  } | null>(null);
 
   useEffect(() => {
     setSelectedVariantId(product.variants[0]?.id || '');
     setMode(product.supportsRental ? 'RENT' : 'SALE');
+    setRentalCartFeedback(null);
   }, [product]);
+
+  useEffect(() => {
+    if (!product.supportsSale) {
+      setSaleAvailability(null);
+      return;
+    }
+    const controller = new AbortController();
+    setIsLoadingSaleStock(true);
+    catalogApi
+      .getStorefrontSaleAvailability(shopSlug, product.id, controller.signal)
+      .then((res) => setSaleAvailability(res))
+      .catch(() => setSaleAvailability(null))
+      .finally(() => setIsLoadingSaleStock(false));
+    return () => controller.abort();
+  }, [product.id, product.supportsSale, shopSlug]);
 
   useEffect(() => {
     if (!product.supportsRental) return;
@@ -168,6 +192,12 @@ export const RentVsBuyPanel: React.FC<RentVsBuyPanelProps> = ({ shopSlug, produc
     },
   ];
 
+  const selectedSaleVariant = saleAvailability?.variants.find(
+    (v) => v.variantId === selectedVariantId
+  );
+  const saleAvailableQty = selectedSaleVariant?.availableQuantity ?? null;
+  const isSaleOutOfStock = saleAvailableQty !== null && saleAvailableQty <= 0;
+
   const handleProceedRent = () => {
     if (!selectedVariant || availableQty < quantity) return;
     const draft: RentCheckoutDraft = {
@@ -190,6 +220,39 @@ export const RentVsBuyPanel: React.FC<RentVsBuyPanelProps> = ({ shopSlug, produc
       // ignore
     }
     navigate(`/shop/${shopSlug}/checkout/rent`);
+  };
+
+  const handleAddToRentalCart = (replaceOnDateMismatch = false) => {
+    if (!selectedVariant || availableQty < quantity) return;
+    const result = rentalCartStore.addItem(
+      shopSlug,
+      {
+        variantId: selectedVariant.id,
+        productId: product.id,
+        productTitle: product.title,
+        variantLabel: `Size ${selectedVariant.sizeLabel || 'Free'} · ${selectedVariant.colorLabel || 'Mặc định'}`,
+        imageUrl: product.images[0],
+        quantity,
+        pickupAt: new Date(pickupLocal).toISOString(),
+        returnDueAt: new Date(returnLocal).toISOString(),
+        rentalDays: availability?.rentalDays ?? 1,
+        unitRentalAmount,
+        depositPerUnit,
+      },
+      { replaceOnDateMismatch }
+    );
+    if (result.dateMismatch) {
+      setRentalCartFeedback({
+        type: 'mismatch',
+        message:
+          'Giỏ thuê hiện tại đang chọn khung ngày khác. Bạn muốn thay giỏ bằng ngày mới này?',
+      });
+      return;
+    }
+    setRentalCartFeedback({
+      type: 'added',
+      message: `Đã thêm ${quantity} bộ vào giỏ thuê.`,
+    });
   };
 
   return (
@@ -356,6 +419,42 @@ export const RentVsBuyPanel: React.FC<RentVsBuyPanelProps> = ({ shopSlug, produc
             >
               Đặt Thuê Ngay — Cọc giữ chỗ {formatVnd(totalAdvance)}
             </Button>
+            <Button
+              variant="secondary"
+              size="md"
+              className="w-full"
+              disabled={isChecking || Boolean(availError) || availableQty < quantity}
+              leftIcon={<ShoppingBag className="w-4 h-4" />}
+              onClick={() => handleAddToRentalCart(false)}
+            >
+              Thêm vào giỏ thuê
+            </Button>
+            {rentalCartFeedback?.type === 'added' && (
+              <p className="text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
+                {rentalCartFeedback.message}
+              </p>
+            )}
+            {rentalCartFeedback?.type === 'mismatch' && (
+              <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 space-y-2">
+                <p className="text-xs text-amber-900">{rentalCartFeedback.message}</p>
+                <div className="flex gap-2">
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={() => handleAddToRentalCart(true)}
+                  >
+                    Thay bằng ngày mới
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setRentalCartFeedback(null)}
+                  >
+                    Giữ giỏ cũ
+                  </Button>
+                </div>
+              </div>
+            )}
 
             <Button
               variant="outline"
@@ -384,6 +483,25 @@ export const RentVsBuyPanel: React.FC<RentVsBuyPanelProps> = ({ shopSlug, produc
                 </span>
               )}
             </div>
+            {isLoadingSaleStock ? (
+              <span className="text-xs text-ink-muted block pt-1">Đang kiểm tra tồn kho...</span>
+            ) : saleAvailableQty !== null ? (
+              <div className="pt-1 flex items-center gap-1.5 text-xs font-medium">
+                {saleAvailableQty > 0 ? (
+                  <>
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                    <span className="text-emerald-700">
+                      Còn {saleAvailableQty} sản phẩm có thể mua
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <XCircle className="w-3.5 h-3.5 text-red-600" />
+                    <span className="text-red-700">Biến thể này hiện đã hết hàng</span>
+                  </>
+                )}
+              </div>
+            ) : null}
           </div>
 
           <div className="flex items-center justify-between p-3 rounded-xl bg-surface-subtle border border-border-default">
@@ -404,8 +522,15 @@ export const RentVsBuyPanel: React.FC<RentVsBuyPanelProps> = ({ shopSlug, produc
               <button
                 type="button"
                 aria-label="Tăng số lượng mua"
-                onClick={() => setQuantity((q) => q + 1)}
-                className="w-7 h-7 rounded-md border border-border-default bg-surface flex items-center justify-center cursor-pointer"
+                onClick={() =>
+                  setQuantity((q) =>
+                    saleAvailableQty !== null
+                      ? Math.min(Math.max(1, saleAvailableQty), q + 1)
+                      : q + 1
+                  )
+                }
+                disabled={isSaleOutOfStock || (saleAvailableQty !== null && quantity >= saleAvailableQty)}
+                className="w-7 h-7 rounded-md border border-border-default bg-surface flex items-center justify-center cursor-pointer disabled:opacity-40"
               >
                 <Plus className="w-3.5 h-3.5" />
               </button>
@@ -417,7 +542,12 @@ export const RentVsBuyPanel: React.FC<RentVsBuyPanelProps> = ({ shopSlug, produc
               variant="primary"
               size="lg"
               className="w-full"
-              disabled={!selectedVariant || !selectedVariant.salePrice}
+              disabled={
+                !selectedVariant ||
+                !selectedVariant.salePrice ||
+                isSaleOutOfStock ||
+                (saleAvailableQty !== null && quantity > saleAvailableQty)
+              }
               leftIcon={<ShoppingBag className="w-4 h-4" />}
               onClick={() => {
                 if (!selectedVariant || !selectedVariant.salePrice) return;
@@ -442,7 +572,12 @@ export const RentVsBuyPanel: React.FC<RentVsBuyPanelProps> = ({ shopSlug, produc
               variant="secondary"
               size="md"
               className="w-full"
-              disabled={!selectedVariant || !selectedVariant.salePrice}
+              disabled={
+                !selectedVariant ||
+                !selectedVariant.salePrice ||
+                isSaleOutOfStock ||
+                (saleAvailableQty !== null && quantity > saleAvailableQty)
+              }
               onClick={() => {
                 if (!selectedVariant || !selectedVariant.salePrice) return;
                 saleCartStore.addItem(shopSlug, {

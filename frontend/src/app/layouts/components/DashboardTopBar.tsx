@@ -1,7 +1,6 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  Bell,
   ChevronRight,
   LogOut,
   Menu,
@@ -14,17 +13,16 @@ import {
 import type { AuthUser, DomainRole } from '@/domains/auth';
 import type { Shop } from '@/domains/tenant';
 import { Button, PopoverMenu, type PopoverMenuItem } from '@/shared/ui';
+import {
+  NotificationBellPopover,
+  type DashboardAlertSummary,
+} from './NotificationBellPopover';
+
+export type { DashboardAlertSummary };
 
 export interface BreadcrumbItem {
   label: string;
   path: string;
-}
-
-export interface DashboardAlertSummary {
-  id: string;
-  label: string;
-  path: string;
-  unread?: boolean;
 }
 
 export interface DashboardTopBarProps {
@@ -63,36 +61,6 @@ export const DashboardTopBar: React.FC<DashboardTopBarProps> = ({
   onLogout,
 }) => {
   const navigate = useNavigate();
-
-  const alertMenuItems: PopoverMenuItem[] =
-    alerts.length > 0
-      ? [
-          ...alerts.map((alert) => ({
-            id: alert.id,
-            label: alert.unread ? `• ${alert.label}` : alert.label,
-            onClick: () => {
-              onAlertClick?.(alert);
-              navigate(alert.path);
-            },
-          })),
-          ...(onMarkAllRead && unreadCount > 0
-            ? [
-                { id: 'notif-div', label: '', isDivider: true },
-                {
-                  id: 'mark-all-read',
-                  label: 'Đánh dấu tất cả đã đọc',
-                  onClick: () => onMarkAllRead(),
-                },
-              ]
-            : []),
-        ]
-      : [
-          {
-            id: 'empty-alert',
-            label: 'Không có thông báo mới',
-            disabled: true,
-          },
-        ];
 
   const userMenuItems: PopoverMenuItem[] = [
     {
@@ -182,26 +150,13 @@ export const DashboardTopBar: React.FC<DashboardTopBarProps> = ({
           Đơn Walk-in
         </Button>
 
-        {/* Operational Alerts Popover */}
-        <PopoverMenu
-          align="right"
-          label="Cảnh báo vận hành trong ca"
-          items={alertMenuItems}
-          trigger={
-            <Button
-              variant="ghost"
-              size="iconSm"
-              aria-label={`Thông báo vận hành (${alerts.length})`}
-              className="relative shrink-0"
-            >
-              <Bell className="w-4 h-4" />
-              {unreadCount > 0 && (
-                <span className="absolute -top-0.5 -right-0.5 min-w-4 h-4 px-1 rounded-full bg-status-danger text-[10px] font-mono font-bold text-white flex items-center justify-center tabular-nums">
-                  {unreadCount > 9 ? '9+' : unreadCount}
-                </span>
-              )}
-            </Button>
-          }
+        {/* Operational Alerts Center */}
+        <NotificationBellPopover
+          alerts={alerts}
+          unreadCount={unreadCount}
+          onAlertClick={onAlertClick}
+          onMarkAllRead={onMarkAllRead}
+          onNavigate={navigate}
         />
 
         {/* Account Menu */}

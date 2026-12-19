@@ -22,6 +22,8 @@ import com.dipxinh.shared.exception.BusinessRuleException;
 import com.dipxinh.shared.exception.ConflictException;
 import com.dipxinh.shared.exception.ResourceNotFoundException;
 import com.dipxinh.shared.exception.TooManyRequestsException;
+import com.dipxinh.shared.util.HtmlEscapeUtils;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
@@ -56,6 +58,7 @@ public class FittingService {
     private final SpringDataFittingPolicyRepository policyRepo;
     private final SpringDataFittingAppointmentRepository appointmentRepo;
     private final SpringDataFittingItemRepository itemRepo;
+    private final JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
     private final Clock clock;
 
@@ -69,6 +72,7 @@ public class FittingService {
         SpringDataFittingPolicyRepository policyRepo,
         SpringDataFittingAppointmentRepository appointmentRepo,
         SpringDataFittingItemRepository itemRepo,
+        JdbcTemplate jdbcTemplate,
         ObjectMapper objectMapper,
         Clock clock
     ) {
@@ -81,6 +85,7 @@ public class FittingService {
         this.policyRepo = policyRepo;
         this.appointmentRepo = appointmentRepo;
         this.itemRepo = itemRepo;
+        this.jdbcTemplate = jdbcTemplate;
         this.objectMapper = objectMapper;
         this.clock = clock;
     }
@@ -265,8 +270,8 @@ public class FittingService {
             String subject = "[" + shop.name() + "] Xác nhận lịch hẹn thử đồ lúc " + timeText;
             String text = "Xin chào " + request.customerName().trim() + ", lịch hẹn thử đồ của bạn tại " + shop.name()
                 + " vào lúc " + timeText + " đã được xác nhận.";
-            String html = "<p>Xin chào <strong>" + request.customerName().trim() + "</strong>,</p><p>Lịch hẹn thử đồ của bạn tại <strong>"
-                + shop.name() + "</strong> vào lúc <strong>" + timeText + "</strong> đã được xác nhận.</p>";
+            String html = "<p>Xin chào <strong>" + HtmlEscapeUtils.escapeHtml(request.customerName().trim()) + "</strong>,</p><p>Lịch hẹn thử đồ của bạn tại <strong>"
+                + HtmlEscapeUtils.escapeHtml(shop.name()) + "</strong> vào lúc <strong>" + HtmlEscapeUtils.escapeHtml(timeText) + "</strong> đã được xác nhận.</p>";
             emailOutboxApi.enqueueEmail(shopId, "FITTING_APPOINTMENT_CONFIRMED", saved.getId(), request.customerEmail().trim(), subject, html, text);
         }
 
@@ -281,9 +286,136 @@ public class FittingService {
         return buildAppointmentResponse(saved, shop.name(), publicCustomer, uniqueVariantIds, variantMap);
     }
 
+    @Transactional
+    public FittingAppointmentResponse createShopAppointment(
+        UUID shopId,
+        UUID actorUserId,
+        BookFittingAppointmentRequest request
+    ) {
+        tenantGuard.requireActiveSubscriptionForCreate(shopId, actorUserId, ShopRoleCode.STAFF);
+        ShopDirectory.ShopOperationalInfo shop = shopDirectory.findOperationalInfoByShopId(shopId)
+            .orElseThrow(() -> new ResourceNotFoundException("SHOP_NOT_FOUND", "Không tìm thấy cửa hàng"));
+
+        Instant now = Instant.now(clock);
+        if (request.startsAt().isBefore(now.minusSeconds(60))) {
+            throw new BusinessRuleException("INVALID_FITTING_SLOT", "Không thể đặt lịch hẹn thử đồ trong quá khứ");
+        }
+
+        Instant[] slotWindow = validateAndLockSlot(shop, request.startsAt(), null);
+        Instant startsAt = slotWindow[0];
+        Instant endsAt = slotWindow[1];
+
+        List<UUID> uniqueVariantIds = request.variantIds() == null ? List.of() : request.variantIds().stream().distinct().toList();
+        Map<UUID, CatalogQueryApi.VariantCatalogInfo> variantMap = new HashMap<>();
+        for (UUID vid : uniqueVariantIds) {
+            CatalogQueryApi.VariantCatalogInfo v = catalogQueryApi.findVariant(shopId, vid)
+                .orElseThrow(() -> new ResourceNotFoundException("VARIANT_NOT_FOUND", "Không tìm thấy mẫu trang phục muốn thử"));
+            variantMap.put(vid, v);
+        }
+
+        CustomerDirectoryApi.CustomerInfo customer = customerDirectoryApi.findOrCreateAnonymousFittingCustomer(
+            shopId,
+            request.customerName(),
+            request.customerPhone(),
+            request.customerEmail()
+        );
+
+        FittingAppointmentEntity saved = appointmentRepo.save(new FittingAppointmentEntity(
+            shopId,
+            customer.id(),
+            startsAt,
+            endsAt,
+            FittingAppointmentStatus.CONFIRMED,
+            request.notes() != null ? request.notes().trim() : null
+        ));
+        for (UUID vid : uniqueVariantIds) {
+            itemRepo.save(new FittingItemEntity(shopId, saved.getId(), vid));
+        }
+
+        return buildAppointmentResponse(saved, shop.name(), customer, uniqueVariantIds, variantMap);
+    }
+
+    @Transactional
+    public FittingAppointmentResponse rescheduleAppointment(
+        UUID shopId,
+        UUID appointmentId,
+        UUID actorUserId,
+        Instant newStartsAt
+    ) {
+        tenantGuard.requireRole(shopId, actorUserId, ShopRoleCode.STAFF);
+        ShopDirectory.ShopOperationalInfo shop = shopDirectory.findOperationalInfoByShopId(shopId)
+            .orElseThrow(() -> new ResourceNotFoundException("SHOP_NOT_FOUND", "Không tìm thấy cửa hàng"));
+
+        FittingAppointmentEntity entity = appointmentRepo.findByShopIdAndId(shopId, appointmentId)
+            .orElseThrow(() -> new ResourceNotFoundException("FITTING_NOT_FOUND", "Không tìm thấy lịch hẹn thử đồ"));
+        if (entity.getStatus() != FittingAppointmentStatus.CONFIRMED) {
+            throw new BusinessRuleException("INVALID_FITTING_STATUS", "Chỉ có thể đổi giờ cho lịch hẹn đang ở trạng thái CONFIRMED");
+        }
+
+        Instant now = Instant.now(clock);
+        if (newStartsAt.isBefore(now.minusSeconds(60))) {
+            throw new BusinessRuleException("INVALID_FITTING_SLOT", "Không thể đổi lịch hẹn về quá khứ");
+        }
+
+        Instant[] slotWindow = validateAndLockSlot(shop, newStartsAt, appointmentId);
+        entity.reschedule(slotWindow[0], slotWindow[1]);
+        FittingAppointmentEntity saved = appointmentRepo.save(entity);
+        return toSingleResponse(saved, shop);
+    }
+
+    private Instant[] validateAndLockSlot(
+        ShopDirectory.ShopOperationalInfo shop,
+        Instant rawStartsAt,
+        UUID excludeAppointmentId
+    ) {
+        UUID shopId = shop.id();
+        policyRepo.ensureDefaultExists(shopId);
+        FittingPolicyEntity policy = policyRepo.findForUpdate(shopId)
+            .orElseThrow(() -> new ResourceNotFoundException("SHOP_NOT_FOUND", "Không tìm thấy cấu hình phòng thử"));
+
+        int slotMinutes = policy.getSlotMinutes();
+        int capacity = policy.getCapacity();
+        int stepMinutes = slotMinutes + policy.getBufferMinutes();
+        Instant startsAt = rawStartsAt.truncatedTo(java.time.temporal.ChronoUnit.MINUTES);
+        Instant endsAt = startsAt.plusSeconds(slotMinutes * 60L);
+
+        ZoneId zoneId = resolveZone(shop.timeZone());
+        LocalTime[] hours = parseBusinessHours(shop.businessHours());
+        ZonedDateTime localStart = startsAt.atZone(zoneId);
+        ZonedDateTime localEnd = endsAt.atZone(zoneId);
+        if (!localStart.toLocalDate().equals(localEnd.toLocalDate())
+            || localStart.toLocalTime().isBefore(hours[0])
+            || localEnd.toLocalTime().isAfter(hours[1])) {
+            throw new BusinessRuleException("OUTSIDE_BUSINESS_HOURS", "Khung giờ chọn nằm ngoài giờ mở cửa của cửa hàng");
+        }
+        long minutesSinceOpen = java.time.Duration.between(hours[0], localStart.toLocalTime()).toMinutes();
+        if (localStart.getSecond() != 0 || localStart.getNano() != 0 || minutesSinceOpen < 0 || minutesSinceOpen % stepMinutes != 0) {
+            throw new BusinessRuleException("INVALID_FITTING_SLOT", "Khung giờ thử đồ không khớp với lưới khung giờ của cửa hàng");
+        }
+
+        List<FittingAppointmentEntity> overlapping = appointmentRepo.findOverlappingByStatuses(
+            shopId,
+            ACTIVE_STATUSES,
+            startsAt,
+            endsAt
+        );
+        long count = excludeAppointmentId == null
+            ? overlapping.size()
+            : overlapping.stream().filter(a -> !excludeAppointmentId.equals(a.getId())).count();
+        if (count >= capacity) {
+            throw new ConflictException("FITTING_SLOT_FULL", "Khung giờ thử đồ này đã đủ số lượng khách, vui lòng chọn giờ khác.");
+        }
+        return new Instant[]{ startsAt, endsAt };
+    }
+
     @Transactional(readOnly = true)
     public List<FittingAppointmentResponse> listShopAppointments(UUID shopId, UUID actorUserId, LocalDate date) {
-        tenantGuard.requireRole(shopId, actorUserId, ShopRoleCode.STAFF);
+        return listShopAppointments(shopId, actorUserId, date, null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<FittingAppointmentResponse> listShopAppointments(UUID shopId, UUID actorUserId, LocalDate date, UUID customerId) {
+        tenantGuard.requireRoleAllowingSuspendedSettlement(shopId, actorUserId, ShopRoleCode.STAFF);
         ShopDirectory.ShopOperationalInfo shop = shopDirectory.findOperationalInfoByShopId(shopId)
             .orElseThrow(() -> new ResourceNotFoundException("SHOP_NOT_FOUND", "Không tìm thấy cửa hàng"));
 
@@ -295,6 +427,9 @@ public class FittingService {
             appointments = appointmentRepo.findAllByShopIdAndDayRange(shopId, start, end);
         } else {
             appointments = appointmentRepo.findAllByShopIdOrderByStartsAtAsc(shopId);
+        }
+        if (customerId != null) {
+            appointments = appointments.stream().filter(a -> customerId.equals(a.getCustomerId())).toList();
         }
 
         if (appointments.isEmpty()) {
@@ -352,7 +487,17 @@ public class FittingService {
 
         entity.updateStatus(nextStatus);
         FittingAppointmentEntity saved = appointmentRepo.save(entity);
-        return toSingleResponse(saved, shop);
+        FittingAppointmentResponse response = toSingleResponse(saved, shop);
+        if (nextStatus == FittingAppointmentStatus.CANCELLED
+            && response.customer() != null
+            && response.customer().contactEmail() != null
+            && !response.customer().contactEmail().isBlank()) {
+            String subject = "[" + shop.name() + "] Lịch hẹn thử đồ đã bị hủy";
+            String text = "Lịch hẹn thử đồ vào lúc " + saved.getStartsAt() + " tại " + shop.name() + " đã được hủy.";
+            String html = "<p>Xin chào <strong>" + HtmlEscapeUtils.escapeHtml(response.customer().contactName()) + "</strong>,</p><p>" + HtmlEscapeUtils.escapeHtml(text) + "</p>";
+            emailOutboxApi.enqueueEmail(shopId, "FITTING_APPOINTMENT_CANCELLED", saved.getId(), response.customer().contactEmail().trim(), subject, html, text);
+        }
+        return response;
     }
 
     @Transactional(readOnly = true)
@@ -414,7 +559,8 @@ public class FittingService {
                 v.productTitle(),
                 v.variantSku(),
                 v.sizeLabel(),
-                v.colorLabel()
+                v.colorLabel(),
+                hasVariantAvailabilityConflict(entity.getShopId(), v, entity.getStartsAt(), entity.getEndsAt())
             ))
             .toList();
 
@@ -429,6 +575,56 @@ public class FittingService {
             customerDto,
             itemDtos
         );
+    }
+
+    private boolean hasVariantAvailabilityConflict(
+        UUID shopId,
+        CatalogQueryApi.VariantCatalogInfo variant,
+        Instant startsAt,
+        Instant endsAt
+    ) {
+        if (variant.supportsRental()) {
+            Integer totalUsable = jdbcTemplate.queryForObject(
+                "SELECT COALESCE(SUM(quantity_total - quantity_maintenance), 0) FROM rental_stock WHERE shop_id = ? AND variant_id = ?",
+                Integer.class,
+                shopId,
+                variant.variantId()
+            );
+            Integer overlappingQty = jdbcTemplate.queryForObject(
+                """
+                SELECT COALESCE(SUM(roi.quantity), 0)
+                FROM rental_order_items roi
+                JOIN rental_orders ro ON ro.shop_id = roi.shop_id AND ro.id = roi.order_id
+                WHERE roi.shop_id = ?
+                  AND roi.variant_id = ?
+                  AND ro.status IN ('PENDING_PAYMENT', 'CONFIRMED', 'IN_PROGRESS')
+                  AND ro.pickup_at < ?
+                  AND COALESCE(ro.block_end_at, ro.return_due_at) > ?
+                """,
+                Integer.class,
+                shopId,
+                variant.variantId(),
+                java.sql.Timestamp.from(endsAt),
+                java.sql.Timestamp.from(startsAt)
+            );
+            int availRental = (totalUsable != null ? totalUsable : 0) - (overlappingQty != null ? overlappingQty : 0);
+            if (availRental > 0) {
+                return false;
+            }
+            if (!variant.supportsSale()) {
+                return true;
+            }
+        }
+        if (variant.supportsSale()) {
+            Integer availSale = jdbcTemplate.queryForObject(
+                "SELECT COALESCE(SUM(quantity_on_hand - quantity_reserved), 0) FROM sale_stock WHERE shop_id = ? AND variant_id = ?",
+                Integer.class,
+                shopId,
+                variant.variantId()
+            );
+            return availSale == null || availSale <= 0;
+        }
+        return false;
     }
 
     private void enforceIpRateLimit(String clientIp, Instant now) {

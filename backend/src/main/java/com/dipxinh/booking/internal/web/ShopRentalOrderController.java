@@ -27,10 +27,13 @@ public class ShopRentalOrderController {
         @PathVariable UUID shopId,
         @AuthenticationPrincipal AuthenticatedUser principal,
         @RequestParam(required = false) String status,
-        @RequestParam(required = false) String search
+        @RequestParam(required = false) String search,
+        @RequestParam(required = false) UUID customerId,
+        @RequestParam(required = false) Integer page,
+        @RequestParam(required = false) Integer size
     ) {
         return ResponseEntity.ok(
-            rentalBookingService.listShopOrders(shopId, principal.userId(), status, search)
+            rentalBookingService.listShopOrders(shopId, principal.userId(), status, search, customerId, page, size)
         );
     }
 
@@ -118,6 +121,18 @@ public class ShopRentalOrderController {
         );
     }
 
+    @PostMapping("/rental-orders/{orderId}/reject-transfer")
+    public ResponseEntity<RentalOrderResponse> rejectTransfer(
+        @PathVariable UUID shopId,
+        @PathVariable UUID orderId,
+        @AuthenticationPrincipal AuthenticatedUser principal,
+        @Valid @RequestBody(required = false) RejectTransferRequest request
+    ) {
+        return ResponseEntity.ok(
+            rentalBookingService.rejectTransfer(shopId, orderId, principal.userId(), request != null ? request.reason() : null)
+        );
+    }
+
     @GetMapping("/customers")
     public ResponseEntity<List<CustomerSummaryResponse>> searchCustomers(
         @PathVariable UUID shopId,
@@ -126,6 +141,18 @@ public class ShopRentalOrderController {
     ) {
         return ResponseEntity.ok(
             rentalBookingService.searchCustomers(shopId, principal.userId(), q)
+        );
+    }
+
+    @PutMapping("/customers/{customerId}")
+    public ResponseEntity<CustomerSummaryResponse> updateCustomer(
+        @PathVariable UUID shopId,
+        @PathVariable UUID customerId,
+        @AuthenticationPrincipal AuthenticatedUser principal,
+        @Valid @RequestBody UpdateCustomerRequest request
+    ) {
+        return ResponseEntity.ok(
+            rentalBookingService.updateCustomerProfile(shopId, customerId, principal.userId(), request)
         );
     }
 }

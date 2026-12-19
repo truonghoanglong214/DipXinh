@@ -29,11 +29,13 @@ import com.dipxinh.shared.exception.ForbiddenException;
 import com.dipxinh.shared.exception.ResourceNotFoundException;
 import com.dipxinh.shared.exception.TooManyRequestsException;
 import com.dipxinh.shared.util.BankAccountUtils;
+import com.dipxinh.shared.util.HtmlEscapeUtils;
 import com.dipxinh.shared.util.PhoneNormalizer;
 import com.dipxinh.shared.util.SlidingWindowIpRateLimiter;
 import com.dipxinh.shared.util.TrackingTokenUtils;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.core.type.TypeReference;
@@ -93,6 +95,7 @@ public class RentalBookingService {
     private final SpringDataRentalOrderRepository orderRepo;
     private final SpringDataRentalOrderItemRepository itemRepo;
     private final SpringDataOrderIdempotencyKeyRepository idempotencyRepo;
+    private final JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
     private final Clock clock;
     private final String publicUrl;
@@ -110,6 +113,7 @@ public class RentalBookingService {
         SpringDataRentalOrderRepository orderRepo,
         SpringDataRentalOrderItemRepository itemRepo,
         SpringDataOrderIdempotencyKeyRepository idempotencyRepo,
+        JdbcTemplate jdbcTemplate,
         ObjectMapper objectMapper,
         Clock clock,
         @Value("${app.public-url:http://localhost:5173}") String publicUrl
@@ -126,6 +130,7 @@ public class RentalBookingService {
         this.orderRepo = orderRepo;
         this.itemRepo = itemRepo;
         this.idempotencyRepo = idempotencyRepo;
+        this.jdbcTemplate = jdbcTemplate;
         this.objectMapper = objectMapper;
         this.clock = clock;
         this.publicUrl = publicUrl != null ? publicUrl.replaceAll("/+$", "") : "http://localhost:5173";
@@ -253,7 +258,7 @@ public class RentalBookingService {
         CreateWalkInRentalOrderRequest request,
         String idempotencyKey
     ) {
-        tenantGuard.requireRole(shopId, actorUserId, ShopRoleCode.STAFF);
+        tenantGuard.requireActiveSubscriptionForCreate(shopId, actorUserId, ShopRoleCode.STAFF);
 
         ShopDirectory.ShopOperationalInfo shop = loadShopOperationalInfo(shopId);
         Optional<RentalOrderResponse> replay = findIdempotentOrder(shopId, "CREATE_WALK_IN", idempotencyKey, actorUserId, null, shop);
@@ -436,6 +441,39 @@ public class RentalBookingService {
         return toResponse(saved, customer, shop);
     }
 
+    private void recordAuditLog(
+        UUID shopId,
+        UUID actorUserId,
+        String action,
+        String aggregateType,
+        UUID aggregateId,
+        Map<String, Object> beforeData,
+        Map<String, Object> afterData
+    ) {
+        try {
+            String beforeJson = beforeData != null ? objectMapper.writeValueAsString(beforeData) : null;
+            String afterJson = afterData != null ? objectMapper.writeValueAsString(afterData) : null;
+            jdbcTemplate.update(
+                """
+                INSERT INTO audit_logs (
+                    shop_id, actor_user_id, action, aggregate_type, aggregate_id,
+                    before_data, after_data, occurred_at
+                )
+                VALUES (?, ?, ?, ?, ?, CAST(? AS jsonb), CAST(? AS jsonb), now())
+                """,
+                shopId,
+                actorUserId,
+                action,
+                aggregateType,
+                aggregateId,
+                beforeJson,
+                afterJson
+            );
+        } catch (Exception ignored) {
+            // Audit log serialization fallback
+        }
+    }
+
     private void verifyPublicOrderAccess(
         RentalOrderEntity order,
         CustomerProfileEntity customer,
@@ -590,7 +628,7 @@ public class RentalBookingService {
         ReturnAndSettleRequest request,
         String idempotencyKey
     ) {
-        tenantGuard.requireRole(shopId, actorUserId, ShopRoleCode.STAFF);
+        ShopRoleCode actorRole = tenantGuard.requireRoleAllowingSuspendedSettlement(shopId, actorUserId, ShopRoleCode.STAFF);
         ShopDirectory.ShopOperationalInfo shop = loadShopOperationalInfo(shopId);
 
         Optional<RentalOrderResponse> replay = findIdempotentOrder(shopId, "RETURN_SETTLE", idempotencyKey, actorUserId, orderId, shop);
@@ -606,15 +644,31 @@ public class RentalBookingService {
         List<RentalOrderItemEntity> items = itemRepo.findAllByShopIdAndOrderId(shopId, orderId);
         Instant now = Instant.now(clock);
 
+        BigDecimal suggestedLateFee = calculateSuggestedLateFee(order, items, shop.lateReturnGraceMinutes(), now);
         BigDecimal lateFee = request != null && request.lateFee() != null
             ? request.lateFee().setScale(2, RoundingMode.HALF_UP)
-            : calculateSuggestedLateFee(order, items, shop.lateReturnGraceMinutes(), now);
+            : suggestedLateFee;
         BigDecimal damageFee = request != null && request.damageFee() != null
             ? request.damageFee().setScale(2, RoundingMode.HALF_UP)
             : BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
 
         if (lateFee.compareTo(BigDecimal.ZERO) < 0 || damageFee.compareTo(BigDecimal.ZERO) < 0) {
             throw new BusinessRuleException("INVALID_FEE", "Phí trễ hạn và phí hư hỏng không được âm");
+        }
+
+        if (lateFee.compareTo(suggestedLateFee) < 0) {
+            if (!actorRole.hasAtLeast(ShopRoleCode.MANAGER)) {
+                throw new ForbiddenException("MANAGER_REQUIRED", "Chỉ Quản lý hoặc Chủ cửa hàng mới được miễn hoặc giảm phí trả trễ");
+            }
+            recordAuditLog(
+                shopId,
+                actorUserId,
+                "RENTAL_WAIVE_LATE_FEE",
+                "RENTAL_ORDER",
+                orderId,
+                Map.of("suggestedLateFee", suggestedLateFee.toPlainString()),
+                Map.of("lateFee", lateFee.toPlainString())
+            );
         }
 
         BigDecimal totalPenalty = lateFee.add(damageFee);
@@ -653,6 +707,9 @@ public class RentalBookingService {
         }
 
         String method = request != null ? request.refundMethod() : "CASH";
+        String extraChargeMethod = request != null && request.extraChargeMethod() != null && !request.extraChargeMethod().isBlank()
+            ? request.extraChargeMethod()
+            : "CASH";
         String txKey = effectiveKey(idempotencyKey, orderId, "RETURN_SETTLE");
 
         rentalFinanceApi.recordReturnSettlement(
@@ -663,6 +720,7 @@ public class RentalBookingService {
             depositRefunded,
             extraChargeCollected,
             method,
+            extraChargeMethod,
             actorUserId,
             txKey
         );
@@ -683,7 +741,7 @@ public class RentalBookingService {
 
     @Transactional
     public RentalOrderResponse releaseBufferEarly(UUID shopId, UUID orderId, UUID actorUserId) {
-        tenantGuard.requireRole(shopId, actorUserId, ShopRoleCode.STAFF);
+        tenantGuard.requireRoleAllowingSuspendedSettlement(shopId, actorUserId, ShopRoleCode.STAFF);
         ShopDirectory.ShopOperationalInfo shop = loadShopOperationalInfo(shopId);
         RentalOrderEntity order = lockOrderForShop(shopId, orderId);
 
@@ -706,7 +764,7 @@ public class RentalBookingService {
 
     @Transactional
     public RentalOrderResponse cancelOrder(UUID shopId, UUID orderId, UUID actorUserId, CancelOrderRequest request) {
-        ShopRoleCode actorRole = tenantGuard.requireRole(shopId, actorUserId, ShopRoleCode.STAFF);
+        ShopRoleCode actorRole = tenantGuard.requireRoleAllowingSuspendedSettlement(shopId, actorUserId, ShopRoleCode.STAFF);
         ShopDirectory.ShopOperationalInfo shop = loadShopOperationalInfo(shopId);
         RentalOrderEntity order = lockOrderForShop(shopId, orderId);
 
@@ -715,6 +773,9 @@ public class RentalBookingService {
         }
         if (order.getStatus() != RentalOrderStatus.PENDING_PAYMENT && order.getStatus() != RentalOrderStatus.CONFIRMED) {
             throw new BusinessRuleException("INVALID_ORDER_STATE", "Không thể hủy đơn đã giao đồ hoặc đã hoàn tất");
+        }
+        if (order.getStatus() == RentalOrderStatus.CONFIRMED && !actorRole.hasAtLeast(ShopRoleCode.MANAGER)) {
+            throw new ForbiddenException("MANAGER_REQUIRED", "Chỉ Quản lý hoặc Chủ cửa hàng mới được hủy đơn thuê đã xác nhận cọc");
         }
 
         Instant now = Instant.now(clock);
@@ -742,12 +803,80 @@ public class RentalBookingService {
         String reason = request != null && request.reason() != null ? request.reason().trim() : null;
         order.cancel(reason, now);
         RentalOrderEntity saved = orderRepo.save(order);
-        return toResponse(saved, loadCustomer(saved.getCustomerId()), shop);
+        CustomerProfileEntity customer = loadCustomer(saved.getCustomerId());
+        String refundNotice = shouldRefund
+            ? " Tiền cọc " + saved.getAdvancePaid().toPlainString() + " đ đã được ghi nhận hoàn lại."
+            : (saved.getAdvancePaid().compareTo(BigDecimal.ZERO) > 0
+                ? " Tiền cọc giữ lịch không được hoàn theo quy định hủy đơn."
+                : "");
+        enqueueCustomerEmail(
+            shopId,
+            "RENTAL_CANCELLED",
+            saved.getId(),
+            customer,
+            "[" + shop.name() + "] Hủy đơn thuê #" + saved.getPublicCode(),
+            "Đơn thuê #" + saved.getPublicCode() + " đã bị hủy."
+                + (reason != null && !reason.isBlank() ? " Lý do: " + reason + "." : "")
+                + refundNotice
+        );
+        return toResponse(saved, customer, shop);
+    }
+
+    @Transactional
+    public RentalOrderResponse rejectTransfer(UUID shopId, UUID orderId, UUID actorUserId, String reason) {
+        tenantGuard.requireRoleAllowingSuspendedSettlement(shopId, actorUserId, ShopRoleCode.STAFF);
+        ShopDirectory.ShopOperationalInfo shop = loadShopOperationalInfo(shopId);
+        RentalOrderEntity order = lockOrderForShop(shopId, orderId);
+
+        if (order.getStatus() != RentalOrderStatus.PENDING_PAYMENT) {
+            throw new BusinessRuleException("INVALID_ORDER_STATE", "Chỉ có thể từ chối chứng từ khi đơn đang chờ thanh toán cọc.");
+        }
+
+        String finalReason = reason != null && !reason.isBlank()
+            ? reason.trim()
+            : "Chứng từ chuyển khoản chưa hợp lệ hoặc chưa nhận được tiền";
+        Instant now = Instant.now(clock);
+        order.cancel(finalReason, now);
+        RentalOrderEntity saved = orderRepo.save(order);
+
+        recordAuditLog(
+            shopId,
+            actorUserId,
+            "RENTAL_REJECT_TRANSFER",
+            "RENTAL_ORDER",
+            orderId,
+            Map.of("status", "PENDING_PAYMENT"),
+            Map.of("status", "CANCELLED", "reason", finalReason)
+        );
+
+        CustomerProfileEntity customer = loadCustomer(saved.getCustomerId());
+        enqueueCustomerEmail(
+            shopId,
+            "RENTAL_TRANSFER_REJECTED",
+            saved.getId(),
+            customer,
+            "[" + shop.name() + "] Chứng từ chuyển khoản đơn #" + saved.getPublicCode() + " chưa được xác nhận",
+            "Đơn thuê #" + saved.getPublicCode() + " đã bị hủy do chứng từ chuyển khoản chưa hợp lệ. Lý do: " + finalReason + "."
+        );
+        return toResponse(saved, customer, shop);
     }
 
     @Transactional(readOnly = true)
     public List<RentalOrderResponse> listShopOrders(UUID shopId, UUID actorUserId, String statusFilter, String search) {
-        tenantGuard.requireRole(shopId, actorUserId, ShopRoleCode.STAFF);
+        return listShopOrders(shopId, actorUserId, statusFilter, search, null, null, null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<RentalOrderResponse> listShopOrders(
+        UUID shopId,
+        UUID actorUserId,
+        String statusFilter,
+        String search,
+        UUID customerId,
+        Integer page,
+        Integer size
+    ) {
+        tenantGuard.requireRoleAllowingSuspendedSettlement(shopId, actorUserId, ShopRoleCode.STAFF);
         ShopDirectory.ShopOperationalInfo shop = loadShopOperationalInfo(shopId);
 
         List<RentalOrderEntity> orders;
@@ -757,13 +886,26 @@ public class RentalBookingService {
         } else {
             orders = orderRepo.findAllByShopIdOrderByCreatedAtDesc(shopId);
         }
+        if (customerId != null) {
+            orders = orders.stream().filter(o -> customerId.equals(o.getCustomerId())).toList();
+        }
 
-        return mapOrdersWithRelations(orders, shop, search);
+        List<RentalOrderResponse> mapped = mapOrdersWithRelations(orders, shop, search);
+        if (page != null || size != null) {
+            int safePage = page != null ? Math.max(0, page) : 0;
+            int safeSize = size != null ? Math.max(1, Math.min(size, 200)) : 50;
+            int fromIdx = safePage * safeSize;
+            if (fromIdx >= mapped.size()) {
+                return List.of();
+            }
+            return mapped.subList(fromIdx, Math.min(fromIdx + safeSize, mapped.size()));
+        }
+        return mapped;
     }
 
     @Transactional(readOnly = true)
     public RentalOrderResponse getShopOrderDetail(UUID shopId, UUID orderId, UUID actorUserId) {
-        tenantGuard.requireRole(shopId, actorUserId, ShopRoleCode.STAFF);
+        tenantGuard.requireRoleAllowingSuspendedSettlement(shopId, actorUserId, ShopRoleCode.STAFF);
         ShopDirectory.ShopOperationalInfo shop = loadShopOperationalInfo(shopId);
         RentalOrderEntity order = orderRepo.findByShopIdAndId(shopId, orderId)
             .orElseThrow(() -> new ResourceNotFoundException("ORDER_NOT_FOUND", "Không tìm thấy đơn thuê"));
@@ -817,11 +959,77 @@ public class RentalBookingService {
 
     @Transactional(readOnly = true)
     public List<CustomerSummaryResponse> searchCustomers(UUID shopId, UUID actorUserId, String query) {
-        tenantGuard.requireRole(shopId, actorUserId, ShopRoleCode.STAFF);
+        tenantGuard.requireRoleAllowingSuspendedSettlement(shopId, actorUserId, ShopRoleCode.STAFF);
         String q = query != null ? query.trim() : "";
         return customerRepo.searchByShopId(shopId, q).stream()
-            .map(c -> new CustomerSummaryResponse(c.getId(), c.getUserId(), c.getContactName(), c.getContactPhone(), c.getContactEmail()))
+            .map(this::toCustomerSummary)
             .toList();
+    }
+
+    @Transactional
+    public CustomerSummaryResponse updateCustomerProfile(
+        UUID shopId,
+        UUID customerId,
+        UUID actorUserId,
+        UpdateCustomerRequest request
+    ) {
+        tenantGuard.requireRoleAllowingSuspendedSettlement(shopId, actorUserId, ShopRoleCode.STAFF);
+        if (!PhoneNormalizer.isValidVnPhone(request.contactPhone())) {
+            throw new BusinessRuleException("INVALID_PHONE_NUMBER", "Số điện thoại không hợp lệ.");
+        }
+        String riskFlag = normalizeRiskFlag(request.riskFlag());
+        String measurements = request.measurements() != null && !request.measurements().isBlank()
+            ? validateMeasurementsJson(request.measurements())
+            : null;
+
+        CustomerProfileEntity customer = customerRepo.findById(customerId)
+            .filter(c -> shopId.equals(c.getShopId()))
+            .orElseThrow(() -> new ResourceNotFoundException("CUSTOMER_NOT_FOUND", "Không tìm thấy hồ sơ khách hàng"));
+
+        customer.updateCrmProfile(
+            request.contactName(),
+            request.contactPhone(),
+            request.contactEmail(),
+            measurements,
+            request.crmNotes(),
+            riskFlag,
+            Instant.now(clock)
+        );
+        CustomerProfileEntity saved = customerRepo.save(customer);
+        return toCustomerSummary(saved);
+    }
+
+    private CustomerSummaryResponse toCustomerSummary(CustomerProfileEntity c) {
+        return new CustomerSummaryResponse(
+            c.getId(),
+            c.getUserId(),
+            c.getContactName(),
+            c.getContactPhone(),
+            c.getContactEmail(),
+            c.getMeasurements(),
+            c.getCrmNotes(),
+            c.getRiskFlag()
+        );
+    }
+
+    private String normalizeRiskFlag(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "NONE";
+        }
+        String normalized = raw.trim().toUpperCase(Locale.ROOT);
+        if (!Set.of("NONE", "VIP", "WATCHLIST", "BLACKLIST").contains(normalized)) {
+            throw new BusinessRuleException("INVALID_RISK_FLAG", "Nhãn khách hàng chỉ hỗ trợ NONE, VIP, WATCHLIST hoặc BLACKLIST.");
+        }
+        return normalized;
+    }
+
+    private String validateMeasurementsJson(String raw) {
+        try {
+            objectMapper.readTree(raw);
+            return raw;
+        } catch (Exception ex) {
+            throw new BusinessRuleException("INVALID_JSON", "Số đo phải là chuỗi JSON hợp lệ.");
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -1045,7 +1253,7 @@ public class RentalBookingService {
         if (customer == null || customer.getContactEmail() == null || customer.getContactEmail().isBlank()) {
             return;
         }
-        String html = "<p>Xin chào <strong>" + customer.getContactName() + "</strong>,</p><p>" + bodyText + "</p>";
+        String html = "<p>Xin chào <strong>" + HtmlEscapeUtils.escapeHtml(customer.getContactName()) + "</strong>,</p><p>" + HtmlEscapeUtils.escapeHtml(bodyText) + "</p>";
         emailOutboxApi.enqueueEmail(shopId, eventType, orderId, customer.getContactEmail(), subject, html, bodyText);
     }
 
@@ -1177,9 +1385,12 @@ public class RentalBookingService {
         Map<UUID, CustomerProfileEntity> customerById = customerRepo.findAllById(customerIds).stream()
             .collect(Collectors.toMap(CustomerProfileEntity::getId, c -> c));
 
-        Map<UUID, List<RentalOrderItemEntity>> itemsByOrder = itemRepo.findAllByOrderIdIn(
-            orders.stream().map(RentalOrderEntity::getId).toList()
-        ).stream().collect(Collectors.groupingBy(RentalOrderItemEntity::getOrderId));
+        List<UUID> orderIds = orders.stream().map(RentalOrderEntity::getId).toList();
+        Map<UUID, List<RentalOrderItemEntity>> itemsByOrder = itemRepo.findAllByOrderIdIn(orderIds)
+            .stream().collect(Collectors.groupingBy(RentalOrderItemEntity::getOrderId));
+
+        Map<UUID, Map<UUID, List<RentalStockApi.AssignedUnitInfo>>> assignedByOrder =
+            rentalStockApi.findAssignedUnitsByOrders(shop.id(), orderIds);
 
         String q = search != null ? search.trim().toLowerCase(Locale.ROOT) : "";
         Instant now = Instant.now(clock);
@@ -1202,7 +1413,8 @@ public class RentalBookingService {
                 itemsByOrder.getOrDefault(o.getId(), List.of()),
                 shop,
                 now,
-                null
+                null,
+                assignedByOrder.getOrDefault(o.getId(), Map.of())
             ))
             .toList();
     }
@@ -1233,6 +1445,18 @@ public class RentalBookingService {
         Instant now,
         String trackingToken
     ) {
+        return buildResponse(order, customer, items, shop, now, trackingToken, null);
+    }
+
+    private RentalOrderResponse buildResponse(
+        RentalOrderEntity order,
+        CustomerProfileEntity customer,
+        List<RentalOrderItemEntity> items,
+        ShopDirectory.ShopOperationalInfo shop,
+        Instant now,
+        String trackingToken,
+        Map<UUID, List<RentalStockApi.AssignedUnitInfo>> assignedByItemOverride
+    ) {
         int graceMinutes = shop != null ? shop.lateReturnGraceMinutes() : 60;
         BigDecimal suggestedLateFee = switch (order.getStatus()) {
             case IN_PROGRESS -> calculateSuggestedLateFee(order, items, graceMinutes, now);
@@ -1243,17 +1467,12 @@ public class RentalBookingService {
         };
 
         CustomerSummaryResponse customerDto = customer != null
-            ? new CustomerSummaryResponse(
-                customer.getId(),
-                customer.getUserId(),
-                customer.getContactName(),
-                customer.getContactPhone(),
-                customer.getContactEmail()
-            )
+            ? toCustomerSummary(customer)
             : null;
 
-        Map<UUID, List<RentalStockApi.AssignedUnitInfo>> assignedByItem =
-            rentalStockApi.findAssignedUnitsByOrder(order.getShopId(), order.getId());
+        Map<UUID, List<RentalStockApi.AssignedUnitInfo>> assignedByItem = assignedByItemOverride != null
+            ? assignedByItemOverride
+            : rentalStockApi.findAssignedUnitsByOrder(order.getShopId(), order.getId());
 
         List<RentalOrderResponse.OrderItemResponse> itemDtos = items.stream()
             .map(i -> new RentalOrderResponse.OrderItemResponse(

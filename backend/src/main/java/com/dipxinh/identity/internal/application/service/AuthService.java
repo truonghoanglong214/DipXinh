@@ -19,6 +19,7 @@ import com.dipxinh.shared.exception.BusinessRuleException;
 import com.dipxinh.shared.exception.ForbiddenException;
 import com.dipxinh.shared.exception.ResourceNotFoundException;
 import com.dipxinh.shared.exception.TooManyRequestsException;
+import com.dipxinh.shared.util.SlidingWindowIpRateLimiter;
 import org.slf4j.LoggerFactory;
 import org.slf4j.Logger;
 import org.springframework.beans.factory.annotation.Value;
@@ -30,6 +31,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -61,6 +63,12 @@ public class AuthService {
     private final Set<String> platformAdminEmails;
     private final String publicUrl;
     private final boolean requireEmailVerification;
+    private final SlidingWindowIpRateLimiter passwordResetEmailCooldown =
+        new SlidingWindowIpRateLimiter(1, Duration.ofSeconds(60));
+    private final SlidingWindowIpRateLimiter passwordResetIpLimiter =
+        new SlidingWindowIpRateLimiter(10, Duration.ofMinutes(10));
+    private final SlidingWindowIpRateLimiter loginIpLimiter;
+    private final SlidingWindowIpRateLimiter registerIpLimiter;
     private static final Logger log = LoggerFactory.getLogger(AuthService.class);
 
     public AuthService(
@@ -77,7 +85,8 @@ public class AuthService {
         @Value("${app.security.platform-admin-emails:admin@dipxinh.vn}") List<String> platformAdminEmails,
         @Value("${app.security.bootstrap-admin.email:}") String bootstrapAdminEmail,
         @Value("${app.public-url:http://localhost:5173}") String publicUrl,
-        @Value("${app.mail.require-email-verification:true}") boolean requireEmailVerification
+        @Value("${app.mail.require-email-verification:true}") boolean requireEmailVerification,
+        @Value("${app.security.rate-limit.auth-per-ip-10m:20}") int authPerIp10m
     ) {
         this.appUserRepository = appUserRepository;
         this.authSessionRepository = authSessionRepository;
@@ -91,6 +100,9 @@ public class AuthService {
         this.absoluteDays = absoluteDays;
         this.publicUrl = publicUrl != null ? publicUrl.replaceAll("/+$", "") : "http://localhost:5173";
         this.requireEmailVerification = requireEmailVerification;
+        int effectiveAuthLimit = Math.max(1, authPerIp10m);
+        this.loginIpLimiter = new SlidingWindowIpRateLimiter(effectiveAuthLimit, Duration.ofMinutes(10));
+        this.registerIpLimiter = new SlidingWindowIpRateLimiter(effectiveAuthLimit, Duration.ofMinutes(10));
         Set<String> admins = platformAdminEmails.stream()
             .filter(email -> email != null && !email.isBlank())
             .map(email -> email.trim().toLowerCase(Locale.ROOT))
@@ -137,8 +149,21 @@ public class AuthService {
     }
 
     @Transactional
-    public AppUser register(String email, String rawPassword, String displayName, String redirect)
+    public AppUser register(String email, String rawPassword, String displayName, String redirect) {
+        return register(email, rawPassword, displayName, redirect, null);
+    }
+
+    @Transactional
+    public AppUser register(String email, String rawPassword, String displayName, String redirect, String clientIp)
     {
+        if (clientIp != null && !clientIp.isBlank()) {
+            registerIpLimiter.enforce(
+                clientIp,
+                Instant.now(clock),
+                "TOO_MANY_REGISTER_ATTEMPTS",
+                "Bạn thao tác đăng ký quá nhanh, vui lòng thử lại sau ít phút."
+            );
+        }
         if(email == null || email.isBlank() || rawPassword == null || rawPassword.isBlank())
         {
             throw new InvalidCredentialsException();
@@ -278,8 +303,21 @@ public class AuthService {
 
     @Transactional
     public LoginResult login(String email, String rawPassword, String clientLabel) {
-        AppUser user = authenticate(email, rawPassword);
+        return login(email, rawPassword, clientLabel, null);
+    }
+
+    @Transactional
+    public LoginResult login(String email, String rawPassword, String clientLabel, String clientIp) {
         Instant now = Instant.now(clock);
+        if (clientIp != null && !clientIp.isBlank()) {
+            loginIpLimiter.enforce(
+                clientIp,
+                now,
+                "TOO_MANY_LOGIN_ATTEMPTS",
+                "Quá nhiều lần đăng nhập từ địa chỉ này, vui lòng thử lại sau ít phút."
+            );
+        }
+        AppUser user = authenticate(email, rawPassword);
         Instant absoluteExpiry = now.plus(absoluteDays, ChronoUnit.DAYS);
         Instant refreshExpiry = now.plus(idleDays, ChronoUnit.DAYS);
 
@@ -548,15 +586,34 @@ public class AuthService {
 
     @Transactional
     public void requestPasswordReset(String email) {
+        requestPasswordReset(email, null);
+    }
+
+    @Transactional
+    public void requestPasswordReset(String email, String clientIp) {
         if (email == null || email.isBlank()) {
             return;
         }
+        Instant now = Instant.now(clock);
+        if (clientIp != null && !clientIp.isBlank()) {
+            passwordResetIpLimiter.enforce(
+                clientIp,
+                now,
+                "TOO_MANY_PASSWORD_RESET_REQUESTS",
+                "Bạn yêu cầu đặt lại mật khẩu quá nhiều lần, vui lòng thử lại sau ít phút."
+            );
+        }
         String normalizedEmail = email.trim().toLowerCase(Locale.ROOT);
+        passwordResetEmailCooldown.enforce(
+            normalizedEmail,
+            now,
+            "PASSWORD_RESET_TOO_FAST",
+            "Vui lòng đợi ít nhất 60 giây trước khi gửi lại yêu cầu đặt lại mật khẩu."
+        );
         appUserRepository.findByEmail(normalizedEmail).ifPresent(user -> {
             if (!user.canLogin()) {
                 return;
             }
-            Instant now = Instant.now(clock);
             actionTokenRepository.invalidateUnusedByUserIdAndType(user.getId(), TOKEN_TYPE_PASSWORD_RESET, now);
             String rawToken = TokenHashUtils.generateRandomOpaqueToken();
             String tokenHash = TokenHashUtils.hashSha256(rawToken);

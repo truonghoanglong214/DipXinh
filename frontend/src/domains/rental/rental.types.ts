@@ -27,6 +27,18 @@ export interface CustomerSummaryDto {
   contactName: string;
   contactPhone?: string | null;
   contactEmail?: string | null;
+  measurements?: string | null;
+  crmNotes?: string | null;
+  riskFlag?: 'NONE' | 'VIP' | 'WATCHLIST' | 'BLACKLIST' | string | null;
+}
+
+export interface UpdateCustomerPayload {
+  contactName: string;
+  contactPhone: string;
+  contactEmail?: string;
+  measurements?: string;
+  crmNotes?: string;
+  riskFlag?: string;
 }
 
 export interface AssignedUnitDto {
@@ -57,7 +69,10 @@ export interface RentalOrderItemDto {
 export interface RentalOrderDto {
   id: string;
   shopId: string;
+  shopName?: string | null;
+  shopSlug?: string | null;
   publicCode: string;
+  trackingToken?: string | null;
   status: RentalOrderStatus;
   holdStage: RentalHoldStage;
   channel: OrderChannel;
@@ -124,6 +139,7 @@ export interface StorefrontOrderPayload {
   returnMethod?: 'IN_STORE' | 'LOCAL_COLLECTION';
   deliveryAddress?: string;
   alterationNote?: string;
+  acceptedTerms?: boolean;
   items: Array<{ variantId: string; quantity: number }>;
 }
 
@@ -148,6 +164,7 @@ export interface ReturnAndSettlePayload {
   damageFee?: number;
   settlementNote?: string;
   refundMethod?: 'CASH' | 'BANK_TRANSFER';
+  extraChargeMethod?: 'CASH' | 'BANK_TRANSFER';
   accessoriesChecklist?: AccessoryCheckItem[];
   unitOutcomes?: Array<{
     rentalUnitId: string;
@@ -204,6 +221,7 @@ export interface FittingAppointmentDto {
     variantSku?: string | null;
     sizeLabel?: string | null;
     colorLabel?: string | null;
+    hasAvailabilityConflict?: boolean;
   }>;
 }
 

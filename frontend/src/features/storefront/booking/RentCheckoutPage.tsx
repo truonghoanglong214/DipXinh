@@ -1,10 +1,21 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useOutletContext } from 'react-router-dom';
-import { ArrowLeft, CheckCircle2, Clock, Copy, ShieldCheck } from 'lucide-react';
+import { Link, useOutletContext, useSearchParams } from 'react-router-dom';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  CheckCircle2,
+  Clock,
+  Copy,
+  ExternalLink,
+  ShieldCheck,
+  UserPlus,
+} from 'lucide-react';
 import { useAuth } from '@/domains/auth';
 import {
   bookingApi,
   generateIdempotencyKey,
+  rentalCartStore,
+  type RentalCartItem,
   type RentalOrderDto,
 } from '@/domains/rental';
 import type { Shop } from '@/domains/tenant';
@@ -14,9 +25,9 @@ import {
   Button,
   Card,
   CardContent,
+  Checkbox,
   FormField,
   Input,
-  LoadingState,
   Select,
   Textarea,
   useToast,
@@ -24,7 +35,11 @@ import {
 import { formatCountdownMs, formatDateTimeVi, formatVnd } from '@/shared/utils';
 import { RENT_DRAFT_STORAGE_KEY, type RentCheckoutDraft } from '../catalog/RentVsBuyPanel';
 
-function parseBankInfo(raw?: string | null): { bankName?: string; accountNumber?: string; accountName?: string } {
+function parseBankInfo(raw?: string | null): {
+  bankName?: string;
+  accountNumber?: string;
+  accountName?: string;
+} {
   if (!raw) return {};
   try {
     const parsed = JSON.parse(raw);
@@ -36,9 +51,11 @@ function parseBankInfo(raw?: string | null): { bankName?: string; accountNumber?
 
 export const RentCheckoutPage: React.FC = () => {
   const { shop } = useOutletContext<{ shop: Shop }>();
-  const navigate = useNavigate();
-  const { user, isAuthenticated, isLoading: isAuthLoading } = useAuth();
+  const [searchParams] = useSearchParams();
+  const { user, isAuthenticated } = useAuth();
   const { toast } = useToast();
+
+  const sourceCart = searchParams.get('source') === 'cart';
 
   const [rawDraft] = useState<RentCheckoutDraft | null>(() => {
     try {
@@ -49,14 +66,42 @@ export const RentCheckoutPage: React.FC = () => {
     }
   });
   const draft = rawDraft && rawDraft.shopSlug === shop.slug ? rawDraft : null;
+  const [cartState] = useState(() => rentalCartStore.getState(shop.slug));
+
+  const activeItems = useMemo<RentalCartItem[]>(() => {
+    if (sourceCart && cartState && cartState.items.length > 0) {
+      return cartState.items;
+    }
+    if (!sourceCart && draft) {
+      return [
+        {
+          variantId: draft.variantId,
+          productId: draft.productId,
+          productTitle: draft.productTitle,
+          variantLabel: draft.variantLabel,
+          imageUrl: draft.imageUrl,
+          quantity: draft.quantity,
+          pickupAt: draft.pickupAt,
+          returnDueAt: draft.returnDueAt,
+          rentalDays: draft.rentalDays,
+          unitRentalAmount: draft.unitRentalAmount,
+          depositPerUnit: draft.depositPerUnit,
+        },
+      ];
+    }
+    return cartState?.items ?? [];
+  }, [cartState, draft, sourceCart]);
+
   const [idempotencyKey] = useState(() => generateIdempotencyKey('sf-rent'));
 
   const [customerName, setCustomerName] = useState(() => user?.displayName || '');
   const [customerPhone, setCustomerPhone] = useState('');
   const [customerEmail, setCustomerEmail] = useState(() => user?.email || '');
   const [pickupMethod, setPickupMethod] = useState<'IN_STORE' | 'LOCAL_DELIVERY'>('IN_STORE');
+  const [returnMethod, setReturnMethod] = useState<'IN_STORE' | 'LOCAL_COLLECTION'>('IN_STORE');
   const [deliveryAddress, setDeliveryAddress] = useState('');
   const [alterationNote, setAlterationNote] = useState('');
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
 
   const [createdOrder, setCreatedOrder] = useState<RentalOrderDto | null>(null);
   const [transferProofRef, setTransferProofRef] = useState('');
@@ -72,14 +117,6 @@ export const RentCheckoutPage: React.FC = () => {
   }, [user]);
 
   useEffect(() => {
-    if (!isAuthLoading && !isAuthenticated && draft) {
-      navigate(`/login?redirect=${encodeURIComponent(`/shop/${shop.slug}/checkout/rent`)}`, {
-        replace: true,
-      });
-    }
-  }, [draft, isAuthLoading, isAuthenticated, navigate, shop.slug]);
-
-  useEffect(() => {
     if (!createdOrder?.holdExpiresAt || createdOrder.holdStage !== 'AWAITING_TRANSFER') return;
     const target = new Date(createdOrder.holdExpiresAt).getTime();
     const tick = () => {
@@ -90,9 +127,16 @@ export const RentCheckoutPage: React.FC = () => {
     return () => window.clearInterval(timer);
   }, [createdOrder]);
 
+  const isBankBlocked = shop.bankConfigured === false;
+
   const draftSummaryItems = useMemo<MoneySummaryItem[]>(() => {
-    if (!draft) return [];
-    const rentalTotal = draft.unitRentalAmount * draft.quantity;
+    if (activeItems.length === 0) return [];
+    const rentalTotal = activeItems.reduce(
+      (sum, item) => sum + item.unitRentalAmount * item.quantity,
+      0
+    );
+    const totalQty = activeItems.reduce((sum, item) => sum + item.quantity, 0);
+    const rentalDays = activeItems[0]?.rentalDays ?? 1;
     const baseShip = shop.shippingFee ?? 0;
     const shippingPreview =
       pickupMethod === 'LOCAL_DELIVERY'
@@ -101,11 +145,14 @@ export const RentCheckoutPage: React.FC = () => {
           : baseShip
         : 0;
     const advance30 = Math.round((rentalTotal + shippingPreview) * 0.3);
-    const depositTotal = draft.depositPerUnit * draft.quantity;
+    const depositTotal = activeItems.reduce(
+      (sum, item) => sum + item.depositPerUnit * item.quantity,
+      0
+    );
     return [
       {
         id: 'rental',
-        label: `Tiền thuê (${draft.rentalDays} ngày × ${draft.quantity} bộ)`,
+        label: `Tiền thuê (${rentalDays} ngày · ${totalQty} bộ)`,
         amount: rentalTotal,
       },
       ...(pickupMethod === 'LOCAL_DELIVERY'
@@ -133,17 +180,9 @@ export const RentCheckoutPage: React.FC = () => {
         tone: 'muted',
       },
     ];
-  }, [draft, pickupMethod, shop.freeShippingThreshold, shop.shippingFee]);
+  }, [activeItems, pickupMethod, shop.freeShippingThreshold, shop.shippingFee]);
 
-  if (isAuthLoading) {
-    return (
-      <div className="max-w-3xl mx-auto px-4 py-16">
-        <LoadingState message="Đang kiểm tra phiên đăng nhập..." />
-      </div>
-    );
-  }
-
-  if (!draft && !createdOrder) {
+  if (activeItems.length === 0 && !createdOrder) {
     return (
       <div className="max-w-2xl mx-auto px-4 py-16 text-center space-y-4">
         <h1 className="text-xl font-bold text-ink">Chưa có thông tin đơn thuê</h1>
@@ -161,10 +200,18 @@ export const RentCheckoutPage: React.FC = () => {
 
   const handleCreateHold = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!draft) return;
+    if (activeItems.length === 0 || isBankBlocked) return;
     setErrorMsg(null);
     if (!customerName.trim() || !customerPhone.trim()) {
       setErrorMsg('Vui lòng nhập đầy đủ họ tên và số điện thoại.');
+      return;
+    }
+    if (pickupMethod === 'LOCAL_DELIVERY' && !deliveryAddress.trim()) {
+      setErrorMsg('Vui lòng nhập địa chỉ giao hàng.');
+      return;
+    }
+    if (!acceptedTerms) {
+      setErrorMsg('Vui lòng đồng ý với chính sách thuê và tiền cọc trước khi giữ chỗ.');
       return;
     }
 
@@ -176,17 +223,21 @@ export const RentCheckoutPage: React.FC = () => {
           customerName: customerName.trim(),
           customerPhone: customerPhone.trim(),
           customerEmail: customerEmail.trim() || undefined,
-          pickupAt: draft.pickupAt,
-          returnDueAt: draft.returnDueAt,
+          pickupAt: activeItems[0].pickupAt,
+          returnDueAt: activeItems[0].returnDueAt,
           pickupMethod,
-          returnMethod: 'IN_STORE',
+          returnMethod,
           deliveryAddress: pickupMethod === 'LOCAL_DELIVERY' ? deliveryAddress.trim() : undefined,
           alterationNote: alterationNote.trim() || undefined,
-          items: [{ variantId: draft.variantId, quantity: draft.quantity }],
+          acceptedTerms: true,
+          items: activeItems.map((i) => ({ variantId: i.variantId, quantity: i.quantity })),
         },
         idempotencyKey
       );
       setCreatedOrder(order);
+      if (sourceCart || !draft) {
+        rentalCartStore.clear(shop.slug);
+      }
       try {
         window.sessionStorage.removeItem(RENT_DRAFT_STORAGE_KEY);
       } catch {
@@ -201,14 +252,17 @@ export const RentCheckoutPage: React.FC = () => {
   };
 
   const handleReportTransfer = async () => {
-    if (!createdOrder) return;
+    if (!createdOrder || remainingMs <= 0) return;
     setIsSubmitting(true);
     setErrorMsg(null);
     try {
-      const updated = await bookingApi.reportTransfer(
-        createdOrder.id,
-        transferProofRef.trim() || undefined
-      );
+      const updated = isAuthenticated
+        ? await bookingApi.reportTransfer(createdOrder.id, transferProofRef.trim() || undefined)
+        : await bookingApi.reportPublicTransfer(shop.slug, createdOrder.publicCode, {
+            customerPhone: customerPhone.trim() || undefined,
+            trackingToken: createdOrder.trackingToken || undefined,
+            transferProofRef: transferProofRef.trim() || undefined,
+          });
       setCreatedOrder(updated);
       toast.success('Đã ghi nhận báo chuyển khoản');
     } catch (err) {
@@ -225,6 +279,13 @@ export const RentCheckoutPage: React.FC = () => {
   };
 
   const bank = parseBankInfo(createdOrder?.bankAccountInfo);
+  const trackPath = createdOrder
+    ? `/shop/${shop.slug}/track?code=${encodeURIComponent(createdOrder.publicCode)}${
+        createdOrder.trackingToken
+          ? `&token=${encodeURIComponent(createdOrder.trackingToken)}`
+          : ''
+      }`
+    : '';
 
   return (
     <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
@@ -236,7 +297,7 @@ export const RentCheckoutPage: React.FC = () => {
         Quay lại cửa hàng {shop.name}
       </Link>
 
-      {!createdOrder && draft ? (
+      {!createdOrder && activeItems.length > 0 ? (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <Card className="lg:col-span-7">
             <CardContent className="p-5 sm:p-6">
@@ -244,8 +305,34 @@ export const RentCheckoutPage: React.FC = () => {
                 Xác nhận đặt giữ chỗ thuê đồ
               </h1>
               <p className="text-xs text-ink-muted mb-5">
-                Sau khi bấm giữ chỗ, hệ thống khóa tồn kho 15 phút để bạn chuyển khoản đặt cọc 30%.
+                Không cần đăng nhập — điền thông tin liên hệ và giữ chỗ 15 phút để chuyển khoản cọc 30%.
               </p>
+
+              {!isAuthenticated && (
+                <div className="mb-4 p-3 rounded-xl bg-surface-subtle border border-border-default flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="text-ink-muted">
+                    Đã có tài khoản DịpXinh? Đăng nhập để tự điền thông tin & lưu lịch sử đơn.
+                  </span>
+                  <Link
+                    to={`/login?redirect=${encodeURIComponent(
+                      `/shop/${shop.slug}/checkout/rent${sourceCart ? '?source=cart' : ''}`
+                    )}`}
+                    className="font-semibold text-primary hover:underline shrink-0"
+                  >
+                    Đăng nhập ngay
+                  </Link>
+                </div>
+              )}
+
+              {isBankBlocked && (
+                <div className="mb-4 p-3.5 rounded-xl bg-status-warning-soft border border-status-warning-border flex items-start gap-2.5 text-xs text-status-warning-text">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>
+                    Cửa hàng chưa cấu hình tài khoản ngân hàng nhận cọc online. Vui lòng liên hệ hotline{' '}
+                    <strong>{shop.phone || 'của cửa hàng'}</strong> hoặc đặt lịch hẹn thử đồ tại quầy.
+                  </span>
+                </div>
+              )}
 
               <form onSubmit={handleCreateHold} className="space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -254,12 +341,14 @@ export const RentCheckoutPage: React.FC = () => {
                       value={customerName}
                       onChange={(e) => setCustomerName(e.target.value)}
                       autoComplete="name"
+                      placeholder="Nguyễn Thu Trang"
                       required
                     />
                   </FormField>
                   <FormField label="Số điện thoại" required>
                     <Input
                       type="tel"
+                      inputMode="tel"
                       value={customerPhone}
                       onChange={(e) => setCustomerPhone(e.target.value)}
                       autoComplete="tel"
@@ -269,27 +358,46 @@ export const RentCheckoutPage: React.FC = () => {
                   </FormField>
                 </div>
 
-                <FormField label="Email nhận thông báo">
+                <FormField
+                  label="Email nhận mã tra cứu đơn (tùy chọn)"
+                  helperText="Nhận bản sao mã đơn và đường dẫn theo dõi qua email."
+                >
                   <Input
                     type="email"
+                    inputMode="email"
                     value={customerEmail}
                     onChange={(e) => setCustomerEmail(e.target.value)}
                     autoComplete="email"
+                    placeholder="khachhang@example.com"
                   />
                 </FormField>
 
-                <FormField label="Hình thức nhận đồ">
-                  <Select
-                    value={pickupMethod}
-                    onChange={(e) =>
-                      setPickupMethod(e.target.value as 'IN_STORE' | 'LOCAL_DELIVERY')
-                    }
-                    options={[
-                      { value: 'IN_STORE', label: 'Nhận trực tiếp tại cửa hàng (Miễn phí)' },
-                      { value: 'LOCAL_DELIVERY', label: 'Giao tận nơi nội thành' },
-                    ]}
-                  />
-                </FormField>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <FormField label="Hình thức nhận đồ">
+                    <Select
+                      value={pickupMethod}
+                      onChange={(e) =>
+                        setPickupMethod(e.target.value as 'IN_STORE' | 'LOCAL_DELIVERY')
+                      }
+                      options={[
+                        { value: 'IN_STORE', label: 'Nhận trực tiếp tại cửa hàng (Miễn phí)' },
+                        { value: 'LOCAL_DELIVERY', label: 'Giao tận nơi nội thành' },
+                      ]}
+                    />
+                  </FormField>
+                  <FormField label="Hình thức trả đồ">
+                    <Select
+                      value={returnMethod}
+                      onChange={(e) =>
+                        setReturnMethod(e.target.value as 'IN_STORE' | 'LOCAL_COLLECTION')
+                      }
+                      options={[
+                        { value: 'IN_STORE', label: 'Trả trực tiếp tại cửa hàng' },
+                        { value: 'LOCAL_COLLECTION', label: 'Hẹn thu hồi tận nơi' },
+                      ]}
+                    />
+                  </FormField>
+                </div>
 
                 {pickupMethod === 'LOCAL_DELIVERY' && (
                   <FormField label="Địa chỉ nhận hàng" required>
@@ -312,8 +420,19 @@ export const RentCheckoutPage: React.FC = () => {
                   />
                 </FormField>
 
+                <div className="p-3.5 rounded-xl bg-surface-subtle border border-border-default">
+                  <Checkbox
+                    checked={acceptedTerms}
+                    onChange={setAcceptedTerms}
+                    label="Tôi đồng ý với chính sách thuê trang phục, đặt cọc giữ chỗ 30%, cọc thế chân 100% khi nhận đồ và quy định phụ phí trả trễ/hư hỏng của cửa hàng."
+                  />
+                </div>
+
                 {errorMsg && (
-                  <p role="alert" className="text-xs text-status-danger-text bg-status-danger-soft border border-status-danger-border rounded-lg p-3">
+                  <p
+                    role="alert"
+                    className="text-xs text-status-danger-text bg-status-danger-soft border border-status-danger-border rounded-lg p-3"
+                  >
                     {errorMsg}
                   </p>
                 )}
@@ -324,6 +443,7 @@ export const RentCheckoutPage: React.FC = () => {
                   size="lg"
                   className="w-full"
                   isLoading={isSubmitting}
+                  disabled={isBankBlocked || !acceptedTerms}
                 >
                   Giữ chỗ & Chuyển khoản cọc 30%
                 </Button>
@@ -335,15 +455,26 @@ export const RentCheckoutPage: React.FC = () => {
             <Card>
               <CardContent className="p-5 space-y-3 text-xs">
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted block">
-                  Trang phục đã chọn
+                  Trang phục đã chọn ({activeItems.reduce((s, i) => s + i.quantity, 0)} bộ)
                 </span>
-                <p className="text-sm font-semibold text-ink">{draft.productTitle}</p>
-                <p className="text-ink-muted">
-                  {draft.variantLabel} · Số lượng: <strong className="font-mono">×{draft.quantity}</strong>
-                </p>
+                <ul className="divide-y divide-border-subtle">
+                  {activeItems.map((item) => (
+                    <li key={item.variantId} className="py-2 first:pt-0 last:pb-0 space-y-0.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="text-sm font-semibold text-ink">{item.productTitle}</p>
+                        <span className="font-mono font-semibold text-ink tabular-nums shrink-0">
+                          {formatVnd(item.unitRentalAmount * item.quantity)}
+                        </span>
+                      </div>
+                      <p className="text-ink-muted">
+                        {item.variantLabel} · SL: <strong className="font-mono">×{item.quantity}</strong>
+                      </p>
+                    </li>
+                  ))}
+                </ul>
                 <div className="pt-2 border-t border-border-subtle space-y-1 font-mono text-ink-muted">
-                  <p>Nhận: {formatDateTimeVi(draft.pickupAt)}</p>
-                  <p>Trả: {formatDateTimeVi(draft.returnDueAt)}</p>
+                  <p>Nhận: {formatDateTimeVi(activeItems[0].pickupAt)}</p>
+                  <p>Trả: {formatDateTimeVi(activeItems[0].returnDueAt)}</p>
                 </div>
               </CardContent>
             </Card>
@@ -385,15 +516,8 @@ export const RentCheckoutPage: React.FC = () => {
                   Đã ghi nhận báo chuyển khoản — Cửa hàng đang đối soát sao kê để xác nhận đơn của bạn.
                 </div>
                 <p className="text-xs text-ink-muted">
-                  Bạn có thể theo dõi trạng thái xác nhận đơn và lịch sử tiền cọc bất cứ lúc nào tại trang Đơn hàng của tôi.
+                  Lưu lại đường dẫn tra cứu bên dưới để kiểm tra trạng thái xác nhận đơn và lịch sử tiền cọc bất cứ lúc nào.
                 </p>
-                <div className="pt-1">
-                  <Link to="/account/orders">
-                    <Button variant="primary" size="sm">
-                      Xem Đơn Thuê Của Tôi
-                    </Button>
-                  </Link>
-                </div>
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -468,11 +592,64 @@ export const RentCheckoutPage: React.FC = () => {
                     size="lg"
                     className="w-full"
                     isLoading={isSubmitting}
+                    disabled={remainingMs <= 0}
                     onClick={handleReportTransfer}
                   >
-                    Tôi Đã Chuyển Khoản
+                    {remainingMs <= 0 ? 'Đã hết thời gian giữ chỗ' : 'Tôi Đã Chuyển Khoản'}
                   </Button>
                 </div>
+              </div>
+            )}
+
+            <div className="p-4 rounded-xl bg-surface-subtle border border-border-default space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="space-y-0.5">
+                  <p className="text-xs font-semibold text-ink">Link tra cứu đơn hàng của bạn</p>
+                  <p className="text-[11px] text-ink-muted">
+                    Đánh dấu link này hoặc dùng Mã đơn <strong className="font-mono">{createdOrder.publicCode}</strong> + SĐT để tra cứu lại sau.
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    leftIcon={<Copy className="w-3.5 h-3.5" />}
+                    onClick={() =>
+                      copyText(`${window.location.origin}${trackPath}`, 'đường dẫn tra cứu')
+                    }
+                  >
+                    Sao chép link
+                  </Button>
+                  <Link to={trackPath}>
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      leftIcon={<ExternalLink className="w-3.5 h-3.5" />}
+                    >
+                      Mở trang tra cứu
+                    </Button>
+                  </Link>
+                </div>
+              </div>
+            </div>
+
+            {!isAuthenticated && (
+              <div className="p-4 rounded-xl bg-primary-soft/60 border border-primary/20 flex flex-wrap items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <p className="text-xs font-semibold text-ink flex items-center gap-1.5">
+                    <UserPlus className="w-4 h-4 text-primary" />
+                    Tạo tài khoản DịpXinh miễn phí
+                  </p>
+                  <p className="text-[11px] text-ink-muted">
+                    Dùng đúng SĐT hoặc Email vừa đặt để gom tất cả đơn thuê/mua vào mục Đơn của tôi.
+                  </p>
+                </div>
+                <Link to={`/register?redirect=${encodeURIComponent(trackPath)}`}>
+                  <Button variant="outline" size="sm">
+                    Tạo tài khoản
+                  </Button>
+                </Link>
               </div>
             )}
           </CardContent>

@@ -120,13 +120,17 @@ public class DefaultRentalFinanceApi implements RentalFinanceApi {
         BigDecimal damageFee,
         BigDecimal depositRefunded,
         BigDecimal extraChargeCollected,
-        String method,
+        String refundMethod,
+        String extraChargeMethod,
         UUID verifiedByUserId,
         String idempotencyKey
     ) {
         entityManager.flush();
         Instant now = Instant.now(clock);
-        String normalizedMethod = normalizeMethod(method);
+        String normalizedMethod = normalizeMethod(refundMethod);
+        String normalizedExtraChargeMethod = normalizeMethod(
+            extraChargeMethod != null && !extraChargeMethod.isBlank() ? extraChargeMethod : "CASH"
+        );
         UUID accountId = ensureDepositAccount(shopId, orderId, "CLOSED");
 
         BigDecimal totalFees = (lateFee != null ? lateFee : BigDecimal.ZERO)
@@ -176,7 +180,7 @@ public class DefaultRentalFinanceApi implements RentalFinanceApi {
                 shopId,
                 orderId,
                 "COLLECTION",
-                normalizedMethod,
+                normalizedExtraChargeMethod,
                 extraChargeCollected,
                 idempotencyKey + ":EXTRA_CHARGE",
                 null,

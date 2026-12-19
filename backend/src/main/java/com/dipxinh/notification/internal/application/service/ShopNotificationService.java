@@ -7,7 +7,9 @@ import com.dipxinh.notification.api.ShopNotificationApi;
 import com.dipxinh.notification.internal.infrastructure.entity.NotificationEntity;
 import com.dipxinh.notification.internal.infrastructure.repository.SpringDataNotificationRepository;
 import com.dipxinh.notification.internal.web.dto.NotificationResponse;
+import com.dipxinh.shared.event.ShopNotificationRequestEvent;
 import com.dipxinh.shared.exception.ResourceNotFoundException;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -46,6 +48,15 @@ public class ShopNotificationService implements ShopNotificationApi {
         this.clock = clock;
     }
 
+    @EventListener
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void onShopNotificationRequest(ShopNotificationRequestEvent event) {
+        if (event == null) {
+            return;
+        }
+        notifyShopStaff(event.shopId(), event.templateCode(), event.aggregateId(), event.payload());
+    }
+
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public void notifyShopStaff(UUID shopId, String templateCode, UUID aggregateId, Map<String, Object> payload) {
@@ -73,7 +84,7 @@ public class ShopNotificationService implements ShopNotificationApi {
 
     @Transactional(readOnly = true)
     public NotificationResponse.NotificationListResponse listNotifications(UUID shopId, UUID actorUserId) {
-        tenantGuard.requireRole(shopId, actorUserId, ShopRoleCode.STAFF);
+        tenantGuard.requireRoleAllowingSuspendedSettlement(shopId, actorUserId, ShopRoleCode.STAFF);
 
         List<NotificationEntity> entities = notificationRepo
             .findTop50ByShopIdAndRecipientUserIdAndChannelOrderByCreatedAtDesc(shopId, actorUserId, CHANNEL_IN_APP);

@@ -14,6 +14,7 @@ import {
   Card,
   CardContent,
   DataTable,
+  Dialog,
   FormField,
   Input,
   Select,
@@ -32,6 +33,7 @@ export const PlatformSystemPage: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState<OutboxFilter>('ALL');
   const [outbox, setOutbox] = useState<OutboxSummaryDto | null>(null);
   const [auditLogs, setAuditLogs] = useState<AuditLogDto[]>([]);
+  const [selectedAudit, setSelectedAudit] = useState<AuditLogDto | null>(null);
   const [shops, setShops] = useState<PlatformShopDto[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [retryingId, setRetryingId] = useState<string | null>(null);
@@ -247,6 +249,24 @@ export const PlatformSystemPage: React.FC = () => {
         </span>
       ),
     },
+    {
+      id: 'details',
+      header: '',
+      align: 'right',
+      cell: (row) =>
+        row.beforeData || row.afterData ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={(e) => {
+              e.stopPropagation();
+              setSelectedAudit(row);
+            }}
+          >
+            Chi tiết
+          </Button>
+        ) : null,
+    },
   ];
 
   return (
@@ -388,15 +408,46 @@ export const PlatformSystemPage: React.FC = () => {
           </Card>
         </div>
       ) : activeTab === 'audit' ? (
-        <Card className="border-border-default bg-surface overflow-hidden">
-          <DataTable
-            data={auditLogs}
-            columns={auditColumns}
-            getRowKey={(row) => row.id}
-            isLoading={isLoading}
-            emptyTitle="Chưa có bản ghi kiểm toán nào"
-          />
-        </Card>
+        <>
+          <Card className="border-border-default bg-surface overflow-hidden">
+            <DataTable
+              data={auditLogs}
+              columns={auditColumns}
+              getRowKey={(row) => row.id}
+              isLoading={isLoading}
+              emptyTitle="Chưa có bản ghi kiểm toán nào"
+            />
+          </Card>
+
+          <Dialog
+            isOpen={Boolean(selectedAudit)}
+            onClose={() => setSelectedAudit(null)}
+            maxWidth="lg"
+            title={`Chi tiết Audit: ${selectedAudit?.action || ''}`}
+            description={
+              selectedAudit
+                ? `${selectedAudit.shopName || 'Nền tảng'} · ${selectedAudit.actorEmail || 'Hệ thống'}`
+                : undefined
+            }
+          >
+            {selectedAudit && (
+              <div className="space-y-3 text-xs">
+                <div>
+                  <span className="font-semibold text-ink-muted block mb-1">Dữ liệu trước (beforeData)</span>
+                  <pre className="p-3 rounded-lg bg-surface-subtle border border-border-default font-mono text-[11px] overflow-x-auto whitespace-pre-wrap">
+                    {selectedAudit.beforeData || '—'}
+                  </pre>
+                </div>
+                <div>
+                  <span className="font-semibold text-ink-muted block mb-1">Dữ liệu sau (afterData)</span>
+                  <pre className="p-3 rounded-lg bg-surface-subtle border border-border-default font-mono text-[11px] overflow-x-auto whitespace-pre-wrap">
+                    {selectedAudit.afterData || '—'}
+                  </pre>
+                </div>
+              </div>
+            )}
+          </Dialog>
+        </>
       ) : (
         <Card className="border-border-default bg-surface">
           <CardContent className="p-5 space-y-4 max-w-2xl">

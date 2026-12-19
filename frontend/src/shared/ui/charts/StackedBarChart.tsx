@@ -184,16 +184,25 @@ export function StackedBarChart({
                   );
                 })}
 
-                {idx % labelEvery === 0 || idx === data.length - 1 ? (
-                  <text
-                    x={xCenter}
-                    y={svgHeight - 8}
-                    textAnchor="middle"
-                    className="fill-ink-subtle font-mono text-[10px]"
-                  >
-                    {d.label}
-                  </text>
-                ) : null}
+                {(() => {
+                  const isLast = idx === data.length - 1;
+                  const tooCloseToLast =
+                    labelEvery > 1 &&
+                    !isLast &&
+                    data.length - 1 - idx < Math.ceil(labelEvery * 0.6);
+                  const shouldShowLabel = isLast || (idx % labelEvery === 0 && !tooCloseToLast);
+                  if (!shouldShowLabel) return null;
+                  return (
+                    <text
+                      x={xCenter}
+                      y={svgHeight - 8}
+                      textAnchor="middle"
+                      className="fill-ink-subtle font-mono text-[10px]"
+                    >
+                      {d.label}
+                    </text>
+                  );
+                })()}
               </g>
             );
           })}

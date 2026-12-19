@@ -63,7 +63,8 @@ public class PlatformUserService {
         ShopProvisioningPort shopProvisioningPort,
         EntityManager entityManager,
         Clock clock,
-        @Value("${app.security.platform-admin-emails:admin@dipxinh.vn}") String platformAdminEmailsRaw
+        @Value("${app.security.platform-admin-emails:admin@dipxinh.vn}") String platformAdminEmailsRaw,
+        @Value("${app.security.bootstrap-admin.email:}") String bootstrapAdminEmail
     ) {
         this.tenantGuard = tenantGuard;
         this.jdbcTemplate = jdbcTemplate;
@@ -73,10 +74,14 @@ public class PlatformUserService {
         this.shopProvisioningPort = shopProvisioningPort;
         this.entityManager = entityManager;
         this.clock = clock;
-        this.platformAdminEmails = Arrays.stream(platformAdminEmailsRaw.split(","))
+        Set<String> admins = Arrays.stream(platformAdminEmailsRaw.split(","))
             .map(s -> s.trim().toLowerCase(Locale.ROOT))
             .filter(s -> !s.isEmpty())
-            .collect(Collectors.toUnmodifiableSet());
+            .collect(Collectors.toSet());
+        if (bootstrapAdminEmail != null && !bootstrapAdminEmail.isBlank()) {
+            admins.add(bootstrapAdminEmail.trim().toLowerCase(Locale.ROOT));
+        }
+        this.platformAdminEmails = Set.copyOf(admins);
     }
 
     @Transactional(readOnly = true)

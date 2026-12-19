@@ -51,6 +51,8 @@ public final class PlatformSystemDtos {
         String action,
         String entityType,
         UUID entityId,
+        String beforeData,
+        String afterData,
         Instant createdAt
     ) {}
 }

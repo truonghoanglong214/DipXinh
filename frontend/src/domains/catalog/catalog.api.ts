@@ -122,6 +122,12 @@ export const catalogApi = {
     return mapProduct(raw);
   },
 
+  archiveProduct: async (shopId: string, productId: string): Promise<void> => {
+    await apiClient.delete(
+      `/v1/shops/${encodeURIComponent(shopId)}/products/${encodeURIComponent(productId)}`
+    );
+  },
+
   createProduct: async (shopId: string, payload: SaveProductPayload): Promise<ProductDto> => {
     const raw = await apiClient.post<BackendProductDto>(
       `/v1/shops/${encodeURIComponent(shopId)}/products`,
@@ -204,7 +210,7 @@ export const catalogApi = {
 
   getStorefrontProducts: async (
     slug: string,
-    filter?: { categoryId?: string; mode?: 'RENT' | 'SALE'; search?: string }
+    filter?: { categoryId?: string; mode?: 'RENTAL' | 'SALE'; search?: string }
   ): Promise<ProductDto[]> => {
     const rows = await apiClient.get<BackendProductDto[]>(
       `/v1/storefront/shops/${encodeURIComponent(slug)}/products`,
@@ -256,6 +262,20 @@ export const catalogApi = {
         skipAuth: true,
         signal,
         params,
+      }
+    );
+  },
+
+  getStorefrontSaleAvailability: async (
+    slug: string,
+    productId: string,
+    signal?: AbortSignal
+  ): Promise<import('./catalog.types').ProductSaleAvailabilityDto> => {
+    return apiClient.get<import('./catalog.types').ProductSaleAvailabilityDto>(
+      `/v1/storefront/shops/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}/sale-availability`,
+      {
+        skipAuth: true,
+        signal,
       }
     );
   },

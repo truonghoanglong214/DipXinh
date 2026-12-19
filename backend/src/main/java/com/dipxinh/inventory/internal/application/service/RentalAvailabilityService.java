@@ -563,4 +563,38 @@ public class RentalAvailabilityService implements RentalStockApi {
         }
         return result;
     }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<UUID, Map<UUID, List<AssignedUnitInfo>>> findAssignedUnitsByOrders(UUID shopId, List<UUID> orderIds) {
+        if (orderIds == null || orderIds.isEmpty()) {
+            return Map.of();
+        }
+        List<RentalOrderUnitAssignmentEntity> assignments =
+            assignmentRepository.findAllByShopIdAndOrderIdIn(shopId, orderIds);
+        if (assignments.isEmpty()) {
+            return Map.of();
+        }
+        List<UUID> unitIds = assignments.stream()
+            .map(RentalOrderUnitAssignmentEntity::getRentalUnitId)
+            .distinct()
+            .toList();
+        Map<UUID, RentalUnitEntity> unitsById = unitRepository.findAllById(unitIds).stream()
+            .collect(Collectors.toMap(RentalUnitEntity::getId, u -> u, (a, b) -> a));
+
+        Map<UUID, Map<UUID, List<AssignedUnitInfo>>> result = new HashMap<>();
+        for (RentalOrderUnitAssignmentEntity a : assignments) {
+            RentalUnitEntity u = unitsById.get(a.getRentalUnitId());
+            if (u == null) continue;
+            result.computeIfAbsent(a.getOrderId(), k -> new HashMap<>())
+                .computeIfAbsent(a.getOrderItemId(), k -> new ArrayList<>())
+                .add(new AssignedUnitInfo(
+                    u.getId(),
+                    u.getUnitCode(),
+                    u.getPhysicalCondition().name(),
+                    a.getReturnCondition()
+                ));
+        }
+        return result;
+    }
 }

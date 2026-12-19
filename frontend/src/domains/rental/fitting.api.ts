@@ -26,10 +26,31 @@ export const fittingApi = {
     );
   },
 
-  listShopFittings: async (shopId: string, date?: string): Promise<FittingAppointmentDto[]> => {
+  listShopFittings: async (shopId: string, date?: string, customerId?: string): Promise<FittingAppointmentDto[]> => {
     return apiClient.get<FittingAppointmentDto[]>(
       `/v1/shops/${encodeURIComponent(shopId)}/fitting-appointments`,
-      { params: { date: date || undefined } }
+      { params: { date: date || undefined, customerId: customerId || undefined } }
+    );
+  },
+
+  createShopFitting: async (
+    shopId: string,
+    payload: BookFittingPayload
+  ): Promise<FittingAppointmentDto> => {
+    return apiClient.post<FittingAppointmentDto>(
+      `/v1/shops/${encodeURIComponent(shopId)}/fitting-appointments`,
+      payload
+    );
+  },
+
+  rescheduleFitting: async (
+    shopId: string,
+    appointmentId: string,
+    startsAt: string
+  ): Promise<FittingAppointmentDto> => {
+    return apiClient.patch<FittingAppointmentDto>(
+      `/v1/shops/${encodeURIComponent(shopId)}/fitting-appointments/${encodeURIComponent(appointmentId)}/reschedule`,
+      { startsAt }
     );
   },
 

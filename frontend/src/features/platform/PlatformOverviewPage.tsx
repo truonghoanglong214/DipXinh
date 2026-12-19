@@ -162,7 +162,21 @@ export const PlatformOverviewPage: React.FC = () => {
         title="Tổng quan Nền tảng DịpXinh"
         subtitle="Theo dõi GMV toàn sàn, tăng trưởng cửa hàng (tenants), phân bổ gói SaaS và sức khỏe hệ thống."
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {overview && (
+              <Link to="/platform/system">
+                <Badge
+                  tone={overview.kpis.outboxFailedCount > 0 ? 'danger' : 'success'}
+                  size="md"
+                  withDot
+                  className="cursor-pointer"
+                >
+                  {overview.kpis.outboxFailedCount > 0
+                    ? `Email Outbox lỗi: ${overview.kpis.outboxFailedCount}`
+                    : `Email Outbox: Ổn định (${overview.kpis.outboxPendingCount} chờ)`}
+                </Badge>
+              </Link>
+            )}
             <Button
               variant="outline"
               size="sm"
@@ -191,6 +205,21 @@ export const PlatformOverviewPage: React.FC = () => {
           setGranularity(next.granularity);
         }}
       />
+
+      {!isLoading && overview && overview.kpis.outboxFailedCount > 0 && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-status-danger-border bg-status-danger-soft px-4 py-3 text-xs text-status-danger-text"
+        >
+          <span className="flex items-center gap-2 font-medium">
+            <MailWarning className="h-4 w-4 text-status-danger shrink-0" />
+            Có {overview.kpis.outboxFailedCount} email trong hàng đợi Outbox bị lỗi gửi ({overview.kpis.outboxPendingCount} đang chờ).
+          </span>
+          <Link to="/platform/system" className="font-semibold underline underline-offset-2">
+            Kiểm tra &amp; Thử gửi lại →
+          </Link>
+        </div>
+      )}
 
       {isLoading || !overview ? (
         <LoadingState message="Đang tổng hợp số liệu toàn nền tảng..." />
@@ -224,40 +253,13 @@ export const PlatformOverviewPage: React.FC = () => {
               icon={<ShoppingBag className="h-4 w-4" />}
             />
 
-            <Card className="h-full border-border-default bg-surface">
-              <CardContent className="flex h-full flex-col justify-between gap-3 p-5">
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <p className="text-xs font-medium uppercase tracking-wider text-ink-subtle">
-                      Quỹ cọc & Sức khỏe Email
-                    </p>
-                    <p className="mt-2 font-mono text-2xl font-semibold tabular-nums text-ink">
-                      {formatVnd(overview.kpis.heldDepositsTotal)}
-                    </p>
-                  </div>
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-status-warning-border bg-status-warning-soft text-status-warning">
-                    <Vault className="h-4 w-4" aria-hidden="true" />
-                  </div>
-                </div>
-                <div className="flex items-center justify-between gap-2 pt-1">
-                  <span className="text-xs text-ink-muted">
-                    Outbox chờ: {overview.kpis.outboxPendingCount}
-                  </span>
-                  <Link to="/platform/system">
-                    <Badge
-                      tone={overview.kpis.outboxFailedCount > 0 ? 'danger' : 'success'}
-                      size="sm"
-                      className="cursor-pointer gap-1"
-                    >
-                      {overview.kpis.outboxFailedCount > 0 ? (
-                        <MailWarning className="h-3 w-3" aria-hidden="true" />
-                      ) : null}
-                      Outbox lỗi: {overview.kpis.outboxFailedCount}
-                    </Badge>
-                  </Link>
-                </div>
-              </CardContent>
-            </Card>
+            <KpiTrendCard
+              label="Quỹ cọc đang giữ"
+              value={formatVnd(overview.kpis.heldDepositsTotal)}
+              subtext="Tiền thế chân giữ hộ · Không tính vào GMV"
+              tone="warning"
+              icon={<Vault className="h-4 w-4" />}
+            />
           </div>
 
           {/* Tier 2: Visual Analytics */}

@@ -1,5 +1,6 @@
 package com.dipxinh.inventory.internal.web;
 
+import com.dipxinh.inventory.internal.application.service.InventoryService;
 import com.dipxinh.inventory.internal.application.service.RentalAvailabilityService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -12,9 +13,22 @@ import java.util.UUID;
 public class StorefrontAvailabilityController {
 
     private final RentalAvailabilityService availabilityService;
+    private final InventoryService inventoryService;
 
-    public StorefrontAvailabilityController(RentalAvailabilityService availabilityService) {
+    public StorefrontAvailabilityController(
+        RentalAvailabilityService availabilityService,
+        InventoryService inventoryService
+    ) {
         this.availabilityService = availabilityService;
+        this.inventoryService = inventoryService;
+    }
+
+    @GetMapping("/sale-availability")
+    public ResponseEntity<InventoryService.ProductSaleAvailability> checkSaleAvailability(
+        @PathVariable String slug,
+        @PathVariable UUID productId
+    ) {
+        return ResponseEntity.ok(inventoryService.getStorefrontSaleAvailability(slug, productId));
     }
 
     @GetMapping("/rental-availability")

@@ -32,6 +32,7 @@ const STATUS_CHIPS = [
   { id: 'IN_PROGRESS', label: 'Đang thuê' },
   { id: 'COMPLETED', label: 'Hoàn tất' },
   { id: 'CANCELLED', label: 'Đã hủy' },
+  { id: 'EXPIRED', label: 'Hết hạn' },
 ];
 
 export const OrdersPage: React.FC = () => {
@@ -309,6 +310,7 @@ export const OrdersPage: React.FC = () => {
       <RentalOrderDetailDrawer
         order={selectedOrder}
         shopId={shop.id}
+        currentRole={currentRole}
         isOpen={Boolean(selectedOrder)}
         onClose={() => setSelectedOrder(null)}
         onOrderUpdated={handleOrderUpdated}

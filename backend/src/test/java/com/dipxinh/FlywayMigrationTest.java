@@ -52,17 +52,17 @@ class FlywayMigrationTest {
             .validateOnMigrate(true)
             .load();
 
-        // 3. Áp dụng lần đầu: V1 đến V17
+        // 3. Áp dụng lần đầu: V1 đến V18
         var firstMigration = flyway.migrate();
 
-        assertEquals(17, firstMigration.migrationsExecuted,
-            "Expected 17 migrations on an empty database");
+        assertEquals(18, firstMigration.migrationsExecuted,
+            "Expected 18 migrations on an empty database");
 
         // 4. Kiểm tra schema thật trong PostgreSQL
         try (Connection connection =
                  DriverManager.getConnection(jdbcUrl, username, password)) {
 
-            assertEquals(17, count(connection, """
+            assertEquals(18, count(connection, """
                     SELECT COUNT(*)
                     FROM flyway_schema_history
                     WHERE success = TRUE
@@ -127,6 +127,46 @@ class FlywayMigrationTest {
                         WHERE table_schema = 'public'
                           AND table_name = 'sale_orders'
                           AND column_name = 'tracking_token_hash'
+                    )
+                    """));
+
+            assertTrue(exists(connection, """
+                    SELECT EXISTS (
+                        SELECT 1
+                        FROM information_schema.columns
+                        WHERE table_schema = 'public'
+                          AND table_name = 'sale_orders'
+                          AND column_name = 'refunded_amount'
+                    )
+                    """));
+
+            assertTrue(exists(connection, """
+                    SELECT EXISTS (
+                        SELECT 1
+                        FROM information_schema.columns
+                        WHERE table_schema = 'public'
+                          AND table_name = 'products'
+                          AND column_name = 'archived_at'
+                    )
+                    """));
+
+            assertTrue(exists(connection, """
+                    SELECT EXISTS (
+                        SELECT 1
+                        FROM information_schema.columns
+                        WHERE table_schema = 'public'
+                          AND table_name = 'customer_profiles'
+                          AND column_name = 'risk_flag'
+                    )
+                    """));
+
+            assertTrue(exists(connection, """
+                    SELECT EXISTS (
+                        SELECT 1
+                        FROM information_schema.columns
+                        WHERE table_schema = 'public'
+                          AND table_name = 'rental_orders'
+                          AND column_name = 'overdue_notified_at'
                     )
                     """));
 

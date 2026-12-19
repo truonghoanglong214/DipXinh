@@ -58,19 +58,19 @@ public class JpaProductRepositoryAdapter implements ProductRepository {
 
     @Override
     public Optional<Product> findByShopIdAndId(UUID shopId, UUID id) {
-        return repository.findByShopIdAndId(shopId, id).map(this::toDomain);
+        return repository.findByShopIdAndIdAndArchivedAtIsNull(shopId, id).map(this::toDomain);
     }
 
     @Override
     public List<Product> findAllByShopId(UUID shopId) {
-        return repository.findAllByShopIdOrderByCreatedAtDesc(shopId).stream()
+        return repository.findAllByShopIdAndArchivedAtIsNullOrderByCreatedAtDesc(shopId).stream()
             .map(this::toDomain)
             .toList();
     }
 
     @Override
     public List<Product> findAllByShopIdAndIsPublishedTrue(UUID shopId) {
-        return repository.findAllByShopIdAndIsPublishedTrueOrderByCreatedAtDesc(shopId).stream()
+        return repository.findAllByShopIdAndIsPublishedTrueAndArchivedAtIsNullOrderByCreatedAtDesc(shopId).stream()
             .map(this::toDomain)
             .toList();
     }
@@ -82,7 +82,7 @@ public class JpaProductRepositoryAdapter implements ProductRepository {
 
     @Override
     public long countByShopId(UUID shopId) {
-        return repository.countByShopId(shopId);
+        return repository.countByShopIdAndArchivedAtIsNull(shopId);
     }
 
     private Product toDomain(ProductEntity entity) {

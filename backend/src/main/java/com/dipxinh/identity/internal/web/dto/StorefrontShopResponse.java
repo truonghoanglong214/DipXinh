@@ -14,6 +14,7 @@ public record StorefrontShopResponse(
     int postReturnBufferHours,
     int lateReturnGraceMinutes,
     BigDecimal shippingFee,
-    BigDecimal freeShippingThreshold
+    BigDecimal freeShippingThreshold,
+    boolean bankConfigured
 ) {
 }

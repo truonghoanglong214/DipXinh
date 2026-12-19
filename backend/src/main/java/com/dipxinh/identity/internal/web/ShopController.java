@@ -7,21 +7,25 @@ import com.dipxinh.identity.internal.security.UserPrincipal;
 import com.dipxinh.identity.internal.web.dto.CreateShopRequest;
 import com.dipxinh.identity.internal.web.dto.ShopResponse;
 import com.dipxinh.identity.internal.web.dto.StorefrontShopResponse;
+import com.dipxinh.shared.util.BankAccountUtils;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
+import tools.jackson.databind.ObjectMapper;
 
 @RestController
 public class ShopController {
     private final ShopService shopService;
     private final ShopDirectory shopDirectory;
+    private final ObjectMapper objectMapper;
 
-    public ShopController(ShopService shopService, ShopDirectory shopDirectory)
+    public ShopController(ShopService shopService, ShopDirectory shopDirectory, ObjectMapper objectMapper)
     {
         this.shopService = shopService;
         this.shopDirectory = shopDirectory;
+        this.objectMapper = objectMapper;
     }
 
     @PostMapping("/v1/shops")
@@ -51,7 +55,8 @@ public class ShopController {
                 info.postReturnBufferHours(),
                 info.lateReturnGraceMinutes(),
                 info.shippingFee(),
-                info.freeShippingThreshold()
+                info.freeShippingThreshold(),
+                BankAccountUtils.isConfigured(objectMapper, info.bankAccountInfo())
             )))
             .orElseGet(() -> ResponseEntity.notFound().build());
     }

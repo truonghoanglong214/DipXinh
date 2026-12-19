@@ -84,4 +84,6 @@ public interface RentalStockApi {
     void releaseOrderUnitsFromCleaning(UUID shopId, UUID orderId);
 
     Map<UUID, List<AssignedUnitInfo>> findAssignedUnitsByOrder(UUID shopId, UUID orderId);
+
+    Map<UUID, Map<UUID, List<AssignedUnitInfo>>> findAssignedUnitsByOrders(UUID shopId, List<UUID> orderIds);
 }

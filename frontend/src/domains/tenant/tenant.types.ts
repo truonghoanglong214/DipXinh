@@ -13,6 +13,14 @@ export interface Shop {
   accentColor: string;
   logoUrl?: string;
   bannerUrl?: string;
+  tagline?: string;
+  heroBadge?: string;
+  heroTitle?: string;
+  heroSubtitle?: string;
+  heroImageUrl?: string;
+  announcement?: string;
+  openTime?: string;
+  closeTime?: string;
   description: string;
   status?: ShopLifecycleStatus;
   timeZone?: string;
@@ -21,6 +29,7 @@ export interface Shop {
   lateReturnGraceMinutes?: number;
   shippingFee?: number;
   freeShippingThreshold?: number | null;
+  bankConfigured?: boolean;
 }
 
 export interface BackendShopResponse {
@@ -38,6 +47,7 @@ export interface BackendShopResponse {
   lateReturnGraceMinutes?: number;
   shippingFee?: number;
   freeShippingThreshold?: number | null;
+  bankConfigured?: boolean;
 }
 
 export interface CreateShopDto {
@@ -105,6 +115,14 @@ export function mapBackendShopToShop(bShop: BackendShopResponse): Shop {
       theme = {};
     }
   }
+  let hours: Record<string, string> = {};
+  if (bShop.businessHours) {
+    try {
+      hours = JSON.parse(bShop.businessHours) as Record<string, string>;
+    } catch {
+      hours = {};
+    }
+  }
   return {
     id: bShop.id,
     name: bShop.name,
@@ -116,7 +134,15 @@ export function mapBackendShopToShop(bShop: BackendShopResponse): Shop {
     accentColor: theme.accentColor || theme.primaryColor || '#713F4B',
     logoUrl: theme.logoUrl,
     bannerUrl: theme.bannerUrl,
-    description: theme.description || 'Cửa hàng cho thuê & bán trang phục trên nền tảng DịpXinh.',
+    tagline: theme.tagline || undefined,
+    heroBadge: theme.heroBadge || undefined,
+    heroTitle: theme.heroTitle || undefined,
+    heroSubtitle: theme.heroSubtitle || undefined,
+    heroImageUrl: theme.heroImageUrl || undefined,
+    announcement: theme.announcement || undefined,
+    openTime: hours.open || undefined,
+    closeTime: hours.close || undefined,
+    description: theme.description || 'Cửa hàng cho thuê & bán trang phục thiết kế.',
     status: bShop.status,
     timeZone: bShop.timeZone,
     businessHours: bShop.businessHours,
@@ -124,5 +150,6 @@ export function mapBackendShopToShop(bShop: BackendShopResponse): Shop {
     lateReturnGraceMinutes: bShop.lateReturnGraceMinutes,
     shippingFee: bShop.shippingFee,
     freeShippingThreshold: bShop.freeShippingThreshold,
+    bankConfigured: bShop.bankConfigured,
   };
 }

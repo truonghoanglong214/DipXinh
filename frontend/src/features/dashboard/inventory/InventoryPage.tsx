@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useOutletContext, useSearchParams } from 'react-router-dom';
-import { Edit2, Layers, Package, Plus, RefreshCw, SlidersHorizontal } from 'lucide-react';
+import { Edit2, Layers, Package, Plus, RefreshCw, SlidersHorizontal, Trash2 } from 'lucide-react';
 import {
   catalogApi,
   inventoryApi,
@@ -15,6 +15,7 @@ import { FilterToolbar, PageHeader } from '@/shared/patterns';
 import {
   Badge,
   Button,
+  ConfirmDialog,
   DataTable,
   Switch,
   Tabs,
@@ -56,6 +57,8 @@ export const InventoryPage: React.FC = () => {
   const [adjustRentalRow, setAdjustRentalRow] = useState<InventoryRowDto | null>(null);
   const [unitsDrawerRow, setUnitsDrawerRow] = useState<InventoryRowDto | null>(null);
   const [adjustSaleRow, setAdjustSaleRow] = useState<InventoryRowDto | null>(null);
+  const [archiveTarget, setArchiveTarget] = useState<ProductDto | null>(null);
+  const [isArchiving, setIsArchiving] = useState(false);
 
   const loadAll = useCallback(async () => {
     setIsLoading(true);
@@ -82,6 +85,23 @@ export const InventoryPage: React.FC = () => {
   useEffect(() => {
     loadAll();
   }, [loadAll]);
+
+  const handleArchiveProduct = async () => {
+    if (!archiveTarget) return;
+    setIsArchiving(true);
+    try {
+      await catalogApi.archiveProduct(shop.id, archiveTarget.id);
+      toast.success(`Đã lưu trữ sản phẩm "${archiveTarget.title}"`);
+      setArchiveTarget(null);
+      await loadAll();
+    } catch (err) {
+      toast.error('Không thể lưu trữ sản phẩm', {
+        description: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      setIsArchiving(false);
+    }
+  };
 
   const categoryMap = useMemo(
     () => new Map(categories.map((c) => [c.id, c.name])),
@@ -242,18 +262,32 @@ export const InventoryPage: React.FC = () => {
             header: '',
             align: 'right' as const,
             cell: (p: ProductDto) => (
-              <Button
-                variant="ghost"
-                size="sm"
-                leftIcon={<Edit2 className="w-3.5 h-3.5" />}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setEditingProduct(p);
-                  setIsProductFormOpen(true);
-                }}
-              >
-                Sửa
-              </Button>
+              <div className="flex items-center justify-end gap-1">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  leftIcon={<Edit2 className="w-3.5 h-3.5" />}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setEditingProduct(p);
+                    setIsProductFormOpen(true);
+                  }}
+                >
+                  Sửa
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="iconSm"
+                  aria-label={`Lưu trữ sản phẩm ${p.title}`}
+                  title="Lưu trữ / Xóa sản phẩm"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setArchiveTarget(p);
+                  }}
+                >
+                  <Trash2 className="w-3.5 h-3.5 text-status-danger" />
+                </Button>
+              </div>
             ),
           },
         ]
@@ -510,14 +544,29 @@ export const InventoryPage: React.FC = () => {
       )}
 
       {activeTab === 'rental' && (
-        <DataTable
-          columns={rentalColumns}
-          data={rentalRows}
-          getRowKey={(r) => r.variantId}
-          isLoading={isLoading}
-          emptyTitle="Chưa có biến thể cho thuê"
-          emptyDescription="Tạo sản phẩm có bật 'Hỗ trợ Cho thuê' để nhập số lượng tồn kho."
-        />
+        <div className="space-y-6">
+          <DataTable
+            columns={rentalColumns}
+            data={rentalRows}
+            getRowKey={(r) => r.variantId}
+            isLoading={isLoading}
+            emptyTitle="Chưa có biến thể cho thuê"
+            emptyDescription="Tạo sản phẩm có bật 'Hỗ trợ Cho thuê' để nhập số lượng tồn kho."
+          />
+
+          <div className="space-y-2.5">
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
+              Lịch sử biến động kho gần đây ({movements.length})
+            </h2>
+            <DataTable
+              columns={movementColumns}
+              data={movements.slice(0, 15)}
+              getRowKey={(m) => m.id}
+              isLoading={isLoading}
+              emptyTitle="Chưa có biến động kho nào"
+            />
+          </div>
+        </div>
       )}
 
       {activeTab === 'sale' && (
@@ -579,6 +628,17 @@ export const InventoryPage: React.FC = () => {
         isOpen={Boolean(adjustSaleRow)}
         onClose={() => setAdjustSaleRow(null)}
         onAdjusted={loadAll}
+      />
+
+      <ConfirmDialog
+        isOpen={Boolean(archiveTarget)}
+        onClose={() => setArchiveTarget(null)}
+        onConfirm={handleArchiveProduct}
+        isLoading={isArchiving}
+        variant="danger"
+        title={`Lưu trữ sản phẩm "${archiveTarget?.title || ''}"?`}
+        description="Sản phẩm sẽ bị ẩn khỏi cửa hàng và không tính vào giới hạn gói. Nếu còn đơn thuê/mua đang mở, hệ thống sẽ từ chối lưu trữ."
+        confirmLabel="Xác nhận lưu trữ"
       />
     </div>
   );

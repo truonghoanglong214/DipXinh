@@ -25,13 +25,58 @@ export const salesApi = {
     );
   },
 
+  cancelMyOrder: async (orderId: string, reason?: string): Promise<SaleOrderDto> => {
+    return apiClient.post<SaleOrderDto>(
+      `/v1/me/sale-orders/${encodeURIComponent(orderId)}/cancel`,
+      { reason }
+    );
+  },
+
+  trackPublicOrder: async (
+    slug: string,
+    payload: { publicCode: string; customerPhone?: string; trackingToken?: string }
+  ): Promise<SaleOrderDto> => {
+    return apiClient.post<SaleOrderDto>(
+      `/v1/storefront/shops/${encodeURIComponent(slug)}/sale-orders/track`,
+      payload,
+      { skipAuth: true }
+    );
+  },
+
+  reportPublicTransfer: async (
+    slug: string,
+    publicCode: string,
+    payload: { customerPhone?: string; trackingToken?: string; transferProofRef?: string }
+  ): Promise<SaleOrderDto> => {
+    return apiClient.post<SaleOrderDto>(
+      `/v1/storefront/shops/${encodeURIComponent(slug)}/sale-orders/${encodeURIComponent(publicCode)}/report-transfer`,
+      payload,
+      { skipAuth: true }
+    );
+  },
+
+  cancelPublicOrder: async (
+    slug: string,
+    publicCode: string,
+    payload: { customerPhone?: string; trackingToken?: string; reason?: string }
+  ): Promise<SaleOrderDto> => {
+    return apiClient.post<SaleOrderDto>(
+      `/v1/storefront/shops/${encodeURIComponent(slug)}/sale-orders/${encodeURIComponent(publicCode)}/cancel`,
+      payload,
+      { skipAuth: true }
+    );
+  },
+
   listShopOrders: async (
     shopId: string,
-    params?: { status?: string; q?: string }
+    params?: { status?: string; q?: string; customerId?: string; page?: number; size?: number }
   ): Promise<SaleOrderDto[]> => {
     const qs = new URLSearchParams();
     if (params?.status && params.status !== 'ALL') qs.set('status', params.status);
     if (params?.q?.trim()) qs.set('q', params.q.trim());
+    if (params?.customerId) qs.set('customerId', params.customerId);
+    if (params?.page !== undefined) qs.set('page', String(params.page));
+    if (params?.size !== undefined) qs.set('size', String(params.size));
     const suffix = qs.toString() ? `?${qs.toString()}` : '';
     return apiClient.get<SaleOrderDto[]>(
       `/v1/shops/${encodeURIComponent(shopId)}/sale-orders${suffix}`
@@ -70,10 +115,15 @@ export const salesApi = {
     );
   },
 
-  cancelOrder: async (shopId: string, orderId: string, reason?: string): Promise<SaleOrderDto> => {
+  cancelOrder: async (
+    shopId: string,
+    orderId: string,
+    reason?: string,
+    refundMethod?: 'CASH' | 'BANK_TRANSFER'
+  ): Promise<SaleOrderDto> => {
     return apiClient.post<SaleOrderDto>(
       `/v1/shops/${encodeURIComponent(shopId)}/sale-orders/${encodeURIComponent(orderId)}/cancel`,
-      { reason }
+      { reason, refundMethod }
     );
   },
 };

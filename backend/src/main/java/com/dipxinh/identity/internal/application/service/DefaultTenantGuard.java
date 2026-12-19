@@ -4,6 +4,7 @@ import com.dipxinh.identity.api.ShopRoleCode;
 import com.dipxinh.identity.api.TenantGuard;
 import com.dipxinh.identity.internal.application.port.out.AppUserRepository;
 import com.dipxinh.identity.internal.application.port.out.ShopMembershipRepository;
+import com.dipxinh.identity.internal.application.port.out.ShopProvisioningPort;
 import com.dipxinh.identity.internal.application.port.out.ShopRepository;
 import com.dipxinh.identity.internal.application.port.out.ShopRoleRepository;
 import com.dipxinh.identity.internal.domain.AppUser;
@@ -30,6 +31,7 @@ public class DefaultTenantGuard implements TenantGuard {
     private final ShopMembershipRepository membershipRepository;
     private final ShopRoleRepository shopRoleRepository;
     private final AppUserRepository appUserRepository;
+    private final ShopProvisioningPort shopProvisioningPort;
     private final Set<String> platformAdminEmails;
 
     public DefaultTenantGuard(
@@ -37,6 +39,7 @@ public class DefaultTenantGuard implements TenantGuard {
         ShopMembershipRepository membershipRepository,
         ShopRoleRepository shopRoleRepository,
         AppUserRepository appUserRepository,
+        ShopProvisioningPort shopProvisioningPort,
         @Value("${app.security.platform-admin-emails:admin@dipxinh.vn}") List<String> platformAdminEmails,
         @Value("${app.security.bootstrap-admin.email:}") String bootstrapAdminEmail
     ) {
@@ -44,6 +47,7 @@ public class DefaultTenantGuard implements TenantGuard {
         this.membershipRepository = membershipRepository;
         this.shopRoleRepository = shopRoleRepository;
         this.appUserRepository = appUserRepository;
+        this.shopProvisioningPort = shopProvisioningPort;
         Set<String> admins = platformAdminEmails.stream()
             .filter(email -> email != null && !email.isBlank())
             .map(email -> email.trim().toLowerCase(Locale.ROOT))
@@ -57,6 +61,28 @@ public class DefaultTenantGuard implements TenantGuard {
     @Override
     @Transactional(readOnly = true)
     public ShopRoleCode requireRole(UUID shopId, UUID userId, ShopRoleCode minimumRole) {
+        return verifyRole(shopId, userId, minimumRole, false, false);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ShopRoleCode requireActiveSubscriptionForCreate(UUID shopId, UUID userId, ShopRoleCode minimumRole) {
+        return verifyRole(shopId, userId, minimumRole, false, true);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ShopRoleCode requireRoleAllowingSuspendedSettlement(UUID shopId, UUID userId, ShopRoleCode minimumRole) {
+        return verifyRole(shopId, userId, minimumRole, true, false);
+    }
+
+    private ShopRoleCode verifyRole(
+        UUID shopId,
+        UUID userId,
+        ShopRoleCode minimumRole,
+        boolean allowSuspended,
+        boolean requireWritableSubscription
+    ) {
         AppUser user = appUserRepository.findById(userId)
             .orElseThrow(() -> new ForbiddenException("USER_NOT_ACTIVE", "Tài khoản không hợp lệ hoặc đã bị khóa"));
         if (!user.canLogin()) {
@@ -66,8 +92,20 @@ public class DefaultTenantGuard implements TenantGuard {
         Shop shop = shopRepository.findById(shopId)
             .orElseThrow(() -> new ResourceNotFoundException("SHOP_NOT_FOUND", "Không tìm thấy cửa hàng"));
 
-        if (shop.status() == ShopStatus.SUSPENDED) {
+        if (!allowSuspended && shop.status() == ShopStatus.SUSPENDED) {
             throw new ForbiddenException("SHOP_SUSPENDED", "Cửa hàng hiện đang bị tạm khóa");
+        }
+
+        if (requireWritableSubscription) {
+            shopProvisioningPort.findShopQuota(shopId).ifPresent(quota -> {
+                String subStatus = quota.status();
+                if ("RESTRICTED".equalsIgnoreCase(subStatus) || "CANCELLED".equalsIgnoreCase(subStatus)) {
+                    throw new ForbiddenException(
+                        "SUBSCRIPTION_RESTRICTED",
+                        "Gói dịch vụ của cửa hàng đã hết hạn. Vui lòng gia hạn để tiếp tục tạo mới."
+                    );
+                }
+            });
         }
 
         ShopMembership membership = membershipRepository.findByShopIdAndUserId(shopId, userId)

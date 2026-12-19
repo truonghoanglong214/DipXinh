@@ -5,5 +5,6 @@ import jakarta.validation.constraints.NotNull;
 
 public record UpdateShopStatusRequest(
     @NotNull(message = "Trạng thái không được để trống")
-    ShopStatus status
+    ShopStatus status,
+    String reason
 ) {}

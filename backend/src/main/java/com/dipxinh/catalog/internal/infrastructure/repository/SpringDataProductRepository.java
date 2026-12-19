@@ -8,9 +8,9 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface SpringDataProductRepository extends JpaRepository<ProductEntity, UUID> {
-    Optional<ProductEntity> findByShopIdAndId(UUID shopId, UUID id);
-    List<ProductEntity> findAllByShopIdOrderByCreatedAtDesc(UUID shopId);
-    List<ProductEntity> findAllByShopIdAndIsPublishedTrueOrderByCreatedAtDesc(UUID shopId);
+    Optional<ProductEntity> findByShopIdAndIdAndArchivedAtIsNull(UUID shopId, UUID id);
+    List<ProductEntity> findAllByShopIdAndArchivedAtIsNullOrderByCreatedAtDesc(UUID shopId);
+    List<ProductEntity> findAllByShopIdAndIsPublishedTrueAndArchivedAtIsNullOrderByCreatedAtDesc(UUID shopId);
     boolean existsByShopIdAndSku(UUID shopId, String sku);
-    long countByShopId(UUID shopId);
+    long countByShopIdAndArchivedAtIsNull(UUID shopId);
 }

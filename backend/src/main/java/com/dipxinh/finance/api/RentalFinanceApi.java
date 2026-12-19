@@ -28,7 +28,7 @@ public interface RentalFinanceApi {
         String idempotencyKey
     );
 
-    void recordReturnSettlement(
+    default void recordReturnSettlement(
         UUID shopId,
         UUID orderId,
         BigDecimal lateFee,
@@ -36,6 +36,32 @@ public interface RentalFinanceApi {
         BigDecimal depositRefunded,
         BigDecimal extraChargeCollected,
         String method,
+        UUID verifiedByUserId,
+        String idempotencyKey
+    ) {
+        recordReturnSettlement(
+            shopId,
+            orderId,
+            lateFee,
+            damageFee,
+            depositRefunded,
+            extraChargeCollected,
+            method,
+            "CASH",
+            verifiedByUserId,
+            idempotencyKey
+        );
+    }
+
+    void recordReturnSettlement(
+        UUID shopId,
+        UUID orderId,
+        BigDecimal lateFee,
+        BigDecimal damageFee,
+        BigDecimal depositRefunded,
+        BigDecimal extraChargeCollected,
+        String refundMethod,
+        String extraChargeMethod,
         UUID verifiedByUserId,
         String idempotencyKey
     );

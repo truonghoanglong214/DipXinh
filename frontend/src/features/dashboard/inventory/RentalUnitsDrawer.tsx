@@ -9,6 +9,7 @@ import {
 import {
   Badge,
   Button,
+  ConfirmDialog,
   Drawer,
   Input,
   LoadingState,
@@ -50,6 +51,7 @@ export const RentalUnitsDrawer: React.FC<RentalUnitsDrawerProps> = ({
   const [units, setUnits] = useState<RentalUnitDto[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [retiringUnit, setRetiringUnit] = useState<RentalUnitDto | null>(null);
   const [addCount, setAddCount] = useState(1);
   const [isAdding, setIsAdding] = useState(false);
 
@@ -136,6 +138,7 @@ export const RentalUnitsDrawer: React.FC<RentalUnitsDrawerProps> = ({
     try {
       await inventoryApi.retireRentalUnit(shopId, unit.id);
       toast.success(`Đã ngừng sử dụng chiếc ${unit.unitCode}`);
+      setRetiringUnit(null);
       await loadUnits();
       onChanged();
     } catch (err) {
@@ -148,6 +151,7 @@ export const RentalUnitsDrawer: React.FC<RentalUnitsDrawerProps> = ({
   };
 
   return (
+    <>
     <Drawer
       isOpen={isOpen}
       onClose={onClose}
@@ -277,7 +281,7 @@ export const RentalUnitsDrawer: React.FC<RentalUnitsDrawerProps> = ({
                           aria-label={`Ngừng sử dụng ${u.unitCode}`}
                           title="Ngừng sử dụng chiếc này"
                           disabled={isBusy}
-                          onClick={() => handleRetire(u)}
+                          onClick={() => setRetiringUnit(u)}
                         >
                           <Trash2 className="w-3.5 h-3.5 text-status-danger" />
                         </Button>
@@ -291,5 +295,19 @@ export const RentalUnitsDrawer: React.FC<RentalUnitsDrawerProps> = ({
         )}
       </div>
     </Drawer>
+
+    <ConfirmDialog
+      isOpen={Boolean(retiringUnit)}
+      onClose={() => setRetiringUnit(null)}
+      onConfirm={() => {
+        if (retiringUnit) void handleRetire(retiringUnit);
+      }}
+      isLoading={Boolean(retiringUnit && busyId === retiringUnit.id)}
+      variant="danger"
+      title={`Ngừng sử dụng chiếc ${retiringUnit?.unitCode || ''}?`}
+      description="Chiếc vật lý này sẽ được đánh dấu OUT_OF_SERVICE và giảm khỏi tồn kho cho thuê khả dụng."
+      confirmLabel="Xác nhận ngừng sử dụng"
+    />
+  </>
   );
 };

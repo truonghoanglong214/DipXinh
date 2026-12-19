@@ -12,6 +12,7 @@ public record SaleOrderResponse(
     String shopName,
     String shopBankAccountInfo,
     String publicCode,
+    String trackingToken,
     String channel,
     String status,
     String pickupMethod,
@@ -30,6 +31,9 @@ public record SaleOrderResponse(
     Instant completedAt,
     Instant cancelledAt,
     String cancelReason,
+    BigDecimal refundedAmount,
+    Instant refundedAt,
+    String refundMethod,
     Instant createdAt,
     List<LineItemResponse> items
 ) {
