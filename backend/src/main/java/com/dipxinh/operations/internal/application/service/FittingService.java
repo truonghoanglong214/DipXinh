@@ -94,7 +94,17 @@ public class FittingService {
     public FittingSlotsDayResponse getStorefrontSlots(String slug, LocalDate date) {
         ShopDirectory.ShopOperationalInfo shop = shopDirectory.findActiveStorefrontOperationalBySlug(slug)
             .orElseThrow(() -> new ResourceNotFoundException("SHOP_NOT_FOUND", "Không tìm thấy cửa hàng"));
+        return buildSlotsForShop(shop, date);
+    }
 
+    @Transactional(readOnly = true)
+    public FittingSlotsDayResponse getSlotsByShopId(UUID shopId, LocalDate date) {
+        ShopDirectory.ShopOperationalInfo shop = shopDirectory.findOperationalInfoByShopId(shopId)
+            .orElseThrow(() -> new ResourceNotFoundException("SHOP_NOT_FOUND", "Không tìm thấy cửa hàng"));
+        return buildSlotsForShop(shop, date);
+    }
+
+    private FittingSlotsDayResponse buildSlotsForShop(ShopDirectory.ShopOperationalInfo shop, LocalDate date) {
         FittingPolicyEntity policy = policyRepo.findById(shop.id())
             .orElseGet(() -> new FittingPolicyEntity(shop.id(), 30, 2, 0));
 

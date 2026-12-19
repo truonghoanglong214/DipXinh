@@ -3,6 +3,7 @@ package com.dipxinh.inventory.internal.application.service;
 import com.dipxinh.inventory.api.SaleStockApi;
 import com.dipxinh.inventory.internal.infrastructure.entity.InventoryMovementEntity;
 import com.dipxinh.inventory.internal.infrastructure.entity.SaleStockEntity;
+import com.dipxinh.inventory.internal.infrastructure.entity.SaleStockId;
 import com.dipxinh.inventory.internal.infrastructure.repository.SpringDataInventoryMovementRepository;
 import com.dipxinh.inventory.internal.infrastructure.repository.SpringDataSaleStockRepository;
 import com.dipxinh.shared.exception.ConflictException;
@@ -29,6 +30,14 @@ public class DefaultSaleStockApi implements SaleStockApi {
         this.saleStockRepo = saleStockRepo;
         this.movementRepo = movementRepo;
         this.clock = clock;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public int getAvailableQuantity(UUID shopId, UUID variantId) {
+        return saleStockRepo.findById(new SaleStockId(shopId, variantId))
+            .map(s -> Math.max(0, s.getQuantityOnHand() - s.getQuantityReserved()))
+            .orElse(0);
     }
 
     @Override
