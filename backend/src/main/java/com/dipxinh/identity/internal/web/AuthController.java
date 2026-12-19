@@ -6,6 +6,7 @@ import com.dipxinh.identity.internal.application.service.AuthService;
 import com.dipxinh.identity.internal.security.UserPrincipal;
 import com.dipxinh.identity.internal.web.dto.*;
 import com.dipxinh.shared.exception.ForbiddenException;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
@@ -48,9 +49,10 @@ public class AuthController {
     @PostMapping("/login")
     public ResponseEntity<LoginResponse> login(
         @Valid @RequestBody LoginRequest request,
-        @RequestHeader(value = "User-Agent", defaultValue = "Browser") String userAgent
+        @RequestHeader(value = "User-Agent", defaultValue = "Browser") String userAgent,
+        HttpServletRequest httpRequest
     ) {
-        LoginResult result = authService.login(request.email(), request.password(), userAgent);
+        LoginResult result = authService.login(request.email(), request.password(), userAgent, httpRequest.getRemoteAddr());
 
         long maxAgeSeconds = Math.max(0, Duration.between(Instant.now(clock), result.refreshTokenExpiresAt()).toSeconds());
         ResponseCookie refreshCookie = ResponseCookie.from("refreshToken", result.rawRefreshToken())
@@ -81,9 +83,10 @@ public class AuthController {
     public  ResponseEntity<UserProfileResponse> register(
         @Valid
         @RequestBody
-        RegisterRequest request)
+        RegisterRequest request,
+        HttpServletRequest httpRequest)
     {
-        var user = authService.register(request.email(), request.password(), request.displayName(), request.redirect());
+        var user = authService.register(request.email(), request.password(), request.displayName(), request.redirect(), httpRequest.getRemoteAddr());
         UserProfileResponse response = new UserProfileResponse(
             user.getId(),
             user.getEmail(),
@@ -232,9 +235,10 @@ public class AuthController {
 
     @PostMapping("/forgot-password")
     public ResponseEntity<Void> forgotPassword(
-        @Valid @RequestBody ForgotPasswordRequest request
+        @Valid @RequestBody ForgotPasswordRequest request,
+        HttpServletRequest httpRequest
     ) {
-        authService.requestPasswordReset(request.email());
+        authService.requestPasswordReset(request.email(), httpRequest.getRemoteAddr());
         return ResponseEntity.accepted().build();
     }
 

@@ -63,6 +63,9 @@ export interface SaleOrderDto {
   completedAt?: string | null;
   cancelledAt?: string | null;
   cancelReason?: string | null;
+  refundedAmount?: number;
+  refundedAt?: string | null;
+  refundMethod?: string | null;
   createdAt: string;
   items: SaleOrderItemDto[];
 }

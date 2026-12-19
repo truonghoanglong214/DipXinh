@@ -44,6 +44,7 @@ export const SchedulePage: React.FC = () => {
     phone?: string;
     email?: string;
     variantId?: string;
+    variantIds?: string[];
   } | null>(null);
 
   const loadData = useCallback(async () => {
@@ -126,18 +127,22 @@ export const SchedulePage: React.FC = () => {
         />
       ) : (
         <FittingCalendarTab
+          shopId={shop.id}
           selectedDate={selectedDate}
           onDateChange={setSelectedDate}
           policy={policy}
           appointments={appointments}
+          rentalRows={rentalRows}
           isLoading={isLoading}
           onUpdateStatus={handleUpdateFittingStatus}
+          onRefresh={loadData}
           onCreateRentalFromFitting={(app) =>
             setWalkInPrefill({
               name: app.customer?.contactName,
               phone: app.customer?.contactPhone || undefined,
               email: app.customer?.contactEmail || undefined,
               variantId: app.items?.[0]?.variantId,
+              variantIds: app.items?.map((i) => i.variantId),
             })
           }
         />

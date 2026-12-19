@@ -77,7 +77,7 @@ public class JdbcShopProvisioningAdapter implements ShopProvisioningPort {
                 p.staff_limit,
                 p.product_limit,
                 (SELECT COUNT(*) FROM shop_memberships m WHERE m.shop_id = s.shop_id AND m.status = 'ACTIVE') AS staff_used,
-                (SELECT COUNT(*) FROM products pr WHERE pr.shop_id = s.shop_id) AS product_used
+                (SELECT COUNT(*) FROM products pr WHERE pr.shop_id = s.shop_id AND pr.archived_at IS NULL) AS product_used
             FROM shop_subscriptions s
             JOIN saas_plans p ON p.id = s.plan_id
             WHERE s.shop_id = ?

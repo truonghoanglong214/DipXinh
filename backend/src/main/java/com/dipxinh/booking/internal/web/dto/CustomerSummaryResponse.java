@@ -7,5 +7,18 @@ public record CustomerSummaryResponse(
     UUID userId,
     String contactName,
     String contactPhone,
-    String contactEmail
-) {}
+    String contactEmail,
+    String measurements,
+    String crmNotes,
+    String riskFlag
+) {
+    public CustomerSummaryResponse(
+        UUID id,
+        UUID userId,
+        String contactName,
+        String contactPhone,
+        String contactEmail
+    ) {
+        this(id, userId, contactName, contactPhone, contactEmail, "{}", null, "NONE");
+    }
+}

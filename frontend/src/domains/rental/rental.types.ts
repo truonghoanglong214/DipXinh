@@ -27,6 +27,18 @@ export interface CustomerSummaryDto {
   contactName: string;
   contactPhone?: string | null;
   contactEmail?: string | null;
+  measurements?: string | null;
+  crmNotes?: string | null;
+  riskFlag?: 'NONE' | 'VIP' | 'WATCHLIST' | 'BLACKLIST' | string | null;
+}
+
+export interface UpdateCustomerPayload {
+  contactName: string;
+  contactPhone: string;
+  contactEmail?: string;
+  measurements?: string;
+  crmNotes?: string;
+  riskFlag?: string;
 }
 
 export interface AssignedUnitDto {
@@ -152,6 +164,7 @@ export interface ReturnAndSettlePayload {
   damageFee?: number;
   settlementNote?: string;
   refundMethod?: 'CASH' | 'BANK_TRANSFER';
+  extraChargeMethod?: 'CASH' | 'BANK_TRANSFER';
   accessoriesChecklist?: AccessoryCheckItem[];
   unitOutcomes?: Array<{
     rentalUnitId: string;
@@ -208,6 +221,7 @@ export interface FittingAppointmentDto {
     variantSku?: string | null;
     sizeLabel?: string | null;
     colorLabel?: string | null;
+    hasAvailabilityConflict?: boolean;
   }>;
 }
 

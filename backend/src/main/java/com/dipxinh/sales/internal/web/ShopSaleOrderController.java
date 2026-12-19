@@ -26,9 +26,12 @@ public class ShopSaleOrderController {
         @PathVariable UUID shopId,
         @RequestParam(required = false) String status,
         @RequestParam(required = false) String q,
+        @RequestParam(required = false) UUID customerId,
+        @RequestParam(required = false) Integer page,
+        @RequestParam(required = false) Integer size,
         @AuthenticationPrincipal AuthenticatedUser principal
     ) {
-        return ResponseEntity.ok(saleOrderService.listShopOrders(shopId, principal.userId(), status, q));
+        return ResponseEntity.ok(saleOrderService.listShopOrders(shopId, principal.userId(), status, q, customerId, page, size));
     }
 
     @GetMapping("/{orderId}")

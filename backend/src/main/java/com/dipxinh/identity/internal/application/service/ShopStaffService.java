@@ -20,6 +20,7 @@ import com.dipxinh.shared.exception.BusinessRuleException;
 import com.dipxinh.shared.exception.ConflictException;
 import com.dipxinh.shared.exception.ForbiddenException;
 import com.dipxinh.shared.exception.ResourceNotFoundException;
+import com.dipxinh.shared.util.HtmlEscapeUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -101,7 +102,7 @@ public class ShopStaffService {
 
     @Transactional(readOnly = true)
     public List<ShopMemberItem> listMembers(UUID shopId, UUID actorUserId) {
-        tenantGuard.requireRole(shopId, actorUserId, ShopRoleCode.STAFF);
+        tenantGuard.requireRoleAllowingSuspendedSettlement(shopId, actorUserId, ShopRoleCode.STAFF);
 
         List<ShopMembership> memberships = membershipRepository.findAllByShopId(shopId);
         Map<UUID, ShopRole> rolesById = shopRoleRepository.findAllByShopId(shopId).stream()
@@ -204,7 +205,7 @@ public class ShopStaffService {
 
     @Transactional(readOnly = true)
     public List<ShopInvitation> listInvitations(UUID shopId, UUID actorUserId) {
-        tenantGuard.requireRole(shopId, actorUserId, ShopRoleCode.MANAGER);
+        tenantGuard.requireRoleAllowingSuspendedSettlement(shopId, actorUserId, ShopRoleCode.MANAGER);
         return invitationRepository.findAllByShopIdOrderByCreatedAtDesc(shopId);
     }
 
@@ -215,7 +216,7 @@ public class ShopStaffService {
         String email,
         String roleCode
     ) {
-        ShopRoleCode actorRole = tenantGuard.requireRole(shopId, actorUserId, ShopRoleCode.MANAGER);
+        ShopRoleCode actorRole = tenantGuard.requireActiveSubscriptionForCreate(shopId, actorUserId, ShopRoleCode.MANAGER);
 
         ShopRoleCode targetRole = parseAssignableRole(roleCode);
         if (targetRole == ShopRoleCode.MANAGER && actorRole != ShopRoleCode.OWNER) {
@@ -269,7 +270,7 @@ public class ShopStaffService {
         String text = "Bạn được mời tham gia quản lý cửa hàng " + shopName
             + " với vai trò " + targetRole.getDisplayName() + ".\n"
             + "Mở liên kết sau để chấp nhận lời mời (hiệu lực 72 giờ):\n" + acceptLink;
-        String html = "<p>Bạn được mời tham gia cửa hàng <strong>" + shopName + "</strong> với vai trò <strong>" + targetRole.getDisplayName() + "</strong>.</p>"
+        String html = "<p>Bạn được mời tham gia cửa hàng <strong>" + HtmlEscapeUtils.escapeHtml(shopName) + "</strong> với vai trò <strong>" + HtmlEscapeUtils.escapeHtml(targetRole.getDisplayName()) + "</strong>.</p>"
             + "<p><a href=\"" + acceptLink + "\" style=\"display:inline-block;padding:10px 18px;background:#111827;color:#ffffff;text-decoration:none;border-radius:6px;\">Chấp nhận lời mời</a></p>";
         eventPublisher.publishEvent(new EmailOutboxRequestEvent(
             shopId, "SHOP_STAFF_INVITATION", saved.id(), normalizedEmail, subject, html, text
@@ -432,7 +433,7 @@ public class ShopStaffService {
 
     private void enforceStaffLimitForNewActiveMember(UUID shopId) {
         shopProvisioningPort.findShopQuota(shopId).ifPresent(quota -> {
-            if (quota.staffLimit() > 0 && quota.staffUsed() >= quota.staffLimit()) {
+            if (quota.staffLimit() >= 0 && quota.staffUsed() >= quota.staffLimit()) {
                 throw new BusinessRuleException(
                     "STAFF_LIMIT_REACHED",
                     "Cửa hàng đã đạt giới hạn nhân viên của gói hiện tại (" + quota.staffLimit() + " nhân viên)"

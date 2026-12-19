@@ -55,6 +55,11 @@ public class FittingAppointmentEntity {
         this.status = nextStatus;
     }
 
+    public void reschedule(Instant newStartsAt, Instant newEndsAt) {
+        this.startsAt = newStartsAt;
+        this.endsAt = newEndsAt;
+    }
+
     public UUID getId() { return id; }
     public UUID getShopId() { return shopId; }
     public UUID getCustomerId() { return customerId; }

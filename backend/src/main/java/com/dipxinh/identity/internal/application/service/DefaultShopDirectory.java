@@ -44,6 +44,7 @@ public class DefaultShopDirectory implements ShopDirectory {
         }
         return shopRepository.findBySlug(slug.trim().toLowerCase(Locale.ROOT))
             .filter(shop -> shop.status() != ShopStatus.SUSPENDED)
+            .filter(shop -> isStorefrontSubscriptionAllowed(shop.id()))
             .map(shop -> {
                 ShopSettings settings = shopSettingRepository.findByShopId(shop.id())
                     .orElseGet(() -> ShopSettings.defaultSettings(shop.id()));
@@ -66,6 +67,7 @@ public class DefaultShopDirectory implements ShopDirectory {
         }
         return shopRepository.findBySlug(slug.trim().toLowerCase(Locale.ROOT))
             .filter(shop -> shop.status() != ShopStatus.SUSPENDED)
+            .filter(shop -> isStorefrontSubscriptionAllowed(shop.id()))
             .map(shop -> toOperationalInfo(shop))
             .filter(ShopOperationalInfo::storeEnabled);
     }
@@ -77,8 +79,16 @@ public class DefaultShopDirectory implements ShopDirectory {
             return Optional.empty();
         }
         return shopRepository.findById(shopId)
-            .filter(shop -> shop.status() != ShopStatus.SUSPENDED)
             .map(this::toOperationalInfo);
+    }
+
+    private boolean isStorefrontSubscriptionAllowed(UUID shopId) {
+        return shopProvisioningPort.findShopQuota(shopId)
+            .map(quota -> {
+                String status = quota.status();
+                return !"RESTRICTED".equalsIgnoreCase(status) && !"CANCELLED".equalsIgnoreCase(status);
+            })
+            .orElse(true);
     }
 
     private ShopOperationalInfo toOperationalInfo(com.dipxinh.identity.internal.domain.Shop shop) {

@@ -58,7 +58,7 @@ public class ShopReportingService {
         LocalDate fromDate,
         LocalDate toDate
     ) {
-        tenantGuard.requireRole(shopId, actorUserId, ShopRoleCode.MANAGER);
+        tenantGuard.requireRoleAllowingSuspendedSettlement(shopId, actorUserId, ShopRoleCode.MANAGER);
 
         ShopDirectory.ShopOperationalInfo shop = shopDirectory.findOperationalInfoByShopId(shopId)
             .orElseThrow(() -> new ResourceNotFoundException("SHOP_NOT_FOUND", "Không tìm thấy cửa hàng"));
@@ -116,7 +116,7 @@ public class ShopReportingService {
 
     @Transactional(readOnly = true)
     public TodayDeskResponse getTodayDesk(UUID shopId, UUID actorUserId) {
-        tenantGuard.requireRole(shopId, actorUserId, ShopRoleCode.STAFF);
+        tenantGuard.requireRoleAllowingSuspendedSettlement(shopId, actorUserId, ShopRoleCode.STAFF);
 
         ShopDirectory.ShopOperationalInfo shop = shopDirectory.findOperationalInfoByShopId(shopId)
             .orElseThrow(() -> new ResourceNotFoundException("SHOP_NOT_FOUND", "Không tìm thấy cửa hàng"));
@@ -147,7 +147,7 @@ public class ShopReportingService {
         LocalDate toDate,
         String granularityParam
     ) {
-        tenantGuard.requireRole(shopId, actorUserId, ShopRoleCode.MANAGER);
+        tenantGuard.requireRoleAllowingSuspendedSettlement(shopId, actorUserId, ShopRoleCode.MANAGER);
 
         ShopDirectory.ShopOperationalInfo shop = shopDirectory.findOperationalInfoByShopId(shopId)
             .orElseThrow(() -> new ResourceNotFoundException("SHOP_NOT_FOUND", "Không tìm thấy cửa hàng"));
@@ -190,7 +190,7 @@ public class ShopReportingService {
         CashflowTotals curCash = queryCashflowTotals(shopId, curStart, curEnd);
         CashflowTotals prevCash = queryCashflowTotals(shopId, prevStart, prevEnd);
 
-        HeldDepositSummary depositSummary = queryHeldDepositSummary(shopId, next7DaysTs);
+        HeldDepositSummary depositSummary = queryHeldDepositSummary(shopId, nowTs, next7DaysTs);
         BigDecimal pendingReceivables = queryPendingReceivables(shopId, nowTs);
 
         long curOrders = curRental.ordersCount() + curSale.ordersCount();
@@ -309,7 +309,7 @@ public class ShopReportingService {
                 BigDecimal lateFee = scale2(rs.getBigDecimal("late_fee_sum"));
                 BigDecimal damageFee = scale2(rs.getBigDecimal("damage_fee_sum"));
                 BigDecimal refundedAdv = scale2(rs.getBigDecimal("refunded_advance_sum"));
-                BigDecimal netRentalCollected = rentalPaid.subtract(refundedAdv).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
+                BigDecimal netRentalCollected = rentalPaid.subtract(refundedAdv).setScale(2, RoundingMode.HALF_UP);
                 BigDecimal netRentalRevenue = netRentalCollected.add(lateFee).add(damageFee).setScale(2, RoundingMode.HALF_UP);
                 return new RentalStats(
                     netRentalRevenue,
@@ -331,21 +331,36 @@ public class ShopReportingService {
         return jdbcTemplate.queryForObject(
             """
             SELECT
-                COALESCE(SUM(paid_amount), 0) AS revenue_sum,
-                COUNT(*) AS order_count
-            FROM sale_orders
-            WHERE shop_id = ?
-              AND status IN ('PAID', 'COMPLETED')
-              AND paid_at >= ?
-              AND paid_at < ?
+                (
+                    (SELECT COALESCE(SUM(paid_amount), 0)
+                     FROM sale_orders
+                     WHERE shop_id = ?
+                       AND paid_at IS NOT NULL
+                       AND paid_at >= ?
+                       AND paid_at < ?)
+                    -
+                    (SELECT COALESCE(SUM(refunded_amount), 0)
+                     FROM sale_orders
+                     WHERE shop_id = ?
+                       AND refunded_amount > 0
+                       AND refunded_at IS NOT NULL
+                       AND refunded_at >= ?
+                       AND refunded_at < ?)
+                ) AS revenue_sum,
+                (SELECT COUNT(*)
+                 FROM sale_orders
+                 WHERE shop_id = ?
+                   AND paid_at IS NOT NULL
+                   AND paid_at >= ?
+                   AND paid_at < ?) AS order_count
             """,
             (rs, rowNum) -> new SaleStats(
                 scale2(rs.getBigDecimal("revenue_sum")),
                 rs.getLong("order_count")
             ),
-            shopId,
-            start,
-            end
+            shopId, start, end,
+            shopId, start, end,
+            shopId, start, end
         );
     }
 
@@ -534,16 +549,23 @@ public class ShopReportingService {
                     (SELECT COALESCE(SUM(so.paid_amount), 0)
                      FROM sale_orders so
                      WHERE so.shop_id = ?
-                       AND so.status IN ('PAID', 'COMPLETED')
+                       AND so.paid_at IS NOT NULL
                        AND so.paid_at >= ? AND so.paid_at < ?)
                 ) AS cash_in,
                 (
-                    SELECT COALESCE(SUM(pt.amount), 0)
-                    FROM payment_transactions pt
-                    WHERE pt.shop_id = ?
-                      AND pt.kind = 'REFUND'
-                      AND pt.status = 'VERIFIED'
-                      AND pt.created_at >= ? AND pt.created_at < ?
+                    (SELECT COALESCE(SUM(pt.amount), 0)
+                     FROM payment_transactions pt
+                     WHERE pt.shop_id = ?
+                       AND pt.kind = 'REFUND'
+                       AND pt.status = 'VERIFIED'
+                       AND pt.created_at >= ? AND pt.created_at < ?)
+                    +
+                    (SELECT COALESCE(SUM(so.refunded_amount), 0)
+                     FROM sale_orders so
+                     WHERE so.shop_id = ?
+                       AND so.refunded_amount > 0
+                       AND so.refunded_at IS NOT NULL
+                       AND so.refunded_at >= ? AND so.refunded_at < ?)
                 ) AS cash_out
             """,
             (rs, rowNum) -> new CashflowTotals(
@@ -552,11 +574,12 @@ public class ShopReportingService {
             ),
             shopId, start, end,
             shopId, start, end,
+            shopId, start, end,
             shopId, start, end
         );
     }
 
-    private HeldDepositSummary queryHeldDepositSummary(UUID shopId, Timestamp next7DaysTs) {
+    private HeldDepositSummary queryHeldDepositSummary(UUID shopId, Timestamp nowTs, Timestamp next7DaysTs) {
         return jdbcTemplate.queryForObject(
             """
             SELECT
@@ -567,7 +590,7 @@ public class ShopReportingService {
                     WHERE GREATEST(0, deposit_collected - deposit_refunded - LEAST(deposit_collected, late_fee + damage_fee)) > 0
                 ) AS held_orders_count,
                 COALESCE(SUM(
-                    CASE WHEN status = 'IN_PROGRESS' AND return_due_at < ?
+                    CASE WHEN status = 'IN_PROGRESS' AND return_due_at >= ? AND return_due_at < ?
                          THEN GREATEST(0, deposit_collected - deposit_refunded - LEAST(deposit_collected, late_fee + damage_fee))
                          ELSE 0
                     END
@@ -581,6 +604,7 @@ public class ShopReportingService {
                 rs.getLong("held_orders_count"),
                 scale2(rs.getBigDecimal("due_next_7_days"))
             ),
+            nowTs,
             next7DaysTs,
             shopId
         );
@@ -728,7 +752,7 @@ public class ShopReportingService {
                 COUNT(*) AS cnt
             FROM sale_orders so
             WHERE so.shop_id = ?
-              AND so.status IN ('PAID', 'COMPLETED')
+              AND so.paid_at IS NOT NULL
               AND so.paid_at >= ?
               AND so.paid_at < ?
             GROUP BY 1
@@ -746,10 +770,35 @@ public class ShopReportingService {
             }
         }, tzId, shopId, start, end);
 
+        String saleRefundSql = String.format(
+            """
+            SELECT
+                date_trunc('%s', so.refunded_at AT TIME ZONE ?)::date AS bucket,
+                COALESCE(SUM(so.refunded_amount), 0) AS amt
+            FROM sale_orders so
+            WHERE so.shop_id = ?
+              AND so.refunded_amount > 0
+              AND so.refunded_at IS NOT NULL
+              AND so.refunded_at >= ?
+              AND so.refunded_at < ?
+            GROUP BY 1
+            """,
+            truncUnit
+        );
+        jdbcTemplate.query(saleRefundSql, rs -> {
+            LocalDate b = rs.getDate("bucket").toLocalDate();
+            BucketAcc acc = buckets.get(b);
+            if (acc != null) {
+                BigDecimal refundAmt = scale2(rs.getBigDecimal("amt"));
+                acc.saleRevenue = acc.saleRevenue.subtract(refundAmt);
+                acc.cashOut = acc.cashOut.add(refundAmt);
+            }
+        }, tzId, shopId, start, end);
+
         List<ShopAnalyticsResponse.TimeSeriesPoint> result = new ArrayList<>(buckets.size());
         for (Map.Entry<LocalDate, BucketAcc> entry : buckets.entrySet()) {
             BucketAcc acc = entry.getValue();
-            BigDecimal rentalRev = acc.rentalPaid.subtract(acc.advRefunded).max(BigDecimal.ZERO)
+            BigDecimal rentalRev = acc.rentalPaid.subtract(acc.advRefunded)
                 .add(acc.rentalFees).setScale(2, RoundingMode.HALF_UP);
             result.add(new ShopAnalyticsResponse.TimeSeriesPoint(
                 entry.getKey().toString(),
@@ -803,7 +852,7 @@ public class ShopReportingService {
                 COUNT(*) AS tx_count
             FROM sale_orders so
             WHERE so.shop_id = ?
-              AND so.status IN ('PAID', 'COMPLETED')
+              AND so.paid_at IS NOT NULL
               AND so.paid_at >= ? AND so.paid_at < ?
             GROUP BY so.payment_method
             """,
@@ -811,6 +860,31 @@ public class ShopReportingService {
                 String method = rs.getString("method");
                 MethodAcc acc = map.computeIfAbsent(method, k -> new MethodAcc());
                 acc.cashIn = acc.cashIn.add(scale2(rs.getBigDecimal("cash_in")));
+                acc.txCount += rs.getLong("tx_count");
+            },
+            shopId, start, end
+        );
+
+        jdbcTemplate.query(
+            """
+            SELECT
+                COALESCE(
+                    so.refund_method,
+                    CASE WHEN so.payment_method = 'BANK_TRANSFER' THEN 'BANK_TRANSFER' ELSE 'CASH' END
+                ) AS method,
+                COALESCE(SUM(so.refunded_amount), 0) AS cash_out,
+                COUNT(*) AS tx_count
+            FROM sale_orders so
+            WHERE so.shop_id = ?
+              AND so.refunded_amount > 0
+              AND so.refunded_at IS NOT NULL
+              AND so.refunded_at >= ? AND so.refunded_at < ?
+            GROUP BY 1
+            """,
+            rs -> {
+                String method = rs.getString("method");
+                MethodAcc acc = map.computeIfAbsent(method, k -> new MethodAcc());
+                acc.cashOut = acc.cashOut.add(scale2(rs.getBigDecimal("cash_out")));
                 acc.txCount += rs.getLong("tx_count");
             },
             shopId, start, end
@@ -843,7 +917,56 @@ public class ShopReportingService {
             """
             SELECT
                 r.channel,
-                COALESCE(SUM(r.rental_paid + r.late_fee + r.damage_fee), 0) AS rev,
+                COALESCE(SUM(
+                    CASE
+                        WHEN pt.kind = 'COLLECTION'
+                             AND pt.idempotency_key NOT LIKE '%:SECURITY_DEPOSIT'
+                             AND pt.idempotency_key NOT LIKE '%:EXTRA_CHARGE'
+                            THEN pt.amount
+                        WHEN pt.kind = 'REFUND'
+                             AND pt.idempotency_key LIKE '%:ADVANCE_REFUND'
+                            THEN -pt.amount
+                        ELSE 0
+                    END
+                ), 0) AS rev
+            FROM payment_transactions pt
+            JOIN rental_orders r ON r.shop_id = pt.shop_id AND r.id = pt.order_id
+            WHERE pt.shop_id = ?
+              AND pt.status = 'VERIFIED'
+              AND pt.created_at >= ? AND pt.created_at < ?
+            GROUP BY r.channel
+            """,
+            rs -> {
+                String ch = rs.getString("channel");
+                ChannelAcc acc = map.computeIfAbsent(ch, k -> new ChannelAcc());
+                acc.revenue = acc.revenue.add(scale2(rs.getBigDecimal("rev")));
+            },
+            shopId, start, end
+        );
+
+        jdbcTemplate.query(
+            """
+            SELECT
+                r.channel,
+                COALESCE(SUM(r.late_fee + r.damage_fee), 0) AS fees
+            FROM rental_orders r
+            WHERE r.shop_id = ?
+              AND r.status = 'COMPLETED'
+              AND r.settled_at >= ? AND r.settled_at < ?
+            GROUP BY r.channel
+            """,
+            rs -> {
+                String ch = rs.getString("channel");
+                ChannelAcc acc = map.computeIfAbsent(ch, k -> new ChannelAcc());
+                acc.revenue = acc.revenue.add(scale2(rs.getBigDecimal("fees")));
+            },
+            shopId, start, end
+        );
+
+        jdbcTemplate.query(
+            """
+            SELECT
+                r.channel,
                 COUNT(*) AS cnt
             FROM rental_orders r
             WHERE r.shop_id = ?
@@ -851,6 +974,26 @@ public class ShopReportingService {
               AND COALESCE(r.confirmed_at, r.handed_over_at, r.settled_at, r.created_at) >= ?
               AND COALESCE(r.confirmed_at, r.handed_over_at, r.settled_at, r.created_at) < ?
             GROUP BY r.channel
+            """,
+            rs -> {
+                String ch = rs.getString("channel");
+                ChannelAcc acc = map.computeIfAbsent(ch, k -> new ChannelAcc());
+                acc.ordersCount += rs.getLong("cnt");
+            },
+            shopId, start, end
+        );
+
+        jdbcTemplate.query(
+            """
+            SELECT
+                so.channel,
+                COALESCE(SUM(so.paid_amount), 0) AS rev,
+                COUNT(*) AS cnt
+            FROM sale_orders so
+            WHERE so.shop_id = ?
+              AND so.paid_at IS NOT NULL
+              AND so.paid_at >= ? AND so.paid_at < ?
+            GROUP BY so.channel
             """,
             rs -> {
                 String ch = rs.getString("channel");
@@ -865,19 +1008,18 @@ public class ShopReportingService {
             """
             SELECT
                 so.channel,
-                COALESCE(SUM(so.paid_amount), 0) AS rev,
-                COUNT(*) AS cnt
+                COALESCE(SUM(so.refunded_amount), 0) AS refunded
             FROM sale_orders so
             WHERE so.shop_id = ?
-              AND so.status IN ('PAID', 'COMPLETED')
-              AND so.paid_at >= ? AND so.paid_at < ?
+              AND so.refunded_amount > 0
+              AND so.refunded_at IS NOT NULL
+              AND so.refunded_at >= ? AND so.refunded_at < ?
             GROUP BY so.channel
             """,
             rs -> {
                 String ch = rs.getString("channel");
                 ChannelAcc acc = map.computeIfAbsent(ch, k -> new ChannelAcc());
-                acc.revenue = acc.revenue.add(scale2(rs.getBigDecimal("rev")));
-                acc.ordersCount += rs.getLong("cnt");
+                acc.revenue = acc.revenue.subtract(scale2(rs.getBigDecimal("refunded")));
             },
             shopId, start, end
         );

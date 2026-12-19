@@ -25,7 +25,7 @@ export interface WalkInPosDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   onCreated: (order: RentalOrderDto) => void;
-  prefillCustomer?: { name?: string; phone?: string; email?: string; variantId?: string };
+  prefillCustomer?: { name?: string; phone?: string; email?: string; variantId?: string; variantIds?: string[] };
 }
 
 interface DraftLine {
@@ -102,13 +102,21 @@ export const WalkInPosDrawer: React.FC<WalkInPosDrawerProps> = ({
         setCustomerSuggestions(custList);
         if (rentalProds.length > 0) {
           const allVariantIds = new Set(rentalProds.flatMap((p) => p.variants.map((v) => v.id)));
-          const preferredVariantId =
-            prefillCustomer?.variantId && allVariantIds.has(prefillCustomer.variantId)
-              ? prefillCustomer.variantId
-              : rentalProds[0].variants[0].id;
-          setLines((prev) =>
-            prev.length > 0 ? prev : [{ variantId: preferredVariantId, quantity: 1 }]
-          );
+          const prefillIds = (prefillCustomer?.variantIds || [])
+            .filter((id) => allVariantIds.has(id));
+          if (prefillIds.length > 0) {
+            setLines((prev) =>
+              prev.length > 0 ? prev : prefillIds.map((variantId) => ({ variantId, quantity: 1 }))
+            );
+          } else {
+            const preferredVariantId =
+              prefillCustomer?.variantId && allVariantIds.has(prefillCustomer.variantId)
+                ? prefillCustomer.variantId
+                : rentalProds[0].variants[0].id;
+            setLines((prev) =>
+              prev.length > 0 ? prev : [{ variantId: preferredVariantId, quantity: 1 }]
+            );
+          }
         }
       })
       .catch(() => {});

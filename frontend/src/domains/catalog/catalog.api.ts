@@ -122,6 +122,12 @@ export const catalogApi = {
     return mapProduct(raw);
   },
 
+  archiveProduct: async (shopId: string, productId: string): Promise<void> => {
+    await apiClient.delete(
+      `/v1/shops/${encodeURIComponent(shopId)}/products/${encodeURIComponent(productId)}`
+    );
+  },
+
   createProduct: async (shopId: string, payload: SaveProductPayload): Promise<ProductDto> => {
     const raw = await apiClient.post<BackendProductDto>(
       `/v1/shops/${encodeURIComponent(shopId)}/products`,

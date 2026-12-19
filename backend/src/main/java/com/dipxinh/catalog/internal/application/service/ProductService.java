@@ -5,6 +5,8 @@ import com.dipxinh.catalog.internal.application.port.out.ProductRepository;
 import com.dipxinh.catalog.internal.application.port.out.ProductVariantRepository;
 import com.dipxinh.catalog.internal.domain.Product;
 import com.dipxinh.catalog.internal.domain.ProductVariant;
+import com.dipxinh.catalog.internal.infrastructure.entity.ProductEntity;
+import com.dipxinh.catalog.internal.infrastructure.repository.SpringDataProductRepository;
 import com.dipxinh.catalog.internal.web.dto.CreateProductRequest;
 import com.dipxinh.catalog.internal.web.dto.ProductResponse;
 import com.dipxinh.catalog.internal.web.dto.UpdateProductRequest;
@@ -15,6 +17,7 @@ import com.dipxinh.identity.api.TenantGuard;
 import com.dipxinh.shared.exception.BusinessRuleException;
 import com.dipxinh.shared.exception.ConflictException;
 import com.dipxinh.shared.exception.ResourceNotFoundException;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -34,6 +37,8 @@ public class ProductService {
     private final CategoryRepository categoryRepository;
     private final ProductRepository productRepository;
     private final ProductVariantRepository variantRepository;
+    private final SpringDataProductRepository springDataProductRepository;
+    private final JdbcTemplate jdbcTemplate;
     private final Clock clock;
 
     public ProductService(
@@ -42,6 +47,8 @@ public class ProductService {
         CategoryRepository categoryRepository,
         ProductRepository productRepository,
         ProductVariantRepository variantRepository,
+        SpringDataProductRepository springDataProductRepository,
+        JdbcTemplate jdbcTemplate,
         Clock clock
     ) {
         this.tenantGuard = tenantGuard;
@@ -49,12 +56,14 @@ public class ProductService {
         this.categoryRepository = categoryRepository;
         this.productRepository = productRepository;
         this.variantRepository = variantRepository;
+        this.springDataProductRepository = springDataProductRepository;
+        this.jdbcTemplate = jdbcTemplate;
         this.clock = clock;
     }
 
     @Transactional
     public ProductResponse createProduct(UUID shopId, UUID actorUserId, CreateProductRequest request) {
-        tenantGuard.requireRole(shopId, actorUserId, ShopRoleCode.MANAGER);
+        tenantGuard.requireActiveSubscriptionForCreate(shopId, actorUserId, ShopRoleCode.MANAGER);
 
         if (!request.supportsRental() && !request.supportsSale()) {
             throw new BusinessRuleException("INVALID_PRODUCT_MODE", "Sản phẩm phải hỗ trợ ít nhất Cho thuê hoặc Bán");
@@ -182,7 +191,7 @@ public class ProductService {
         String search,
         Boolean publishedOnly
     ) {
-        tenantGuard.requireRole(shopId, actorUserId, ShopRoleCode.STAFF);
+        tenantGuard.requireRoleAllowingSuspendedSettlement(shopId, actorUserId, ShopRoleCode.STAFF);
 
         List<Product> products = Boolean.TRUE.equals(publishedOnly)
             ? productRepository.findAllByShopIdAndIsPublishedTrue(shopId)
@@ -193,11 +202,56 @@ public class ProductService {
 
     @Transactional(readOnly = true)
     public ProductResponse getProductByShop(UUID shopId, UUID productId, UUID actorUserId) {
-        tenantGuard.requireRole(shopId, actorUserId, ShopRoleCode.STAFF);
+        tenantGuard.requireRoleAllowingSuspendedSettlement(shopId, actorUserId, ShopRoleCode.STAFF);
         Product product = productRepository.findByShopIdAndId(shopId, productId)
             .orElseThrow(() -> new ResourceNotFoundException("PRODUCT_NOT_FOUND", "Không tìm thấy sản phẩm"));
         List<ProductVariant> variants = variantRepository.findAllByShopIdAndProductId(shopId, product.id());
         return toResponse(product, variants);
+    }
+
+    @Transactional
+    public void archiveProduct(UUID shopId, UUID productId, UUID actorUserId) {
+        tenantGuard.requireRole(shopId, actorUserId, ShopRoleCode.MANAGER);
+        ProductEntity entity = springDataProductRepository.findByShopIdAndIdAndArchivedAtIsNull(shopId, productId)
+            .orElseThrow(() -> new ResourceNotFoundException("PRODUCT_NOT_FOUND", "Không tìm thấy sản phẩm"));
+
+        Integer activeRentals = jdbcTemplate.queryForObject(
+            """
+            SELECT COUNT(*)
+            FROM rental_order_items roi
+            JOIN rental_orders ro ON ro.shop_id = roi.shop_id AND ro.id = roi.order_id
+            JOIN product_variants pv ON pv.shop_id = roi.shop_id AND pv.id = roi.variant_id
+            WHERE roi.shop_id = ?
+              AND pv.product_id = ?
+              AND ro.status IN ('PENDING_PAYMENT', 'CONFIRMED', 'IN_PROGRESS')
+            """,
+            Integer.class,
+            shopId,
+            productId
+        );
+        Integer activeSales = jdbcTemplate.queryForObject(
+            """
+            SELECT COUNT(*)
+            FROM sale_order_items soi
+            JOIN sale_orders so ON so.shop_id = soi.shop_id AND so.id = soi.order_id
+            JOIN product_variants pv ON pv.shop_id = soi.shop_id AND pv.id = soi.variant_id
+            WHERE soi.shop_id = ?
+              AND pv.product_id = ?
+              AND so.status = 'PENDING_PAYMENT'
+            """,
+            Integer.class,
+            shopId,
+            productId
+        );
+        if ((activeRentals != null && activeRentals > 0) || (activeSales != null && activeSales > 0)) {
+            throw new ConflictException(
+                "PRODUCT_HAS_ACTIVE_ORDERS",
+                "Không thể lưu trữ sản phẩm đang có đơn thuê hoặc đơn mua chờ xử lý"
+            );
+        }
+
+        entity.archive(Instant.now(clock));
+        springDataProductRepository.save(entity);
     }
 
     @Transactional(readOnly = true)

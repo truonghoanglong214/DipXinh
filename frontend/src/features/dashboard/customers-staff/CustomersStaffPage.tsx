@@ -3,10 +3,14 @@ import { useOutletContext, useSearchParams } from 'react-router-dom';
 import { Copy, RefreshCw, Trash2, UserPlus, Users } from 'lucide-react';
 import {
   bookingApi,
+  fittingApi,
+  FITTING_STATUS_META,
   RENTAL_STATUS_META,
   type CustomerSummaryDto,
+  type FittingAppointmentDto,
   type RentalOrderDto,
 } from '@/domains/rental';
+import { SALE_STATUS_META, salesApi, type SaleOrderDto } from '@/domains/sales';
 import type { DomainRole } from '@/domains/auth';
 import {
   staffApi,
@@ -25,6 +29,7 @@ import {
   Input,
   Select,
   Tabs,
+  Textarea,
   useToast,
   type DataTableColumn,
 } from '@/shared/ui';
@@ -51,7 +56,17 @@ export const CustomersStaffPage: React.FC = () => {
   const [customers, setCustomers] = useState<CustomerSummaryDto[]>([]);
   const [isLoadingCustomers, setIsLoadingCustomers] = useState(true);
   const [selectedCustomer, setSelectedCustomer] = useState<CustomerSummaryDto | null>(null);
+  const [customerDrawerTab, setCustomerDrawerTab] = useState<'rentals' | 'sales' | 'fittings'>('rentals');
   const [customerOrders, setCustomerOrders] = useState<RentalOrderDto[]>([]);
+  const [customerSaleOrders, setCustomerSaleOrders] = useState<SaleOrderDto[]>([]);
+  const [customerFittings, setCustomerFittings] = useState<FittingAppointmentDto[]>([]);
+  const [crmName, setCrmName] = useState('');
+  const [crmPhone, setCrmPhone] = useState('');
+  const [crmEmail, setCrmEmail] = useState('');
+  const [crmMeasurements, setCrmMeasurements] = useState('{}');
+  const [crmNotes, setCrmNotes] = useState('');
+  const [crmRiskFlag, setCrmRiskFlag] = useState('NONE');
+  const [isSavingCrm, setIsSavingCrm] = useState(false);
 
   // Staff state
   const [members, setMembers] = useState<ShopMemberItem[]>([]);
@@ -116,14 +131,57 @@ export const CustomersStaffPage: React.FC = () => {
   }, [loadCustomers, loadStaff]);
 
   useEffect(() => {
+    const paramCustId = searchParams.get('customer');
+    if (paramCustId && customers.length > 0 && !selectedCustomer) {
+      const matched = customers.find((c) => c.id === paramCustId);
+      if (matched) setSelectedCustomer(matched);
+    }
+  }, [customers, searchParams, selectedCustomer]);
+
+  useEffect(() => {
     if (!selectedCustomer) return;
-    bookingApi
-      .listOrders(shop.id, {
-        search: selectedCustomer.contactPhone || selectedCustomer.contactName,
-      })
-      .then(setCustomerOrders)
-      .catch(() => setCustomerOrders([]));
+    setCrmName(selectedCustomer.contactName || '');
+    setCrmPhone(selectedCustomer.contactPhone || '');
+    setCrmEmail(selectedCustomer.contactEmail || '');
+    setCrmMeasurements(selectedCustomer.measurements || '{}');
+    setCrmNotes(selectedCustomer.crmNotes || '');
+    setCrmRiskFlag(selectedCustomer.riskFlag || 'NONE');
+    setCustomerDrawerTab('rentals');
+
+    Promise.allSettled([
+      bookingApi.listOrders(shop.id, { customerId: selectedCustomer.id }),
+      salesApi.listShopOrders(shop.id, { customerId: selectedCustomer.id }),
+      fittingApi.listShopFittings(shop.id, undefined, selectedCustomer.id),
+    ]).then(([rRes, sRes, fRes]) => {
+      setCustomerOrders(rRes.status === 'fulfilled' ? rRes.value : []);
+      setCustomerSaleOrders(sRes.status === 'fulfilled' ? sRes.value : []);
+      setCustomerFittings(fRes.status === 'fulfilled' ? fRes.value : []);
+    });
   }, [selectedCustomer, shop.id]);
+
+  const handleSaveCrm = async () => {
+    if (!selectedCustomer) return;
+    setIsSavingCrm(true);
+    try {
+      const updated = await bookingApi.updateCustomer(shop.id, selectedCustomer.id, {
+        contactName: crmName.trim(),
+        contactPhone: crmPhone.trim(),
+        contactEmail: crmEmail.trim() || undefined,
+        measurements: crmMeasurements.trim() || '{}',
+        crmNotes: crmNotes.trim() || undefined,
+        riskFlag: crmRiskFlag,
+      });
+      setCustomers((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+      setSelectedCustomer(updated);
+      toast.success('Đã cập nhật hồ sơ CRM khách hàng');
+    } catch (err) {
+      toast.error('Không thể lưu hồ sơ khách hàng', {
+        description: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      setIsSavingCrm(false);
+    }
+  };
 
   const filteredCustomers = useMemo(() => {
     const q = customerSearch.trim().toLowerCase();
@@ -224,11 +282,27 @@ export const CustomersStaffPage: React.FC = () => {
     },
     {
       id: 'type',
-      header: 'Kênh',
+      header: 'Phân loại',
       cell: (c) => (
-        <Badge tone={c.userId ? 'info' : 'neutral'} size="sm">
-          {c.userId ? 'Tài khoản Online' : 'Khách Walk-in'}
-        </Badge>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Badge tone={c.userId ? 'info' : 'neutral'} size="sm">
+            {c.userId ? 'Online' : 'Walk-in'}
+          </Badge>
+          {c.riskFlag && c.riskFlag !== 'NONE' && (
+            <Badge
+              tone={
+                c.riskFlag === 'VIP'
+                  ? 'success'
+                  : c.riskFlag === 'BLACKLIST'
+                    ? 'danger'
+                    : 'warning'
+              }
+              size="sm"
+            >
+              {c.riskFlag}
+            </Badge>
+          )}
+        </div>
       ),
     },
   ];
@@ -268,7 +342,8 @@ export const CustomersStaffPage: React.FC = () => {
       header: '',
       align: 'right',
       cell: (m) =>
-        m.roleCode !== 'OWNER' ? (
+        m.roleCode !== 'OWNER' &&
+        !(currentRole === 'SHOP_MANAGER' && m.roleCode === 'MANAGER') ? (
           <div className="inline-flex items-center gap-1.5">
             {currentRole === 'SHOP_OWNER' && (
               <Button
@@ -389,7 +464,8 @@ export const CustomersStaffPage: React.FC = () => {
                       <Badge tone="warning" size="sm">
                         {inv.status}
                       </Badge>
-                      {inv.status === 'PENDING' && (
+                      {inv.status === 'PENDING' &&
+                        !(currentRole === 'SHOP_MANAGER' && inv.roleCode === 'MANAGER') && (
                         <Button
                           variant="ghost"
                           size="sm"
@@ -412,42 +488,162 @@ export const CustomersStaffPage: React.FC = () => {
       <Drawer
         isOpen={Boolean(selectedCustomer)}
         onClose={() => setSelectedCustomer(null)}
-        size="md"
+        size="lg"
         mobileSheet
         title={selectedCustomer?.contactName || 'Hồ sơ khách hàng'}
         description={selectedCustomer?.contactPhone || selectedCustomer?.contactEmail || ''}
       >
-        <div className="space-y-4">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
-            Lịch sử đơn thuê tại cửa hàng ({customerOrders.length})
-          </h3>
-          {customerOrders.length === 0 ? (
-            <p className="text-xs text-ink-muted">Chưa có đơn thuê nào.</p>
-          ) : (
-            <div className="space-y-2.5">
-              {customerOrders.map((o) => {
-                const meta = RENTAL_STATUS_META[o.status];
-                return (
-                  <div
-                    key={o.id}
-                    className="p-3 rounded-xl border border-border-default bg-surface-subtle/50 text-xs space-y-1"
-                  >
-                    <div className="flex items-center justify-between">
-                      <strong className="font-mono text-primary">{o.publicCode}</strong>
-                      <Badge tone={meta.tone} size="sm">
-                        {meta.label}
-                      </Badge>
-                    </div>
-                    <p className="text-ink-muted font-mono">
-                      {formatDateTimeVi(o.pickupAt)} → {formatDateTimeVi(o.returnDueAt)}
-                    </p>
-                    <p className="font-mono font-semibold text-ink">
-                      Tổng thuê: {formatVnd(o.rentalAmount)}
-                    </p>
-                  </div>
-                );
-              })}
+        <div className="space-y-5">
+          <div className="p-4 rounded-xl border border-border-default bg-surface-subtle/40 space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-ink">
+                Thông tin CRM &amp; Số đo
+              </h3>
+              <Button variant="primary" size="sm" isLoading={isSavingCrm} onClick={handleSaveCrm}>
+                Lưu hồ sơ CRM
+              </Button>
             </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <FormField label="Họ tên">
+                <Input value={crmName} onChange={(e) => setCrmName(e.target.value)} />
+              </FormField>
+              <FormField label="Số điện thoại">
+                <Input value={crmPhone} onChange={(e) => setCrmPhone(e.target.value)} />
+              </FormField>
+              <FormField label="Email">
+                <Input value={crmEmail} onChange={(e) => setCrmEmail(e.target.value)} />
+              </FormField>
+              <FormField label="Phân loại rủi ro / VIP">
+                <Select
+                  value={crmRiskFlag}
+                  onChange={(e) => setCrmRiskFlag(e.target.value)}
+                  options={[
+                    { value: 'NONE', label: 'Bình thường (NONE)' },
+                    { value: 'VIP', label: 'Khách VIP' },
+                    { value: 'WATCHLIST', label: 'Cần lưu ý (WATCHLIST)' },
+                    { value: 'BLACKLIST', label: 'Hạn chế (BLACKLIST)' },
+                  ]}
+                />
+              </FormField>
+            </div>
+            <FormField label="Số đo (JSON)">
+              <Input
+                value={crmMeasurements}
+                onChange={(e) => setCrmMeasurements(e.target.value)}
+                placeholder='{"bust": 86, "waist": 64}'
+              />
+            </FormField>
+            <FormField label="Ghi chú nội bộ CRM">
+              <Textarea
+                rows={2}
+                value={crmNotes}
+                onChange={(e) => setCrmNotes(e.target.value)}
+                placeholder="Sở thích, lưu ý khi thử đồ..."
+              />
+            </FormField>
+          </div>
+
+          <Tabs
+            activeId={customerDrawerTab}
+            onChange={(id) => setCustomerDrawerTab(id as 'rentals' | 'sales' | 'fittings')}
+            items={[
+              { id: 'rentals', label: 'Đơn Thuê', count: customerOrders.length },
+              { id: 'sales', label: 'Đơn Mua', count: customerSaleOrders.length },
+              { id: 'fittings', label: 'Lịch Thử', count: customerFittings.length },
+            ]}
+          />
+
+          {customerDrawerTab === 'rentals' && (
+            customerOrders.length === 0 ? (
+              <p className="text-xs text-ink-muted">Chưa có đơn thuê nào.</p>
+            ) : (
+              <div className="space-y-2.5">
+                {customerOrders.map((o) => {
+                  const meta = RENTAL_STATUS_META[o.status];
+                  return (
+                    <div
+                      key={o.id}
+                      className="p-3 rounded-xl border border-border-default bg-surface-subtle/50 text-xs space-y-1"
+                    >
+                      <div className="flex items-center justify-between">
+                        <strong className="font-mono text-primary">{o.publicCode}</strong>
+                        <Badge tone={meta.tone} size="sm">
+                          {meta.label}
+                        </Badge>
+                      </div>
+                      <p className="text-ink-muted font-mono">
+                        {formatDateTimeVi(o.pickupAt)} → {formatDateTimeVi(o.returnDueAt)}
+                      </p>
+                      <p className="font-mono font-semibold text-ink">
+                        Tổng thuê: {formatVnd(o.rentalAmount)}
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
+            )
+          )}
+
+          {customerDrawerTab === 'sales' && (
+            customerSaleOrders.length === 0 ? (
+              <p className="text-xs text-ink-muted">Chưa có đơn mua hàng nào.</p>
+            ) : (
+              <div className="space-y-2.5">
+                {customerSaleOrders.map((so) => {
+                  const meta = SALE_STATUS_META[so.status] || { label: so.status, tone: 'neutral' as const };
+                  return (
+                    <div
+                      key={so.id}
+                      className="p-3 rounded-xl border border-border-default bg-surface-subtle/50 text-xs space-y-1"
+                    >
+                      <div className="flex items-center justify-between">
+                        <strong className="font-mono text-primary">{so.publicCode}</strong>
+                        <Badge tone={meta.tone} size="sm">
+                          {meta.label}
+                        </Badge>
+                      </div>
+                      <p className="text-ink-muted font-mono">{formatDateTimeVi(so.createdAt)}</p>
+                      <p className="font-mono font-semibold text-ink">
+                        Tổng đơn: {formatVnd(so.totalAmount)} ({so.paymentMethod})
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
+            )
+          )}
+
+          {customerDrawerTab === 'fittings' && (
+            customerFittings.length === 0 ? (
+              <p className="text-xs text-ink-muted">Chưa có lịch hẹn thử đồ nào.</p>
+            ) : (
+              <div className="space-y-2.5">
+                {customerFittings.map((fit) => {
+                  const meta = FITTING_STATUS_META[fit.status] || FITTING_STATUS_META.CONFIRMED;
+                  return (
+                    <div
+                      key={fit.id}
+                      className="p-3 rounded-xl border border-border-default bg-surface-subtle/50 text-xs space-y-1"
+                    >
+                      <div className="flex items-center justify-between">
+                        <strong className="font-mono text-primary">
+                          {formatDateTimeVi(fit.startsAt)}
+                        </strong>
+                        <Badge tone={meta.tone} size="sm">
+                          {meta.label}
+                        </Badge>
+                      </div>
+                      {fit.items.length > 0 && (
+                        <p className="text-ink">
+                          {fit.items.map((i) => i.productTitle).join(', ')}
+                        </p>
+                      )}
+                      {fit.notes && <p className="text-ink-muted">{fit.notes}</p>}
+                    </div>
+                  );
+                })}
+              </div>
+            )
           )}
         </div>
       </Drawer>

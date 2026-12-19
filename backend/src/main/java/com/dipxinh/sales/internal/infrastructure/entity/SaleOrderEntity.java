@@ -87,6 +87,15 @@ public class SaleOrderEntity {
     @Column(name = "cancel_reason", columnDefinition = "text")
     private String cancelReason;
 
+    @Column(name = "refunded_amount", nullable = false, precision = 14, scale = 2)
+    private BigDecimal refundedAmount = BigDecimal.ZERO;
+
+    @Column(name = "refunded_at")
+    private Instant refundedAt;
+
+    @Column(name = "refund_method", length = 24)
+    private String refundMethod;
+
     @Column(name = "created_by")
     private UUID createdBy;
 
@@ -169,6 +178,15 @@ public class SaleOrderEntity {
         this.cancelledAt = cancelledAt;
     }
 
+    public void markCancelledWithRefund(String reason, BigDecimal refundedAmount, String refundMethod, Instant now) {
+        this.status = SaleOrderStatus.CANCELLED;
+        this.cancelReason = reason;
+        this.cancelledAt = now;
+        this.refundedAmount = refundedAmount != null ? refundedAmount : BigDecimal.ZERO;
+        this.refundedAt = now;
+        this.refundMethod = refundMethod;
+    }
+
     public void markExpired() {
         this.status = SaleOrderStatus.EXPIRED;
     }
@@ -196,6 +214,9 @@ public class SaleOrderEntity {
     public UUID getCompletedBy() { return completedBy; }
     public Instant getCancelledAt() { return cancelledAt; }
     public String getCancelReason() { return cancelReason; }
+    public BigDecimal getRefundedAmount() { return refundedAmount; }
+    public Instant getRefundedAt() { return refundedAt; }
+    public String getRefundMethod() { return refundMethod; }
     public UUID getCreatedBy() { return createdBy; }
     public Instant getCreatedAt() { return createdAt; }
     public String getTrackingTokenHash() { return trackingTokenHash; }

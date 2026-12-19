@@ -39,18 +39,26 @@ export const AccessDeniedPage: React.FC<AccessDeniedPageProps> = ({
           </p>
         </div>
 
-        <div className="p-4 rounded-xl border border-border-default bg-surface-subtle text-left space-y-2 text-xs">
-          <div className="flex items-center justify-between">
-            <span className="font-semibold text-ink">Vai trò hiện tại của bạn:</span>
+        <div className="p-4 rounded-xl border border-border-default bg-surface-subtle text-left space-y-2.5 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold text-ink shrink-0">Vai trò hiện tại của bạn:</span>
             <Badge tone="warning" styleVariant="soft" withDot>
               {resolvedRole}
             </Badge>
           </div>
-          <div className="flex items-center justify-between">
-            <span className="font-semibold text-ink">Vai trò yêu cầu:</span>
-            <Badge tone="danger" styleVariant="solid">
-              {requiredRole}
-            </Badge>
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <span className="font-semibold text-ink shrink-0 pt-0.5">Vai trò yêu cầu:</span>
+            <div className="flex flex-wrap items-center justify-end gap-1.5">
+              {requiredRole
+                .split(/\s+hoặc\s+|\s*,\s*/i)
+                .map((r) => r.trim())
+                .filter(Boolean)
+                .map((roleName) => (
+                  <Badge key={roleName} tone="danger" styleVariant="solid" size="sm">
+                    {roleName}
+                  </Badge>
+                ))}
+            </div>
           </div>
         </div>
 

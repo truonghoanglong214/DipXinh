@@ -31,6 +31,9 @@ public record SaleOrderResponse(
     Instant completedAt,
     Instant cancelledAt,
     String cancelReason,
+    BigDecimal refundedAmount,
+    Instant refundedAt,
+    String refundMethod,
     Instant createdAt,
     List<LineItemResponse> items
 ) {

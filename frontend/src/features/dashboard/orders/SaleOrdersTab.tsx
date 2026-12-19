@@ -5,9 +5,11 @@ import { FilterToolbar, MoneySummaryList } from '@/shared/patterns';
 import {
   Badge,
   Button,
+  ConfirmDialog,
   DataTable,
   Drawer,
   FormField,
+  Select,
   Textarea,
   useToast,
   type DataTableColumn,
@@ -52,6 +54,8 @@ export const SaleOrdersTab: React.FC<SaleOrdersTabProps> = ({
   const [search, setSearch] = useState('');
   const [selectedOrder, setSelectedOrder] = useState<SaleOrderDto | null>(null);
   const [cancelReason, setCancelReason] = useState('');
+  const [cancelRefundMethod, setCancelRefundMethod] = useState<'CASH' | 'BANK_TRANSFER'>('BANK_TRANSFER');
+  const [isCancelConfirmOpen, setIsCancelConfirmOpen] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
 
   const loadOrders = useCallback(async () => {
@@ -138,13 +142,16 @@ export const SaleOrdersTab: React.FC<SaleOrdersTabProps> = ({
     if (!selectedOrder) return;
     setActionLoading(true);
     try {
+      const isPaidOrDone = selectedOrder.status === 'PAID' || selectedOrder.status === 'COMPLETED';
       const updated = await salesApi.cancelOrder(
         shopId,
         selectedOrder.id,
-        cancelReason.trim() || undefined
+        cancelReason.trim() || undefined,
+        isPaidOrDone ? cancelRefundMethod : undefined
       );
       updateOrderInState(updated);
       setCancelReason('');
+      setIsCancelConfirmOpen(false);
       toast.success(`Đã hủy đơn bán ${updated.publicCode}`);
     } catch (err) {
       toast.error('Không thể hủy đơn bán', {
@@ -361,6 +368,21 @@ export const SaleOrdersTab: React.FC<SaleOrdersTabProps> = ({
 
               {canCancelSelected && (
                 <div className="pt-3 border-t border-border-default space-y-2">
+                  {(selectedOrder.status === 'PAID' || selectedOrder.status === 'COMPLETED') && (
+                    <FormField label="Phương thức hoàn tiền cho khách">
+                      <Select
+                        id="sale-cancel-refund-method"
+                        value={cancelRefundMethod}
+                        onChange={(e) =>
+                          setCancelRefundMethod(e.target.value as 'CASH' | 'BANK_TRANSFER')
+                        }
+                        options={[
+                          { value: 'BANK_TRANSFER', label: 'Chuyển khoản ngân hàng' },
+                          { value: 'CASH', label: 'Tiền mặt tại quầy' },
+                        ]}
+                      />
+                    </FormField>
+                  )}
                   <FormField label="Lý do hủy đơn (nếu hủy đơn đã thu tiền sẽ tự động hoàn tồn kho)">
                     <Textarea
                       rows={2}
@@ -375,7 +397,7 @@ export const SaleOrdersTab: React.FC<SaleOrdersTabProps> = ({
                     className="w-full"
                     isLoading={actionLoading}
                     leftIcon={<XCircle className="w-4 h-4" />}
-                    onClick={handleCancel}
+                    onClick={() => setIsCancelConfirmOpen(true)}
                   >
                     Hủy Đơn Bán
                   </Button>
@@ -385,6 +407,21 @@ export const SaleOrdersTab: React.FC<SaleOrdersTabProps> = ({
           </div>
         )}
       </Drawer>
+
+      <ConfirmDialog
+        isOpen={isCancelConfirmOpen}
+        onClose={() => setIsCancelConfirmOpen(false)}
+        onConfirm={handleCancel}
+        isLoading={actionLoading}
+        variant="danger"
+        title={`Xác nhận hủy đơn ${selectedOrder?.publicCode || ''}?`}
+        description={
+          selectedOrder && (selectedOrder.status === 'PAID' || selectedOrder.status === 'COMPLETED')
+            ? `Đơn đã thu ${formatVnd(selectedOrder.paidAmount)}. Hệ thống sẽ hoàn tồn kho và ghi nhận chi hoàn tiền (${cancelRefundMethod === 'CASH' ? 'Tiền mặt' : 'Chuyển khoản'}).`
+            : 'Đơn chờ thanh toán sẽ bị hủy và giải phóng giữ hàng ngay lập tức.'
+        }
+        confirmLabel="Xác nhận hủy đơn"
+      />
 
       {onClosePos && (
         <PosSaleDrawer

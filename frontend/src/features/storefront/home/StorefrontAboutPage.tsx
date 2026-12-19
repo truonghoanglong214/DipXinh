@@ -1,7 +1,8 @@
 import React from 'react';
 import { Link, useOutletContext } from 'react-router-dom';
-import { Calendar, MapPin, Phone, ShieldCheck, Sparkles } from 'lucide-react';
+import { Calendar, Clock, MapPin, Phone, ShieldCheck, Sparkles, Truck } from 'lucide-react';
 import type { Shop } from '@/domains/tenant';
+import { formatVnd } from '@/shared/utils';
 import { Button, Card, CardContent } from '@/shared/ui';
 
 export const StorefrontAboutPage: React.FC = () => {
@@ -27,14 +28,26 @@ export const StorefrontAboutPage: React.FC = () => {
             <div className="space-y-2 text-xs text-ink-muted">
               <p className="flex items-start gap-2">
                 <MapPin className="w-4 h-4 text-primary shrink-0 mt-0.5" />
-                <span>{shop.address}</span>
+                <span>{shop.address || 'Chưa cập nhật địa chỉ showroom'}</span>
               </p>
               <p className="flex items-center gap-2">
                 <Phone className="w-4 h-4 text-primary shrink-0" />
-                <a href={`tel:${shop.phone}`} className="font-medium text-ink hover:underline">
-                  {shop.phone}
-                </a>
+                {shop.phone ? (
+                  <a href={`tel:${shop.phone}`} className="font-medium text-ink hover:underline">
+                    {shop.phone}
+                  </a>
+                ) : (
+                  <span>Chưa cập nhật số điện thoại</span>
+                )}
               </p>
+              {(shop.openTime || shop.closeTime) && (
+                <p className="flex items-center gap-2">
+                  <Clock className="w-4 h-4 text-primary shrink-0" />
+                  <span>
+                    Giờ mở cửa: <strong className="text-ink">{shop.openTime || '09:00'} – {shop.closeTime || '21:00'}</strong>
+                  </span>
+                </p>
+              )}
             </div>
           </CardContent>
         </Card>
@@ -49,7 +62,21 @@ export const StorefrontAboutPage: React.FC = () => {
               </li>
               <li className="flex items-start gap-2">
                 <ShieldCheck className="w-4 h-4 text-primary shrink-0 mt-0.5" />
-                <span>Cọc giữ chỗ 30% & hoàn cọc thế chân 1 bước minh bạch khi trả đồ.</span>
+                <span>
+                  Cọc giữ chỗ 30%, ân hạn trả muộn {shop.lateReturnGraceMinutes ?? 60} phút &amp; hoàn cọc 1 bước minh bạch khi trả đồ.
+                </span>
+              </li>
+              <li className="flex items-start gap-2">
+                <Truck className="w-4 h-4 text-primary shrink-0 mt-0.5" />
+                <span>
+                  {shop.shippingFee && shop.shippingFee > 0
+                    ? `Phí giao hàng tiêu chuẩn ${formatVnd(shop.shippingFee)}${
+                        shop.freeShippingThreshold && shop.freeShippingThreshold > 0
+                          ? ` (miễn phí cho đơn từ ${formatVnd(shop.freeShippingThreshold)})`
+                          : ''
+                      }.`
+                    : 'Hỗ trợ nhận trực tiếp tại showroom hoặc giao tận nơi theo thỏa thuận.'}
+                </span>
               </li>
             </ul>
           </CardContent>

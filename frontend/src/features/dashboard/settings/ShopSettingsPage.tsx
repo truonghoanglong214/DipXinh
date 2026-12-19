@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { useOutletContext } from 'react-router-dom';
-import { ImagePlus, Save, Trash2 } from 'lucide-react';
+import { NavLink, useOutletContext } from 'react-router-dom';
+import { Eye, ImagePlus, Save, Store, Trash2 } from 'lucide-react';
 import { useAuth } from '@/domains/auth';
 import { catalogApi } from '@/domains/catalog';
 import { fittingApi } from '@/domains/rental';
@@ -19,6 +19,7 @@ import {
   Select,
   Switch,
   Tabs,
+  TenantThemeScope,
   useToast,
 } from '@/shared/ui';
 
@@ -37,17 +38,25 @@ export const ShopSettingsPage: React.FC = () => {
   const { refreshShops } = useAuth();
   const { toast } = useToast();
   const logoInputRef = useRef<HTMLInputElement | null>(null);
+  const heroImageInputRef = useRef<HTMLInputElement | null>(null);
 
   const [activeTab, setActiveTab] = useState<'brand' | 'ops' | 'delivery'>('brand');
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [isUploadingLogo, setIsUploadingLogo] = useState(false);
+  const [isUploadingHero, setIsUploadingHero] = useState(false);
   const [quota, setQuota] = useState<SubscriptionQuotaSummary | null>(null);
 
   const [storeEnabled, setStoreEnabled] = useState(true);
   const [accentColor, setAccentColor] = useState('#713F4B');
   const [logoUrl, setLogoUrl] = useState('');
+  const [tagline, setTagline] = useState('');
+  const [announcement, setAnnouncement] = useState('');
+  const [heroBadge, setHeroBadge] = useState('');
+  const [heroTitle, setHeroTitle] = useState('');
+  const [heroSubtitle, setHeroSubtitle] = useState('');
+  const [heroImageUrl, setHeroImageUrl] = useState('');
   const [phone, setPhone] = useState('');
   const [address, setAddress] = useState('');
   const [description, setDescription] = useState('');
@@ -80,6 +89,12 @@ export const ShopSettingsPage: React.FC = () => {
         const theme = safeJsonParse(settings.storefrontTheme);
         setAccentColor(theme.primaryColor || theme.accentColor || shop.accentColor || '#713F4B');
         setLogoUrl(theme.logoUrl || shop.logoUrl || '');
+        setTagline(theme.tagline || shop.tagline || '');
+        setAnnouncement(theme.announcement || shop.announcement || '');
+        setHeroBadge(theme.heroBadge || shop.heroBadge || '');
+        setHeroTitle(theme.heroTitle || shop.heroTitle || '');
+        setHeroSubtitle(theme.heroSubtitle || shop.heroSubtitle || '');
+        setHeroImageUrl(theme.heroImageUrl || shop.heroImageUrl || '');
         setPhone(theme.phone || shop.phone || '');
         setAddress(theme.address || shop.address || '');
         setDescription(theme.description || shop.description || '');
@@ -131,6 +146,12 @@ export const ShopSettingsPage: React.FC = () => {
             accentColor,
             fontFamily: 'Be Vietnam Pro',
             ...(logoUrl.trim() ? { logoUrl: logoUrl.trim() } : {}),
+            ...(tagline.trim() ? { tagline: tagline.trim() } : {}),
+            ...(announcement.trim() ? { announcement: announcement.trim() } : {}),
+            ...(heroBadge.trim() ? { heroBadge: heroBadge.trim() } : {}),
+            ...(heroTitle.trim() ? { heroTitle: heroTitle.trim() } : {}),
+            ...(heroSubtitle.trim() ? { heroSubtitle: heroSubtitle.trim() } : {}),
+            ...(heroImageUrl.trim() ? { heroImageUrl: heroImageUrl.trim() } : {}),
             ...(phone.trim() ? { phone: phone.trim() } : {}),
             ...(address.trim() ? { address: address.trim() } : {}),
             ...(description.trim() ? { description: description.trim() } : {}),
@@ -185,15 +206,22 @@ export const ShopSettingsPage: React.FC = () => {
         title="Cấu hình Cửa hàng & Vận hành"
         subtitle="Thiết lập giờ mở cửa, tài khoản nhận cọc chuyển khoản, đệm giặt ủi (24h) và phí giao hàng."
         actions={
-          <Button
-            type="submit"
-            variant="primary"
-            size="sm"
-            leftIcon={<Save className="w-4 h-4" />}
-            isLoading={isSaving}
-          >
-            Lưu cấu hình
-          </Button>
+          <div className="flex items-center gap-2">
+            <NavLink to={`/shop/${shop.slug}`}>
+              <Button type="button" variant="outline" size="sm" leftIcon={<Store className="w-4 h-4" />}>
+                Xem Storefront
+              </Button>
+            </NavLink>
+            <Button
+              type="submit"
+              variant="primary"
+              size="sm"
+              leftIcon={<Save className="w-4 h-4" />}
+              isLoading={isSaving}
+            >
+              Lưu cấu hình
+            </Button>
+          </div>
         }
       />
 
@@ -318,6 +346,219 @@ export const ShopSettingsPage: React.FC = () => {
               <FormField label="Giờ đóng cửa">
                 <Input type="time" value={closeTime} onChange={(e) => setCloseTime(e.target.value)} />
               </FormField>
+            </div>
+
+            {/* Live Storefront Brand Preview */}
+            <div className="rounded-xl border border-border-default bg-surface-subtle/60 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Eye className="w-4 h-4 text-ink-muted" />
+                  <span className="text-xs font-semibold text-ink">
+                    Xem trước Storefront trực tiếp
+                  </span>
+                </div>
+                <span className="text-[11px] text-ink-muted">
+                  Tự động cập nhật khi bạn đổi logo hoặc màu nhấn · Bấm &ldquo;Lưu cấu hình&rdquo; để áp dụng
+                </span>
+              </div>
+
+              <TenantThemeScope accentColor={accentColor || '#713F4B'}>
+                <div className="rounded-xl border border-border-default bg-canvas overflow-hidden shadow-card">
+                  {announcement.trim() && (
+                    <div className="px-4 py-1.5 bg-primary text-white text-[11px] font-medium text-center truncate">
+                      {announcement.trim()}
+                    </div>
+                  )}
+                  {/* Mini Storefront Header Preview */}
+                  <div className="px-4 py-2.5 bg-surface border-b border-border-default flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      {logoUrl ? (
+                        <img
+                          src={logoUrl}
+                          alt={shop.name}
+                          className="w-8 h-8 rounded-lg object-cover border border-border-default shrink-0"
+                        />
+                      ) : (
+                        <div className="w-8 h-8 rounded-lg bg-primary text-white font-bold text-xs flex items-center justify-center shrink-0">
+                          {shop.name.charAt(0)}
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <div className="font-display text-sm font-bold text-ink truncate leading-tight">
+                          {shop.name}
+                        </div>
+                        <div className="text-[9px] uppercase tracking-[0.12em] text-ink-muted truncate">
+                          {tagline.trim() || 'Atelier Rental & Boutique'}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="hidden sm:flex items-center gap-1.5 text-[11px]">
+                      <span className="px-2.5 py-1 rounded-md bg-primary-soft text-primary font-semibold">
+                        Khám phá
+                      </span>
+                      <span className="px-2.5 py-1 rounded-md text-ink-muted">Bộ sưu tập</span>
+                      <span className="px-2.5 py-1 rounded-md text-ink-muted">Hẹn thử đồ</span>
+                    </div>
+                    <div className="px-3 py-1.5 rounded-lg bg-primary text-white text-[11px] font-semibold shrink-0">
+                      Đặt lịch thử đồ
+                    </div>
+                  </div>
+
+                  {/* Mini Hero / Product Accent Preview */}
+                  <div className="px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="space-y-1.5 min-w-0 flex-1">
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-primary-soft text-primary text-[10px] font-semibold">
+                        {heroBadge.trim() || `${shop.name} · Bộ sưu tập thiết kế`}
+                      </span>
+                      <div className="font-display text-sm font-bold text-ink truncate">
+                        {heroTitle.trim() || 'Trang phục thiết kế cho những dịp đáng nhớ.'}
+                      </div>
+                      <p className="text-xs text-ink-muted line-clamp-2">
+                        {heroSubtitle.trim() ||
+                          description.trim() ||
+                          'Kiểm tra tồn trống theo đúng ngày sự kiện, đặt giữ chỗ minh bạch và thử đồ trực tiếp tại cửa hàng.'}
+                      </p>
+                      <div className="text-[11px] text-ink-muted">
+                        Mở cửa {openTime} – {closeTime} · Màu nhấn{' '}
+                        <span className="font-mono font-semibold text-primary">{accentColor}</span>
+                      </div>
+                    </div>
+                    {heroImageUrl ? (
+                      <img
+                        src={heroImageUrl}
+                        alt="Ảnh bìa Hero"
+                        className="w-28 h-20 rounded-lg object-cover border border-border-default shrink-0"
+                      />
+                    ) : (
+                      <span className="text-[11px] font-semibold text-primary shrink-0">
+                        Xem bộ sưu tập →
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </TenantThemeScope>
+            </div>
+
+            {/* Storefront Discovery (Khám phá) Customization */}
+            <div className="pt-4 border-t border-border-subtle space-y-4">
+              <div>
+                <h3 className="text-sm font-semibold text-ink">Nội dung trang Khám phá &amp; Storefront</h3>
+                <p className="text-xs text-ink-muted">
+                  Tùy chỉnh câu chữ và ảnh bìa hiển thị riêng cho cửa hàng của bạn thay cho nội dung mặc định.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <FormField label="Dòng phụ dưới logo (Tagline)">
+                  <Input
+                    value={tagline}
+                    onChange={(e) => setTagline(e.target.value)}
+                    placeholder="VD: Áo dài cưới & Dạ hội thiết kế"
+                  />
+                </FormField>
+                <FormField label="Thanh thông báo đầu trang (tùy chọn)">
+                  <Input
+                    value={announcement}
+                    onChange={(e) => setAnnouncement(e.target.value)}
+                    placeholder="VD: Miễn phí ship đơn từ 1.000.000đ · Mở cửa 9h–21h"
+                  />
+                </FormField>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <FormField label="Nhãn nhỏ trên Hero (Khám phá)">
+                  <Input
+                    value={heroBadge}
+                    onChange={(e) => setHeroBadge(e.target.value)}
+                    placeholder={`VD: ${shop.name} · Bộ sưu tập Xuân Hè`}
+                  />
+                </FormField>
+                <FormField label="Tiêu đề chính Hero (Khám phá)">
+                  <Input
+                    value={heroTitle}
+                    onChange={(e) => setHeroTitle(e.target.value)}
+                    placeholder="VD: Tôn vinh nét thanh lịch trong từng khoảnh khắc."
+                  />
+                </FormField>
+              </div>
+
+              <FormField label="Mô tả Hero (Khám phá)">
+                <Input
+                  value={heroSubtitle}
+                  onChange={(e) => setHeroSubtitle(e.target.value)}
+                  placeholder="VD: Chuyên áo dài cưới hỏi, đầm dự tiệc may đo & cho thuê theo ngày sự kiện."
+                />
+              </FormField>
+
+              <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border-default p-3.5 bg-surface-subtle/40">
+                <div className="flex items-center gap-3">
+                  {heroImageUrl ? (
+                    <img
+                      src={heroImageUrl}
+                      alt="Ảnh bìa Hero"
+                      className="w-20 h-14 rounded-lg object-cover border border-border-default shrink-0"
+                    />
+                  ) : (
+                    <div className="w-20 h-14 rounded-lg border border-dashed border-border-default bg-surface flex items-center justify-center text-[11px] text-ink-muted shrink-0">
+                      Chưa có ảnh
+                    </div>
+                  )}
+                  <div>
+                    <h4 className="text-xs font-semibold text-ink">Ảnh bìa / Lookbook trang Khám phá</h4>
+                    <p className="text-[11px] text-ink-muted">
+                      Hiển thị bên phải phần Hero trên trang Khám phá (khuyến nghị ảnh ngang 16:10 hoặc 4:3).
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    ref={heroImageInputRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      if (!file) return;
+                      setIsUploadingHero(true);
+                      try {
+                        const uploadedUrl = await catalogApi.uploadMedia(shop.id, file);
+                        setHeroImageUrl(uploadedUrl);
+                        toast.success('Đã tải ảnh bìa lên', {
+                          description: 'Bấm "Lưu cấu hình" để áp dụng ra Storefront.',
+                        });
+                      } catch (err) {
+                        toast.error('Không thể tải ảnh bìa lên', {
+                          description: err instanceof Error ? err.message : undefined,
+                        });
+                      } finally {
+                        setIsUploadingHero(false);
+                      }
+                    }}
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    leftIcon={<ImagePlus className="w-3.5 h-3.5" />}
+                    isLoading={isUploadingHero}
+                    onClick={() => heroImageInputRef.current?.click()}
+                  >
+                    {heroImageUrl ? 'Đổi ảnh bìa' : 'Tải ảnh bìa'}
+                  </Button>
+                  {heroImageUrl && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      leftIcon={<Trash2 className="w-3.5 h-3.5" />}
+                      onClick={() => setHeroImageUrl('')}
+                    >
+                      Xóa ảnh
+                    </Button>
+                  )}
+                </div>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

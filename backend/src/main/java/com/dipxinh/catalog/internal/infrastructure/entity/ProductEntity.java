@@ -56,6 +56,9 @@ public class ProductEntity {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt = Instant.now();
 
+    @Column(name = "archived_at")
+    private Instant archivedAt;
+
     protected ProductEntity() {}
 
     public ProductEntity(
@@ -120,4 +123,9 @@ public class ProductEntity {
     public String getIncludedAccessories() { return includedAccessories; }
     public String getImages() { return images; }
     public Instant getCreatedAt() { return createdAt; }
+    public Instant getArchivedAt() { return archivedAt; }
+    public void archive(Instant archivedAt) {
+        this.archivedAt = archivedAt;
+        this.isPublished = false;
+    }
 }

@@ -8,13 +8,20 @@ import type {
   RentalOrderStatus,
   ReturnAndSettlePayload,
   StorefrontOrderPayload,
+  UpdateCustomerPayload,
   WalkInOrderPayload,
 } from './rental.types';
 
 export const bookingApi = {
   listOrders: async (
     shopId: string,
-    filter?: { status?: RentalOrderStatus | string; search?: string }
+    filter?: {
+      status?: RentalOrderStatus | string;
+      search?: string;
+      customerId?: string;
+      page?: number;
+      size?: number;
+    }
   ): Promise<RentalOrderDto[]> => {
     return apiClient.get<RentalOrderDto[]>(
       `/v1/shops/${encodeURIComponent(shopId)}/rental-orders`,
@@ -22,6 +29,9 @@ export const bookingApi = {
         params: {
           status: filter?.status || undefined,
           search: filter?.search || undefined,
+          customerId: filter?.customerId || undefined,
+          page: filter?.page,
+          size: filter?.size,
         },
       }
     );
@@ -102,10 +112,32 @@ export const bookingApi = {
     );
   },
 
+  rejectTransfer: async (
+    shopId: string,
+    orderId: string,
+    reason?: string
+  ): Promise<RentalOrderDto> => {
+    return apiClient.post<RentalOrderDto>(
+      `/v1/shops/${encodeURIComponent(shopId)}/rental-orders/${encodeURIComponent(orderId)}/reject-transfer`,
+      { reason }
+    );
+  },
+
   searchCustomers: async (shopId: string, query?: string): Promise<CustomerSummaryDto[]> => {
     return apiClient.get<CustomerSummaryDto[]>(
       `/v1/shops/${encodeURIComponent(shopId)}/customers`,
       { params: { q: query || undefined } }
+    );
+  },
+
+  updateCustomer: async (
+    shopId: string,
+    customerId: string,
+    payload: UpdateCustomerPayload
+  ): Promise<CustomerSummaryDto> => {
+    return apiClient.put<CustomerSummaryDto>(
+      `/v1/shops/${encodeURIComponent(shopId)}/customers/${encodeURIComponent(customerId)}`,
+      payload
     );
   },
 

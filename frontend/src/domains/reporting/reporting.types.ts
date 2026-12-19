@@ -318,6 +318,8 @@ export interface AuditLogDto {
   action: string;
   entityType: string;
   entityId?: string | null;
+  beforeData?: string | null;
+  afterData?: string | null;
   createdAt: string;
 }
 

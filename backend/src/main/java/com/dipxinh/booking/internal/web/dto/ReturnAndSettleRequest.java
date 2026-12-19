@@ -15,6 +15,7 @@ public record ReturnAndSettleRequest(
 
     String settlementNote,
     String refundMethod,
+    String extraChargeMethod,
     List<AccessoryCheckItem> accessoriesChecklist,
     List<UnitOutcomeSelection> unitOutcomes
 ) {

@@ -44,7 +44,7 @@ public class PlatformShopController {
         @AuthenticationPrincipal UserPrincipal principal,
         @Valid @RequestBody UpdateShopStatusRequest request
     ) {
-        var updated = platformShopService.updateShopStatus(shopId, principal.userId(), request.status());
+        var updated = platformShopService.updateShopStatus(shopId, principal.userId(), request.status(), request.reason());
         return ResponseEntity.ok(toResponse(updated));
     }
 

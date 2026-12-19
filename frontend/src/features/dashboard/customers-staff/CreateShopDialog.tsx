@@ -147,7 +147,7 @@ export const CreateShopDialog: React.FC<CreateShopDialogProps> = ({
         plan: 'TRIAL',
       });
 
-      await refreshShops().catch(() => {});
+      await refreshShops(createdShop.slug).catch(() => {});
       switchShop(createdShop.slug);
       if (onSuccess) {
         onSuccess(createdShop);

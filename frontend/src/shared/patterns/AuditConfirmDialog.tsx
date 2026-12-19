@@ -23,6 +23,7 @@ export interface AuditConfirmDialogProps {
   requireAcknowledgement?: string;
   variant?: 'danger' | 'warning' | 'primary';
   isLoading?: boolean;
+  children?: React.ReactNode;
 }
 
 /**
@@ -45,6 +46,7 @@ export const AuditConfirmDialog: React.FC<AuditConfirmDialogProps> = ({
   requireAcknowledgement,
   variant = 'danger',
   isLoading = false,
+  children,
 }) => {
   const [reason, setReason] = useState('');
   const [acknowledged, setAcknowledged] = useState(false);
@@ -169,6 +171,8 @@ export const AuditConfirmDialog: React.FC<AuditConfirmDialogProps> = ({
             onBlur={() => setTouched(true)}
           />
         </FormField>
+
+        {children}
 
         {requireAcknowledgement && (
           <label

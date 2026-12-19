@@ -6,13 +6,17 @@ import com.dipxinh.identity.internal.application.port.out.ShopProvisioningPort;
 import com.dipxinh.identity.internal.application.port.out.ShopSettingRepository;
 import com.dipxinh.identity.internal.domain.ShopSettings;
 import com.dipxinh.shared.exception.BusinessRuleException;
+import com.dipxinh.shared.exception.ForbiddenException;
 import com.dipxinh.shared.exception.ResourceNotFoundException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import java.math.BigDecimal;
 import java.time.ZoneId;
+import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 @Service
@@ -50,14 +54,14 @@ public class ShopSettingsService {
 
     @Transactional(readOnly = true)
     public ShopSettings getSettings(UUID shopId, UUID actorUserId) {
-        tenantGuard.requireRole(shopId, actorUserId, ShopRoleCode.STAFF);
+        tenantGuard.requireRoleAllowingSuspendedSettlement(shopId, actorUserId, ShopRoleCode.STAFF);
         return shopSettingRepository.findByShopId(shopId)
             .orElseThrow(() -> new ResourceNotFoundException("SHOP_SETTINGS_NOT_FOUND", "Không tìm thấy cài đặt cửa hàng"));
     }
 
     @Transactional
     public ShopSettings updateSettings(UUID shopId, UUID actorUserId, UpdateShopSettingsCommand cmd) {
-        tenantGuard.requireRole(shopId, actorUserId, ShopRoleCode.MANAGER);
+        ShopRoleCode actorRole = tenantGuard.requireRole(shopId, actorUserId, ShopRoleCode.MANAGER);
 
         ShopSettings current = shopSettingRepository.findByShopId(shopId)
             .orElseGet(() -> ShopSettings.defaultSettings(shopId));
@@ -108,6 +112,11 @@ public class ShopSettingsService {
             ? validateJsonString(cmd.bankAccountInfo(), "bankAccountInfo")
             : current.bankAccountInfo();
 
+        boolean bankChanged = cmd.bankAccountInfo() != null && !jsonEquals(current.bankAccountInfo(), bankAccountInfo);
+        if (bankChanged && actorRole != ShopRoleCode.OWNER) {
+            throw new ForbiddenException("OWNER_REQUIRED", "Chỉ Chủ cửa hàng mới được thay đổi thông tin tài khoản ngân hàng");
+        }
+
         ShopSettings updated = new ShopSettings(
             shopId,
             currency,
@@ -122,7 +131,35 @@ public class ShopSettingsService {
             freeShippingThreshold
         );
 
-        return shopSettingRepository.save(updated);
+        ShopSettings saved = shopSettingRepository.save(updated);
+        if (bankChanged) {
+            shopProvisioningPort.recordAuditLog(
+                shopId,
+                actorUserId,
+                "SHOP_UPDATE_BANK_ACCOUNT",
+                "SHOP_SETTINGS",
+                shopId,
+                Map.of("bankAccountInfo", current.bankAccountInfo() != null ? current.bankAccountInfo() : ""),
+                Map.of("bankAccountInfo", bankAccountInfo != null ? bankAccountInfo : "")
+            );
+        }
+        return saved;
+    }
+
+    private boolean jsonEquals(String a, String b) {
+        if (Objects.equals(a, b)) {
+            return true;
+        }
+        if (a == null || b == null) {
+            return false;
+        }
+        try {
+            JsonNode na = objectMapper.readTree(a);
+            JsonNode nb = objectMapper.readTree(b);
+            return na.equals(nb);
+        } catch (Exception ex) {
+            return a.trim().equals(b.trim());
+        }
     }
 
     private String validateJsonString(String raw, String fieldName) {
@@ -136,7 +173,7 @@ public class ShopSettingsService {
 
     @Transactional(readOnly = true)
     public ShopProvisioningPort.ShopQuotaInfo getSubscriptionQuota(UUID shopId, UUID actorUserId) {
-        tenantGuard.requireRole(shopId, actorUserId, ShopRoleCode.STAFF);
+        tenantGuard.requireRoleAllowingSuspendedSettlement(shopId, actorUserId, ShopRoleCode.STAFF);
         return shopProvisioningPort.findShopQuota(shopId)
             .orElseThrow(() -> new ResourceNotFoundException("SUBSCRIPTION_NOT_FOUND", "Không tìm thấy gói dịch vụ của cửa hàng"));
     }

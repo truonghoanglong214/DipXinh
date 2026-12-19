@@ -12,7 +12,7 @@ export interface AuthContextValue {
   login: (email: string, password: string) => Promise<AuthUser>;
   logout: () => Promise<void>;
   switchShop: (shopSlug: string) => void;
-  refreshShops: () => Promise<BackendShopResponse[]>;
+  refreshShops: (preferredSlug?: string) => Promise<BackendShopResponse[]>;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
@@ -38,18 +38,26 @@ function resolveUserRole(
 export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [shops, setShops] = useState<BackendShopResponse[]>([]);
+  const shopsRef = React.useRef<BackendShopResponse[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
-  const fetchUserShops = useCallback(async (): Promise<BackendShopResponse[]> => {
+  const updateShopsState = useCallback((nextShops: BackendShopResponse[]) => {
+    shopsRef.current = nextShops;
+    setShops(nextShops);
+  }, []);
+
+  const fetchUserShops = useCallback(async (preferredSlug?: string): Promise<BackendShopResponse[]> => {
     try {
-      const backendShops = await shopApi.getMyShops();
-      setShops(backendShops || []);
+      const backendShops = (await shopApi.getMyShops()) || [];
+      updateShopsState(backendShops);
       setUser((prev) => {
         if (!prev) return null;
         const activeSlug =
-          prev.currentShopSlug && backendShops.some((s) => s.slug === prev.currentShopSlug)
-            ? prev.currentShopSlug
-            : backendShops[0]?.slug || '';
+          preferredSlug && backendShops.some((s) => s.slug === preferredSlug)
+            ? preferredSlug
+            : prev.currentShopSlug && backendShops.some((s) => s.slug === prev.currentShopSlug)
+              ? prev.currentShopSlug
+              : backendShops[0]?.slug || '';
         return {
           ...prev,
           shopIds: backendShops.map((s) => s.id),
@@ -57,11 +65,11 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
           role: resolveUserRole(prev.platformAdmin, backendShops, activeSlug),
         };
       });
-      return backendShops || [];
+      return backendShops;
     } catch {
       return [];
     }
-  }, []);
+  }, [updateShopsState]);
 
   useEffect(() => {
     const restoreSession = async () => {
@@ -77,7 +85,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
           } catch {
             backendShops = [];
           }
-          setShops(backendShops);
+          updateShopsState(backendShops);
 
           const activeSlug = backendShops[0]?.slug || '';
           const authenticatedUser: AuthUser = {
@@ -95,7 +103,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         }
       } catch {
         setUser(null);
-        setShops([]);
+        updateShopsState([]);
       } finally {
         setIsLoading(false);
       }
@@ -134,7 +142,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       } catch {
         backendShops = [];
       }
-      setShops(backendShops);
+      updateShopsState(backendShops);
 
       const activeSlug = backendShops[0]?.slug || '';
       const authenticatedUser: AuthUser = {
@@ -161,7 +169,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     } finally {
       tokenManager.clearAccessToken();
       setUser(null);
-      setShops([]);
+      updateShopsState([]);
     }
   };
 
@@ -172,11 +180,11 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         return {
           ...prev,
           currentShopSlug: shopSlug,
-          role: resolveUserRole(prev.platformAdmin, shops, shopSlug),
+          role: resolveUserRole(prev.platformAdmin, shopsRef.current, shopSlug),
         };
       });
     },
-    [shops]
+    []
   );
 
   return (

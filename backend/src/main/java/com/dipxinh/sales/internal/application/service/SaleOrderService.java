@@ -25,6 +25,7 @@ import com.dipxinh.shared.exception.ForbiddenException;
 import com.dipxinh.shared.exception.ResourceNotFoundException;
 import com.dipxinh.shared.exception.TooManyRequestsException;
 import com.dipxinh.shared.util.BankAccountUtils;
+import com.dipxinh.shared.util.HtmlEscapeUtils;
 import com.dipxinh.shared.util.PhoneNormalizer;
 import com.dipxinh.shared.util.SlidingWindowIpRateLimiter;
 import com.dipxinh.shared.util.TrackingTokenUtils;
@@ -259,7 +260,7 @@ public class SaleOrderService {
         PosSaleRequest request,
         String idempotencyKey
     ) {
-        tenantGuard.requireRole(shopId, actorUserId, ShopRoleCode.STAFF);
+        tenantGuard.requireActiveSubscriptionForCreate(shopId, actorUserId, ShopRoleCode.STAFF);
         ShopDirectory.ShopOperationalInfo shop = loadShopOperationalInfo(shopId);
 
         Optional<SaleOrderResponse> replay = findIdempotentOrder(shopId, "POS_SALE", idempotencyKey, actorUserId, null, shop);
@@ -560,7 +561,7 @@ public class SaleOrderService {
         if (response.customer() != null && response.customer().email() != null && !response.customer().email().isBlank()) {
             String subject = "[" + shop.name() + "] Đã xác nhận thanh toán đơn mua #" + saved.getPublicCode();
             String text = "Đơn mua #" + saved.getPublicCode() + " đã được xác nhận thanh toán (" + saved.getTotalAmount().toPlainString() + " đ).";
-            String html = "<p>Xin chào <strong>" + response.customer().name() + "</strong>,</p><p>" + text + "</p>";
+            String html = "<p>Xin chào <strong>" + HtmlEscapeUtils.escapeHtml(response.customer().name()) + "</strong>,</p><p>" + HtmlEscapeUtils.escapeHtml(text) + "</p>";
             emailOutboxApi.enqueueEmail(shopId, "SALE_PAYMENT_CONFIRMED", saved.getId(), response.customer().email(), subject, html, text);
         }
         return response;
@@ -583,12 +584,19 @@ public class SaleOrderService {
 
         order.markCompleted(actorUserId, Instant.now(clock));
         SaleOrderEntity saved = orderRepo.save(order);
-        return loadSingleResponse(saved, shop);
+        SaleOrderResponse response = loadSingleResponse(saved, shop);
+        if (response.customer() != null && response.customer().email() != null && !response.customer().email().isBlank()) {
+            String subject = "[" + shop.name() + "] Giao hàng hoàn tất đơn mua #" + saved.getPublicCode();
+            String text = "Đơn mua #" + saved.getPublicCode() + " đã được giao thành công. Cảm ơn bạn đã mua sắm tại " + shop.name() + ".";
+            String html = "<p>Xin chào <strong>" + HtmlEscapeUtils.escapeHtml(response.customer().name()) + "</strong>,</p><p>" + HtmlEscapeUtils.escapeHtml(text) + "</p>";
+            emailOutboxApi.enqueueEmail(shopId, "SALE_COMPLETED", saved.getId(), response.customer().email(), subject, html, text);
+        }
+        return response;
     }
 
     @Transactional
     public SaleOrderResponse cancelOrder(UUID shopId, UUID orderId, UUID actorUserId, CancelSaleOrderRequest request) {
-        tenantGuard.requireRole(shopId, actorUserId, ShopRoleCode.STAFF);
+        tenantGuard.requireRoleAllowingSuspendedSettlement(shopId, actorUserId, ShopRoleCode.STAFF);
         ShopDirectory.ShopOperationalInfo shop = loadShopOperationalInfo(shopId);
 
         SaleOrderEntity order = orderRepo.findForUpdateByShopIdAndId(shopId, orderId)
@@ -606,25 +614,67 @@ public class SaleOrderService {
             .sorted(Comparator.comparing(SaleOrderItemEntity::getVariantId))
             .toList();
 
+        Instant now = Instant.now(clock);
         if (order.getStatus() == SaleOrderStatus.PENDING_PAYMENT) {
             for (SaleOrderItemEntity item : items) {
                 saleStockApi.releaseReservation(shopId, item.getVariantId(), item.getQuantity());
             }
+            order.markCancelled(reason, now);
         } else if (order.getStatus() == SaleOrderStatus.PAID || order.getStatus() == SaleOrderStatus.COMPLETED) {
-            tenantGuard.requireRole(shopId, actorUserId, ShopRoleCode.MANAGER);
+            tenantGuard.requireRoleAllowingSuspendedSettlement(shopId, actorUserId, ShopRoleCode.MANAGER);
+            String refundMethod = resolveRefundMethod(
+                request != null ? request.refundMethod() : null,
+                order.getPaymentMethod()
+            );
             for (SaleOrderItemEntity item : items) {
                 saleStockApi.restockCancelledSale(shopId, item.getVariantId(), item.getQuantity(), order.getPublicCode(), reason, actorUserId);
             }
+            order.markCancelledWithRefund(reason, order.getPaidAmount(), refundMethod, now);
+        } else {
+            order.markCancelled(reason, now);
         }
 
-        order.markCancelled(reason, Instant.now(clock));
         SaleOrderEntity saved = orderRepo.save(order);
-        return loadSingleResponse(saved, shop);
+        SaleOrderResponse response = loadSingleResponse(saved, shop);
+        if (response.customer() != null && response.customer().email() != null && !response.customer().email().isBlank()) {
+            String refundNote = saved.getRefundedAmount() != null && saved.getRefundedAmount().compareTo(BigDecimal.ZERO) > 0
+                ? " Số tiền hoàn lại: " + saved.getRefundedAmount().toPlainString() + " đ (" + saved.getRefundMethod() + ")."
+                : "";
+            String subject = "[" + shop.name() + "] Hủy đơn mua #" + saved.getPublicCode();
+            String text = "Đơn mua #" + saved.getPublicCode() + " đã bị hủy. Lý do: " + reason + "." + refundNote;
+            String html = "<p>Xin chào <strong>" + HtmlEscapeUtils.escapeHtml(response.customer().name()) + "</strong>,</p><p>" + HtmlEscapeUtils.escapeHtml(text) + "</p>";
+            emailOutboxApi.enqueueEmail(shopId, "SALE_CANCELLED", saved.getId(), response.customer().email(), subject, html, text);
+        }
+        return response;
+    }
+
+    private String resolveRefundMethod(String requestedMethod, String originalPaymentMethod) {
+        if (requestedMethod == null || requestedMethod.isBlank()) {
+            return "BANK_TRANSFER".equalsIgnoreCase(originalPaymentMethod) ? "BANK_TRANSFER" : "CASH";
+        }
+        String normalized = requestedMethod.trim().toUpperCase(Locale.ROOT);
+        if (!"CASH".equals(normalized) && !"BANK_TRANSFER".equals(normalized)) {
+            throw new BusinessRuleException("INVALID_REFUND_METHOD", "Phương thức hoàn tiền chỉ hỗ trợ CASH hoặc BANK_TRANSFER.");
+        }
+        return normalized;
     }
 
     @Transactional(readOnly = true)
     public List<SaleOrderResponse> listShopOrders(UUID shopId, UUID actorUserId, String statusFilter, String search) {
-        tenantGuard.requireRole(shopId, actorUserId, ShopRoleCode.STAFF);
+        return listShopOrders(shopId, actorUserId, statusFilter, search, null, null, null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<SaleOrderResponse> listShopOrders(
+        UUID shopId,
+        UUID actorUserId,
+        String statusFilter,
+        String search,
+        UUID customerId,
+        Integer page,
+        Integer size
+    ) {
+        tenantGuard.requireRoleAllowingSuspendedSettlement(shopId, actorUserId, ShopRoleCode.STAFF);
         ShopDirectory.ShopOperationalInfo shop = loadShopOperationalInfo(shopId);
 
         List<SaleOrderEntity> orders;
@@ -639,22 +689,34 @@ public class SaleOrderService {
         } else {
             orders = orderRepo.findAllByShopIdOrderByCreatedAtDesc(shopId);
         }
+        if (customerId != null) {
+            orders = orders.stream().filter(o -> customerId.equals(o.getCustomerId())).toList();
+        }
 
         List<SaleOrderResponse> responses = mapOrders(orders, Map.of(shopId, shop));
-        if (search == null || search.isBlank()) {
-            return responses;
+        if (search != null && !search.isBlank()) {
+            String q = search.trim().toLowerCase(Locale.ROOT);
+            responses = responses.stream()
+                .filter(o -> o.publicCode().toLowerCase(Locale.ROOT).contains(q)
+                    || (o.customer() != null && o.customer().name() != null && o.customer().name().toLowerCase(Locale.ROOT).contains(q))
+                    || (o.customer() != null && o.customer().phone() != null && o.customer().phone().toLowerCase(Locale.ROOT).contains(q)))
+                .toList();
         }
-        String q = search.trim().toLowerCase(Locale.ROOT);
-        return responses.stream()
-            .filter(o -> o.publicCode().toLowerCase(Locale.ROOT).contains(q)
-                || (o.customer() != null && o.customer().name() != null && o.customer().name().toLowerCase(Locale.ROOT).contains(q))
-                || (o.customer() != null && o.customer().phone() != null && o.customer().phone().toLowerCase(Locale.ROOT).contains(q)))
-            .toList();
+        if (page != null || size != null) {
+            int safePage = page != null ? Math.max(0, page) : 0;
+            int safeSize = size != null ? Math.max(1, Math.min(size, 200)) : 50;
+            int fromIdx = safePage * safeSize;
+            if (fromIdx >= responses.size()) {
+                return List.of();
+            }
+            return responses.subList(fromIdx, Math.min(fromIdx + safeSize, responses.size()));
+        }
+        return responses;
     }
 
     @Transactional(readOnly = true)
     public SaleOrderResponse getShopOrder(UUID shopId, UUID orderId, UUID actorUserId) {
-        tenantGuard.requireRole(shopId, actorUserId, ShopRoleCode.STAFF);
+        tenantGuard.requireRoleAllowingSuspendedSettlement(shopId, actorUserId, ShopRoleCode.STAFF);
         ShopDirectory.ShopOperationalInfo shop = loadShopOperationalInfo(shopId);
         SaleOrderEntity order = orderRepo.findByShopIdAndId(shopId, orderId)
             .orElseThrow(() -> new ResourceNotFoundException("SALE_ORDER_NOT_FOUND", "Không tìm thấy đơn mua hàng"));
@@ -916,6 +978,9 @@ public class SaleOrderService {
             order.getCompletedAt(),
             order.getCancelledAt(),
             order.getCancelReason(),
+            order.getRefundedAmount(),
+            order.getRefundedAt(),
+            order.getRefundMethod(),
             order.getCreatedAt(),
             items.stream()
                 .map(i -> new SaleOrderResponse.LineItemResponse(

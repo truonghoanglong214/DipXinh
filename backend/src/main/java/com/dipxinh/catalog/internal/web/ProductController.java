@@ -90,4 +90,14 @@ public class ProductController {
             productService.updateVariant(shopId, productId, variantId, principal.userId(), request)
         );
     }
+
+    @DeleteMapping("/{productId}")
+    public ResponseEntity<Void> archive(
+        @PathVariable UUID shopId,
+        @PathVariable UUID productId,
+        @AuthenticationPrincipal AuthenticatedUser principal
+    ) {
+        productService.archiveProduct(shopId, productId, principal.userId());
+        return ResponseEntity.noContent().build();
+    }
 }

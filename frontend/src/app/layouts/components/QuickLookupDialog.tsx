@@ -11,7 +11,9 @@ import {
   User,
   Wallet,
 } from 'lucide-react';
+import type { DomainRole } from '@/domains/auth';
 import { bookingApi, type CustomerSummaryDto, type RentalOrderDto } from '@/domains/rental';
+import { salesApi, type SaleOrderDto } from '@/domains/sales';
 import type { Shop } from '@/domains/tenant';
 import { Badge, Dialog, Input } from '@/shared/ui';
 import { formatVnd } from '@/shared/utils';
@@ -20,21 +22,24 @@ export interface QuickLookupDialogProps {
   isOpen: boolean;
   onClose: () => void;
   shop: Shop;
+  currentRole?: DomainRole;
 }
 
 /**
  * Global Command Quick Lookup (`Cmd+K` / `Ctrl+K`) inside Shop Dashboard.
- * Searches across active shop's Rental Orders and Customer Profiles via live backend API.
+ * Searches across active shop's Rental Orders, Sale Orders and Customer Profiles via live backend API.
  */
 export const QuickLookupDialog: React.FC<QuickLookupDialogProps> = ({
   isOpen,
   onClose,
   shop,
+  currentRole,
 }) => {
   const navigate = useNavigate();
   const [query, setQuery] = useState('');
   const [isSearching, setIsSearching] = useState(false);
   const [orders, setOrders] = useState<RentalOrderDto[]>([]);
+  const [saleOrders, setSaleOrders] = useState<SaleOrderDto[]>([]);
   const [customers, setCustomers] = useState<CustomerSummaryDto[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -42,6 +47,7 @@ export const QuickLookupDialog: React.FC<QuickLookupDialogProps> = ({
     if (!isOpen) {
       setQuery('');
       setOrders([]);
+      setSaleOrders([]);
       setCustomers([]);
       setIsSearching(false);
     }
@@ -52,6 +58,7 @@ export const QuickLookupDialog: React.FC<QuickLookupDialogProps> = ({
   useEffect(() => {
     if (!isOpen || !normalizedQuery) {
       setOrders([]);
+      setSaleOrders([]);
       setCustomers([]);
       setIsSearching(false);
       return;
@@ -61,12 +68,14 @@ export const QuickLookupDialog: React.FC<QuickLookupDialogProps> = ({
     setIsSearching(true);
     const timer = window.setTimeout(async () => {
       try {
-        const [ordersRes, customersRes] = await Promise.allSettled([
+        const [ordersRes, salesRes, customersRes] = await Promise.allSettled([
           bookingApi.listOrders(shop.id, { search: normalizedQuery }),
+          salesApi.listShopOrders(shop.id, { q: normalizedQuery }),
           bookingApi.searchCustomers(shop.id, normalizedQuery),
         ]);
         if (!active) return;
         setOrders(ordersRes.status === 'fulfilled' ? ordersRes.value.slice(0, 5) : []);
+        setSaleOrders(salesRes.status === 'fulfilled' ? salesRes.value.slice(0, 5) : []);
         setCustomers(customersRes.status === 'fulfilled' ? customersRes.value.slice(0, 4) : []);
       } finally {
         if (active) setIsSearching(false);
@@ -79,7 +88,7 @@ export const QuickLookupDialog: React.FC<QuickLookupDialogProps> = ({
     };
   }, [isOpen, normalizedQuery, shop.id]);
 
-  const totalMatches = orders.length + customers.length;
+  const totalMatches = orders.length + saleOrders.length + customers.length;
 
   const go = (path: string) => {
     onClose();
@@ -100,7 +109,7 @@ export const QuickLookupDialog: React.FC<QuickLookupDialogProps> = ({
           ref={inputRef}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Nhập mã đơn (DXR-...), tên sản phẩm, SKU, tên hoặc SĐT khách..."
+          placeholder="Nhập mã đơn (DXR-..., DXS-...), tên sản phẩm, SKU, tên hoặc SĐT khách..."
           leftIcon={<Search className="w-4 h-4 text-primary" />}
         />
 
@@ -154,17 +163,19 @@ export const QuickLookupDialog: React.FC<QuickLookupDialogProps> = ({
                 </span>
                 <ArrowRight className="w-3.5 h-3.5 text-ink-muted" />
               </button>
-              <button
-                type="button"
-                onClick={() => go(`/dashboard/${shop.slug}/finance`)}
-                className="sm:col-span-2 flex items-center justify-between p-3 rounded-lg border border-border-default bg-surface-subtle hover:bg-surface-hover text-left transition-colors cursor-pointer"
-              >
-                <span className="flex items-center gap-2.5 text-xs font-medium text-ink">
-                  <Wallet className="w-4 h-4 text-primary" />
-                  Tài Chính, Tiền Cọc &amp; Đối Soát
-                </span>
-                <ArrowRight className="w-3.5 h-3.5 text-ink-muted" />
-              </button>
+              {currentRole !== 'SHOP_STAFF' && (
+                <button
+                  type="button"
+                  onClick={() => go(`/dashboard/${shop.slug}/finance`)}
+                  className="sm:col-span-2 flex items-center justify-between p-3 rounded-lg border border-border-default bg-surface-subtle hover:bg-surface-hover text-left transition-colors cursor-pointer"
+                >
+                  <span className="flex items-center gap-2.5 text-xs font-medium text-ink">
+                    <Wallet className="w-4 h-4 text-primary" />
+                    Tài Chính, Tiền Cọc &amp; Đối Soát
+                  </span>
+                  <ArrowRight className="w-3.5 h-3.5 text-ink-muted" />
+                </button>
+              )}
             </div>
           </div>
         ) : isSearching ? (
@@ -206,6 +217,39 @@ export const QuickLookupDialog: React.FC<QuickLookupDialogProps> = ({
                     </div>
                     <Badge tone="neutral" size="sm">
                       {order.status}
+                    </Badge>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {saleOrders.length > 0 && (
+              <div className="space-y-1.5">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted block">
+                  Đơn mua hàng ({saleOrders.length})
+                </span>
+                {saleOrders.map((so) => (
+                  <button
+                    key={so.id}
+                    type="button"
+                    onClick={() => go(`/dashboard/${shop.slug}/orders?tab=sales&orderId=${so.id}`)}
+                    className="w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg border border-border-subtle hover:bg-surface-subtle text-left transition-colors cursor-pointer"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-xs font-semibold text-primary">
+                          {so.publicCode}
+                        </span>
+                        <span className="text-xs font-medium text-ink truncate">
+                          {so.customer?.name || 'Khách lẻ'}
+                        </span>
+                      </div>
+                      <span className="text-[11px] text-ink-muted block mt-0.5">
+                        {so.customer?.phone || '—'} · {formatVnd(so.totalAmount)}
+                      </span>
+                    </div>
+                    <Badge tone="neutral" size="sm">
+                      {so.status}
                     </Badge>
                   </button>
                 ))}

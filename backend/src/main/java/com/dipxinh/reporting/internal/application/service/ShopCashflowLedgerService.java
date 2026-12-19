@@ -60,7 +60,7 @@ public class ShopCashflowLedgerService {
         int page,
         int size
     ) {
-        tenantGuard.requireRole(shopId, actorUserId, ShopRoleCode.MANAGER);
+        tenantGuard.requireRoleAllowingSuspendedSettlement(shopId, actorUserId, ShopRoleCode.MANAGER);
         ShopDirectory.ShopOperationalInfo shop = shopDirectory.findOperationalInfoByShopId(shopId)
             .orElseThrow(() -> new ResourceNotFoundException("SHOP_NOT_FOUND", "Không tìm thấy cửa hàng"));
 
@@ -160,7 +160,7 @@ public class ShopCashflowLedgerService {
         String methodParam,
         String q
     ) {
-        tenantGuard.requireRole(shopId, actorUserId, ShopRoleCode.MANAGER);
+        tenantGuard.requireRoleAllowingSuspendedSettlement(shopId, actorUserId, ShopRoleCode.MANAGER);
         ShopDirectory.ShopOperationalInfo shop = shopDirectory.findOperationalInfoByShopId(shopId)
             .orElseThrow(() -> new ResourceNotFoundException("SHOP_NOT_FOUND", "Không tìm thấy cửa hàng"));
 
@@ -303,9 +303,35 @@ public class ShopCashflowLedgerService {
                 FROM sale_orders so
                 JOIN customer_profiles c ON c.shop_id = so.shop_id AND c.id = so.customer_id
                 WHERE so.shop_id = ?
-                  AND so.status IN ('PAID', 'COMPLETED')
+                  AND so.paid_at IS NOT NULL
                   AND so.paid_at >= ?
                   AND so.paid_at < ?
+
+                UNION ALL
+
+                SELECT
+                    so.id,
+                    so.refunded_at AS occurred_at,
+                    'SALE'::text AS order_type,
+                    so.id AS order_id,
+                    so.public_code AS order_code,
+                    c.contact_name AS customer_name,
+                    'OUT'::text AS direction,
+                    'SALE_REFUND'::text AS category,
+                    'REFUND'::text AS tx_type,
+                    COALESCE(
+                        so.refund_method,
+                        CASE WHEN so.payment_method = 'BANK_TRANSFER' THEN 'BANK_TRANSFER' ELSE 'CASH' END
+                    )::text AS method,
+                    so.refunded_amount AS amount,
+                    so.cancel_reason AS external_reference
+                FROM sale_orders so
+                JOIN customer_profiles c ON c.shop_id = so.shop_id AND c.id = so.customer_id
+                WHERE so.shop_id = ?
+                  AND so.refunded_amount > 0
+                  AND so.refunded_at IS NOT NULL
+                  AND so.refunded_at >= ?
+                  AND so.refunded_at < ?
             ),
             filtered_ledger AS (
                 SELECT *
@@ -314,6 +340,9 @@ public class ShopCashflowLedgerService {
             """);
 
         List<Object> params = new ArrayList<>();
+        params.add(shopId);
+        params.add(start);
+        params.add(end);
         params.add(shopId);
         params.add(start);
         params.add(end);
@@ -387,6 +416,7 @@ public class ShopCashflowLedgerService {
             case "DEPOSIT_REFUND" -> "Hoàn cọc thế chân";
             case "ADVANCE_REFUND" -> "Hoàn cọc hủy đơn";
             case "SALE_PAYMENT" -> "Thanh toán đơn bán";
+            case "SALE_REFUND" -> "Hoàn tiền hủy đơn bán";
             default -> category;
         };
     }
