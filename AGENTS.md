@@ -37,3 +37,24 @@ Mỗi khi bắt đầu xử lý yêu cầu trong chat mới, AI **phải kích h
 - Kế hoạch triển khai theo phase: `Codex-plans/DipXinh_Phased_BE_FE_Implementation_Plan.md`
 - Design System FE: `docs/frontend/DESIGN_SYSTEM.md`
 - Tài liệu gốc (v3.1 / v2.1): `DipXinh-docs/DipXinh_AI_Discovery_Update_2026-11-06/`
+
+## 5. Git, Commit & Pull Request Workflow (GitHub Flow — Bắt buộc)
+Mọi AI khi commit hoặc push code trong repo này **bắt buộc tuân thủ GitHub Flow** sau (KHÔNG dùng lại nhánh cá nhân cũ `LongTH` / `LongTH_FE` và KHÔNG push thẳng lên `main`):
+
+1. **Nhánh ngắn hạn theo việc làm (cắt từ `main` mới nhất):**
+   - Quy tắc đặt tên: `feat/<tên-tính-năng>`, `fix/<tên-lỗi>`, `chore/<hạng-mục>`, `docs/<tên-tài-liệu>`, `refactor/<phạm-vi>`.
+   - Tuyệt đối **không commit/push tiếp lên `LongTH` hoặc `LongTH_FE`**, và **không push trực tiếp lên `main`**.
+2. **Atomic Conventional Commits:**
+   - Chia commit nhỏ theo từng lớp/task logic (ví dụ: DB migration → Backend API/Service → AI Service → Frontend → Infra/Docs).
+   - Format bắt buộc: `<type>(<scope>): <mô tả ngắn gọn>` (`feat(db): ...`, `feat(support): ...`, `feat(ai-service): ...`, `feat(frontend): ...`, `fix(...): ...`, `chore(...): ...`, `docs(...): ...`, `test(...): ...`).
+   - Không gom nhiều phân hệ không liên quan vào 1 mega-commit.
+   - Tuyệt đối **không** stage/commit file bí mật (`.env*`), ảnh runtime/test (`backend/uploads/`) hoặc thư mục skill cài ngoài (`.agents/skills/`).
+3. **Pull Request & CI Gate (dùng `gh` CLI nếu có):**
+   - Push nhánh feature lên `origin` → mở PR vào `main` theo mẫu `.github/pull_request_template.md` (`gh pr create --base main --head <branch> ...`).
+   - Đợi **GitHub Actions CI** (`.github/workflows/ci.yml`: Backend `mvn test`, AI Service `pytest`, Frontend `typecheck && build`, Docker Compose config) **pass 100% ✅**.
+   - Merge PR vào `main` và **xóa nhánh feature ngay** (`gh pr merge <num> --merge --delete-branch` để giữ lịch sử atomic sạch; chỉ dùng `--squash` nếu nhánh có nhiều commit nháp `wip`/`typo`).
+   - Sau khi merge, đồng bộ lại local `main` (`git checkout main && git pull origin main`).
+4. **Release Tags:**
+   - Với mỗi milestone lớn hoàn chỉnh, gắn annotated SemVer tag trên `main` (ví dụ `git tag -a v0.4.0 -m "..." && git push origin v0.4.0`).
+5. **Nếu thiếu `gh` hoặc chưa đăng nhập:**
+   - Vẫn tạo nhánh `feat/...` + chia atomic commits + `git push -u origin <branch>`, rồi gửi kèm tiêu đề & mô tả PR sẵn để người dùng mở PR trên GitHub (không tự ý merge thẳng local vào `main`).
