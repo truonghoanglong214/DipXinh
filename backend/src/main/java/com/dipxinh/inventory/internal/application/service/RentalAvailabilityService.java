@@ -284,6 +284,14 @@ public class RentalAvailabilityService implements RentalStockApi {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public int getUsableQuantity(UUID shopId, UUID variantId) {
+        return rentalStockRepository.findById(new RentalStockId(shopId, variantId))
+            .map(s -> Math.max(0, s.getQuantityTotal() - s.getQuantityMaintenance()))
+            .orElse(0);
+    }
+
+    @Override
     public int calculateRentalDays(Instant pickupAt, Instant returnDueAt) {
         long minutes = Duration.between(pickupAt, returnDueAt).toMinutes();
         if (minutes <= 0) {

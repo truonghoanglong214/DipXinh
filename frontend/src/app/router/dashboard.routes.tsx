@@ -46,6 +46,11 @@ const SchedulePage = lazy(() =>
     default: m.SchedulePage,
   }))
 );
+const ShopSupportPage = lazy(() =>
+  import('@/features/dashboard/support/ShopSupportPage').then((m) => ({
+    default: m.ShopSupportPage,
+  }))
+);
 
 export function renderDashboardRoutes(defaultShopSlug?: string) {
   return (
@@ -107,6 +112,16 @@ export function renderDashboardRoutes(defaultShopSlug?: string) {
           element={
             <RoleGuard allowedRoles={['ROLE_SHOP_OWNER', 'ROLE_SHOP_MANAGER', 'ROLE_PLATFORM_ADMIN']}>
               <ShopSettingsPage />
+            </RoleGuard>
+          }
+        />
+
+        {/* 8. Hỗ trợ & Báo lỗi hệ thống (OWNER / MANAGER, kể cả shop tạm khóa) */}
+        <Route
+          path="support"
+          element={
+            <RoleGuard allowedRoles={['ROLE_SHOP_OWNER', 'ROLE_SHOP_MANAGER', 'ROLE_PLATFORM_ADMIN']}>
+              <ShopSupportPage />
             </RoleGuard>
           }
         />

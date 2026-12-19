@@ -14,5 +14,8 @@ public record ShopSettingsResponse(
     int postReturnBufferHours,
     int lateReturnGraceMinutes,
     BigDecimal shippingFee,
-    BigDecimal freeShippingThreshold
+    BigDecimal freeShippingThreshold,
+    boolean aiStylistEnabled,
+    String aiStylistPersona,
+    int aiMonthlyTurnLimit
 ) {}

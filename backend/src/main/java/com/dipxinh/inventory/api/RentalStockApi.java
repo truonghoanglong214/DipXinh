@@ -42,6 +42,11 @@ public interface RentalStockApi {
     ) {}
 
     /**
+     * Returns usable rental quantity without locking (read-only snapshot for AI tools).
+     */
+    int getUsableQuantity(UUID shopId, UUID variantId);
+
+    /**
      * Acquires a row-level PESSIMISTIC_WRITE lock (SELECT FOR UPDATE) on rental_stock
      * and returns usable quantity = max(0, quantityTotal - quantityMaintenance).
      */

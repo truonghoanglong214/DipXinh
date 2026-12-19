@@ -8,6 +8,11 @@ import java.util.UUID;
 public interface SaleStockApi {
 
     /**
+     * Returns available sale quantity (onHand - reserved) without locking (read-only snapshot for AI tools).
+     */
+    int getAvailableQuantity(UUID shopId, UUID variantId);
+
+    /**
      * Acquires SELECT FOR UPDATE lock on sale_stock, ensures (onHand - reserved >= quantity),
      * and increments quantity_reserved. Throws 409 Conflict if insufficient.
      */

@@ -14,7 +14,10 @@ public record ShopSettings(
     int postReturnBufferHours,
     int lateReturnGraceMinutes,
     BigDecimal shippingFee,
-    BigDecimal freeShippingThreshold
+    BigDecimal freeShippingThreshold,
+    boolean aiStylistEnabled,
+    String aiStylistPersona,
+    int aiMonthlyTurnLimit
 ) {
     public static final String DEFAULT_CURRENCY = "VND";
     public static final String DEFAULT_TIME_ZONE = "Asia/Ho_Chi_Minh";
@@ -23,6 +26,7 @@ public record ShopSettings(
     public static final String DEFAULT_BANK_ACCOUNT_INFO = "{}";
     public static final int DEFAULT_POST_RETURN_BUFFER_HOURS = 24;
     public static final int DEFAULT_LATE_RETURN_GRACE_MINUTES = 60;
+    public static final int DEFAULT_AI_MONTHLY_TURN_LIMIT = 500;
 
     public static ShopSettings defaultSettings(UUID shopId) {
         return new ShopSettings(
@@ -36,7 +40,10 @@ public record ShopSettings(
             DEFAULT_POST_RETURN_BUFFER_HOURS,
             DEFAULT_LATE_RETURN_GRACE_MINUTES,
             BigDecimal.ZERO,
-            null
+            null,
+            true,
+            null,
+            DEFAULT_AI_MONTHLY_TURN_LIMIT
         );
     }
 }

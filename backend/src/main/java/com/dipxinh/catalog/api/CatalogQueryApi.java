@@ -31,6 +31,19 @@ public interface CatalogQueryApi {
         BigDecimal compareAtSalePrice
     ) {}
 
+    record PublishedProductInfo(
+        UUID productId,
+        String sku,
+        String title,
+        String description,
+        String categoryName,
+        boolean supportsRental,
+        boolean supportsSale,
+        String includedAccessories,
+        String images,
+        List<VariantCatalogInfo> variants
+    ) {}
+
     boolean variantExistsInShop(UUID shopId, UUID variantId);
 
     Optional<VariantCatalogInfo> findVariant(UUID shopId, UUID variantId);
@@ -38,4 +51,6 @@ public interface CatalogQueryApi {
     List<VariantCatalogInfo> findAllVariantsByShop(UUID shopId);
 
     List<VariantCatalogInfo> findPublishedVariantsByProduct(UUID shopId, UUID productId);
+
+    List<PublishedProductInfo> findPublishedProductsByShop(UUID shopId);
 }

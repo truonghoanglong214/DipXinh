@@ -23,8 +23,8 @@ class ArchitectureTest {
             count++;
         }
 
-        assertEquals(10, count,
-            "Expected 10 DịpXinh application modules");
+        assertEquals(11, count,
+            "Expected 11 DịpXinh application modules");
     }
 
     @Test
@@ -48,6 +48,15 @@ class ArchitectureTest {
             .that().resideInAPackage("..internal.web..")
             .should().dependOnClassesThat().resideInAnyPackage(
                 "..internal.infrastructure.."
+            )
+            .allowEmptyShould(true)
+            .check(classes);
+
+        noClasses()
+            .that().resideInAPackage("..support.internal.application..")
+            .should().dependOnClassesThat().resideInAnyPackage(
+                "..support.internal.infrastructure..",
+                "..support.internal.web.."
             )
             .allowEmptyShould(true)
             .check(classes);
