@@ -50,7 +50,9 @@ public class ShopSettingsController {
                 request.postReturnBufferHours(),
                 request.lateReturnGraceMinutes(),
                 request.shippingFee(),
-                request.freeShippingThreshold()
+                request.freeShippingThreshold(),
+                request.aiStylistEnabled(),
+                request.aiStylistPersona()
             )
         );
         return ResponseEntity.ok(toResponse(updated));
@@ -87,7 +89,10 @@ public class ShopSettingsController {
             s.postReturnBufferHours(),
             s.lateReturnGraceMinutes(),
             s.shippingFee(),
-            s.freeShippingThreshold()
+            s.freeShippingThreshold(),
+            s.aiStylistEnabled(),
+            s.aiStylistPersona(),
+            s.aiMonthlyTurnLimit()
         );
     }
 }

@@ -30,7 +30,9 @@ public class JpaShopSettingsRepositoryAdapter implements ShopSettingRepository {
                     settings.postReturnBufferHours(),
                     settings.lateReturnGraceMinutes(),
                     settings.shippingFee(),
-                    settings.freeShippingThreshold()
+                    settings.freeShippingThreshold(),
+                    settings.aiStylistEnabled(),
+                    settings.aiStylistPersona()
                 );
                 return existing;
             })
@@ -45,7 +47,10 @@ public class JpaShopSettingsRepositoryAdapter implements ShopSettingRepository {
                 settings.postReturnBufferHours(),
                 settings.lateReturnGraceMinutes(),
                 settings.shippingFee(),
-                settings.freeShippingThreshold()
+                settings.freeShippingThreshold(),
+                settings.aiStylistEnabled(),
+                settings.aiStylistPersona(),
+                settings.aiMonthlyTurnLimit()
             ));
 
         ShopSettingsEntity saved = settingsRepository.save(entity);
@@ -74,7 +79,10 @@ public class JpaShopSettingsRepositoryAdapter implements ShopSettingRepository {
             entity.getPostReturnBufferHours(),
             entity.getLateReturnGraceMinutes(),
             entity.getShippingFee(),
-            entity.getFreeShippingThreshold()
+            entity.getFreeShippingThreshold(),
+            entity.isAiStylistEnabled(),
+            entity.getAiStylistPersona(),
+            entity.getAiMonthlyTurnLimit()
         );
     }
 }

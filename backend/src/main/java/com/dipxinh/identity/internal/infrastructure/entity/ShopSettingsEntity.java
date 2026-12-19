@@ -49,6 +49,15 @@ public class ShopSettingsEntity {
     @Column(name = "free_shipping_threshold", precision = 14, scale = 2)
     private BigDecimal freeShippingThreshold;
 
+    @Column(name = "ai_stylist_enabled", nullable = false)
+    private boolean aiStylistEnabled = true;
+
+    @Column(name = "ai_stylist_persona", columnDefinition = "text")
+    private String aiStylistPersona;
+
+    @Column(name = "ai_monthly_turn_limit", nullable = false)
+    private int aiMonthlyTurnLimit = 500;
+
     protected ShopSettingsEntity() {}
 
     public ShopSettingsEntity(
@@ -62,7 +71,10 @@ public class ShopSettingsEntity {
         int postReturnBufferHours,
         int lateReturnGraceMinutes,
         BigDecimal shippingFee,
-        BigDecimal freeShippingThreshold
+        BigDecimal freeShippingThreshold,
+        boolean aiStylistEnabled,
+        String aiStylistPersona,
+        int aiMonthlyTurnLimit
     ) {
         this.shopId = shopId;
         this.currency = currency != null ? currency : "VND";
@@ -75,6 +87,9 @@ public class ShopSettingsEntity {
         this.lateReturnGraceMinutes = lateReturnGraceMinutes;
         this.shippingFee = shippingFee != null ? shippingFee : BigDecimal.ZERO;
         this.freeShippingThreshold = freeShippingThreshold;
+        this.aiStylistEnabled = aiStylistEnabled;
+        this.aiStylistPersona = aiStylistPersona;
+        this.aiMonthlyTurnLimit = aiMonthlyTurnLimit;
     }
 
     public void update(
@@ -87,7 +102,9 @@ public class ShopSettingsEntity {
         int postReturnBufferHours,
         int lateReturnGraceMinutes,
         BigDecimal shippingFee,
-        BigDecimal freeShippingThreshold
+        BigDecimal freeShippingThreshold,
+        boolean aiStylistEnabled,
+        String aiStylistPersona
     ) {
         this.currency = currency;
         this.timeZone = timeZone;
@@ -99,6 +116,8 @@ public class ShopSettingsEntity {
         this.lateReturnGraceMinutes = lateReturnGraceMinutes;
         this.shippingFee = shippingFee != null ? shippingFee : BigDecimal.ZERO;
         this.freeShippingThreshold = freeShippingThreshold;
+        this.aiStylistEnabled = aiStylistEnabled;
+        this.aiStylistPersona = aiStylistPersona;
     }
 
     public UUID getShopId() { return shopId; }
@@ -112,4 +131,7 @@ public class ShopSettingsEntity {
     public int getLateReturnGraceMinutes() { return lateReturnGraceMinutes; }
     public BigDecimal getShippingFee() { return shippingFee; }
     public BigDecimal getFreeShippingThreshold() { return freeShippingThreshold; }
+    public boolean isAiStylistEnabled() { return aiStylistEnabled; }
+    public String getAiStylistPersona() { return aiStylistPersona; }
+    public int getAiMonthlyTurnLimit() { return aiMonthlyTurnLimit; }
 }

@@ -30,7 +30,10 @@ public interface ShopDirectory {
         String bankAccountInfo,
         String businessHours,
         String timeZone,
-        String storefrontTheme
+        String storefrontTheme,
+        boolean aiStylistEnabled,
+        String aiStylistPersona,
+        int aiMonthlyTurnLimit
     ) {}
 
     Optional<PublicShopInfo> findActiveStorefrontBySlug(String slug);
