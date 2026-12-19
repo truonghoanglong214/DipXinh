@@ -1,8 +1,10 @@
 package com.dipxinh.catalog.internal.application.service;
 
 import com.dipxinh.catalog.api.CatalogQueryApi;
+import com.dipxinh.catalog.internal.application.port.out.CategoryRepository;
 import com.dipxinh.catalog.internal.application.port.out.ProductRepository;
 import com.dipxinh.catalog.internal.application.port.out.ProductVariantRepository;
+import com.dipxinh.catalog.internal.domain.Category;
 import com.dipxinh.catalog.internal.domain.Product;
 import com.dipxinh.catalog.internal.domain.ProductVariant;
 import org.springframework.stereotype.Service;
@@ -20,10 +22,16 @@ public class DefaultCatalogQueryApi implements CatalogQueryApi {
 
     private final ProductRepository productRepository;
     private final ProductVariantRepository variantRepository;
+    private final CategoryRepository categoryRepository;
 
-    public DefaultCatalogQueryApi(ProductRepository productRepository, ProductVariantRepository variantRepository) {
+    public DefaultCatalogQueryApi(
+        ProductRepository productRepository,
+        ProductVariantRepository variantRepository,
+        CategoryRepository categoryRepository
+    ) {
         this.productRepository = productRepository;
         this.variantRepository = variantRepository;
+        this.categoryRepository = categoryRepository;
     }
 
     @Override
@@ -66,6 +74,35 @@ public class DefaultCatalogQueryApi implements CatalogQueryApi {
         Product product = productOpt.get();
         return variantRepository.findAllByShopIdAndProductId(shopId, productId).stream()
             .map(v -> toInfo(product, v))
+            .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<PublishedProductInfo> findPublishedProductsByShop(UUID shopId) {
+        Map<UUID, String> categoryNames = categoryRepository.findAllByShopId(shopId).stream()
+            .collect(Collectors.toMap(Category::id, Category::name, (a, b) -> a));
+        Map<UUID, List<ProductVariant>> variantsByProduct = variantRepository.findAllByShopId(shopId).stream()
+            .collect(Collectors.groupingBy(ProductVariant::productId));
+
+        return productRepository.findAllByShopIdAndIsPublishedTrue(shopId).stream()
+            .map(p -> {
+                List<VariantCatalogInfo> variants = variantsByProduct.getOrDefault(p.id(), List.of()).stream()
+                    .map(v -> toInfo(p, v))
+                    .toList();
+                return new PublishedProductInfo(
+                    p.id(),
+                    p.sku(),
+                    p.title(),
+                    p.description(),
+                    p.categoryId() != null ? categoryNames.getOrDefault(p.categoryId(), "") : "",
+                    p.supportsRental(),
+                    p.supportsSale(),
+                    p.includedAccessories(),
+                    p.images(),
+                    variants
+                );
+            })
             .toList();
     }
 

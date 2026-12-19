@@ -74,6 +74,11 @@ app:
     require-email-verification: ${AUTH_REQUIRE_EMAIL_VERIFICATION:true}
   media:
     upload-dir: ${MEDIA_UPLOAD_DIR:uploads}
+  ai:
+    enabled: ${AI_SERVICE_ENABLED:false}
+    base-url: ${AI_SERVICE_URL:http://localhost:8000}
+    internal-key: ${AI_INTERNAL_SERVICE_KEY:dev-internal-ai-key-change-me}
+    timeout-seconds: ${AI_SERVICE_TIMEOUT_SECONDS:18}
 
 springdoc:
   api-docs:

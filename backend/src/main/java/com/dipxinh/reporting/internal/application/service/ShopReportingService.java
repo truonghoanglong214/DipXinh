@@ -148,7 +148,20 @@ public class ShopReportingService {
         String granularityParam
     ) {
         tenantGuard.requireRoleAllowingSuspendedSettlement(shopId, actorUserId, ShopRoleCode.MANAGER);
+        return buildAnalytics(shopId, fromDate, toDate, granularityParam);
+    }
 
+    @Transactional(readOnly = true)
+    public ShopAnalyticsResponse getAnalyticsInternal(UUID shopId, LocalDate fromDate, LocalDate toDate) {
+        return buildAnalytics(shopId, fromDate, toDate, "DAY");
+    }
+
+    private ShopAnalyticsResponse buildAnalytics(
+        UUID shopId,
+        LocalDate fromDate,
+        LocalDate toDate,
+        String granularityParam
+    ) {
         ShopDirectory.ShopOperationalInfo shop = shopDirectory.findOperationalInfoByShopId(shopId)
             .orElseThrow(() -> new ResourceNotFoundException("SHOP_NOT_FOUND", "Không tìm thấy cửa hàng"));
 
