@@ -52,17 +52,17 @@ class FlywayMigrationTest {
             .validateOnMigrate(true)
             .load();
 
-        // 3. Áp dụng lần đầu: V1 đến V18
+        // 3. Áp dụng lần đầu: V1 đến V19
         var firstMigration = flyway.migrate();
 
-        assertEquals(18, firstMigration.migrationsExecuted,
-            "Expected 18 migrations on an empty database");
+        assertEquals(19, firstMigration.migrationsExecuted,
+            "Expected 19 migrations on an empty database");
 
         // 4. Kiểm tra schema thật trong PostgreSQL
         try (Connection connection =
                  DriverManager.getConnection(jdbcUrl, username, password)) {
 
-            assertEquals(18, count(connection, """
+            assertEquals(19, count(connection, """
                     SELECT COUNT(*)
                     FROM flyway_schema_history
                     WHERE success = TRUE
@@ -167,6 +167,28 @@ class FlywayMigrationTest {
                         WHERE table_schema = 'public'
                           AND table_name = 'rental_orders'
                           AND column_name = 'overdue_notified_at'
+                    )
+                    """));
+
+            assertTrue(exists(connection,
+                "SELECT to_regclass('public.support_tickets') IS NOT NULL"));
+
+            assertTrue(exists(connection,
+                "SELECT to_regclass('public.support_ticket_messages') IS NOT NULL"));
+
+            assertTrue(exists(connection,
+                "SELECT to_regclass('public.chat_conversations') IS NOT NULL"));
+
+            assertTrue(exists(connection,
+                "SELECT to_regclass('public.chat_messages') IS NOT NULL"));
+
+            assertTrue(exists(connection, """
+                    SELECT EXISTS (
+                        SELECT 1
+                        FROM information_schema.columns
+                        WHERE table_schema = 'public'
+                          AND table_name = 'shop_settings'
+                          AND column_name = 'ai_stylist_enabled'
                     )
                     """));
 

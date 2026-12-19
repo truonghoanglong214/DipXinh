@@ -32,7 +32,9 @@ public class ShopSettingsService {
         Integer postReturnBufferHours,
         Integer lateReturnGraceMinutes,
         BigDecimal shippingFee,
-        BigDecimal freeShippingThreshold
+        BigDecimal freeShippingThreshold,
+        Boolean aiStylistEnabled,
+        String aiStylistPersona
     ) {}
 
     private final TenantGuard tenantGuard;
@@ -117,6 +119,15 @@ public class ShopSettingsService {
             throw new ForbiddenException("OWNER_REQUIRED", "Chỉ Chủ cửa hàng mới được thay đổi thông tin tài khoản ngân hàng");
         }
 
+        String aiStylistPersona = current.aiStylistPersona();
+        if (cmd.aiStylistPersona() != null) {
+            String trimmed = cmd.aiStylistPersona().trim();
+            if (trimmed.length() > 1000) {
+                throw new BusinessRuleException("INVALID_AI_PERSONA", "Hướng dẫn AI Stylist không được vượt quá 1000 ký tự");
+            }
+            aiStylistPersona = trimmed.isEmpty() ? null : trimmed;
+        }
+
         ShopSettings updated = new ShopSettings(
             shopId,
             currency,
@@ -128,7 +139,10 @@ public class ShopSettingsService {
             bufferHours,
             graceMinutes,
             shippingFee,
-            freeShippingThreshold
+            freeShippingThreshold,
+            cmd.aiStylistEnabled() != null ? cmd.aiStylistEnabled() : current.aiStylistEnabled(),
+            aiStylistPersona,
+            current.aiMonthlyTurnLimit()
         );
 
         ShopSettings saved = shopSettingRepository.save(updated);

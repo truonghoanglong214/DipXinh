@@ -12,5 +12,7 @@ public record UpdateShopSettingsRequest(
     Integer postReturnBufferHours,
     Integer lateReturnGraceMinutes,
     BigDecimal shippingFee,
-    BigDecimal freeShippingThreshold
+    BigDecimal freeShippingThreshold,
+    Boolean aiStylistEnabled,
+    String aiStylistPersona
 ) {}

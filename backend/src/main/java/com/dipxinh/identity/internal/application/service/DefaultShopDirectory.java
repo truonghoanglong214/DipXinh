@@ -106,7 +106,10 @@ public class DefaultShopDirectory implements ShopDirectory {
             settings.bankAccountInfo(),
             settings.businessHours(),
             settings.timeZone(),
-            settings.storefrontTheme()
+            settings.storefrontTheme(),
+            settings.aiStylistEnabled(),
+            settings.aiStylistPersona(),
+            settings.aiMonthlyTurnLimit()
         );
     }
 
