@@ -51,6 +51,11 @@ const ShopSupportPage = lazy(() =>
     default: m.ShopSupportPage,
   }))
 );
+const ShopInboxPage = lazy(() =>
+  import('@/features/dashboard/inbox/ShopInboxPage').then((m) => ({
+    default: m.ShopInboxPage,
+  }))
+);
 
 export function renderDashboardRoutes(defaultShopSlug?: string) {
   return (
@@ -86,6 +91,9 @@ export function renderDashboardRoutes(defaultShopSlug?: string) {
 
         {/* 2. Đơn hàng Cho thuê & Giao nhận */}
         <Route path="orders" element={<OrdersPage />} />
+
+        {/* 2b. Hộp thư Khách hàng (Storefront Chat & AI Copilot) */}
+        <Route path="inbox" element={<ShopInboxPage />} />
 
         {/* 3. Lịch trống & Phòng thử đồ */}
         <Route path="schedule" element={<SchedulePage />} />

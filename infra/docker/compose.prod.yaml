@@ -49,6 +49,10 @@ services:
       SMTP_AUTH: ${SMTP_AUTH:-true}
       SMTP_STARTTLS: ${SMTP_STARTTLS:-true}
       MEDIA_UPLOAD_DIR: /app/uploads
+      AI_SERVICE_ENABLED: ${AI_SERVICE_ENABLED:-false}
+      AI_SERVICE_URL: http://ai-service:8000
+      AI_INTERNAL_SERVICE_KEY: ${AI_INTERNAL_SERVICE_KEY:-}
+      AI_SERVICE_TIMEOUT_SECONDS: ${AI_SERVICE_TIMEOUT_SECONDS:-18}
     volumes:
       - uploads_pilot_data:/app/uploads
     healthcheck:
@@ -57,6 +61,26 @@ services:
       timeout: 5s
       retries: 5
       start_period: 25s
+
+  ai-service:
+    build:
+      context: ../../ai-service
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      AI_INTERNAL_SERVICE_KEY: ${AI_INTERNAL_SERVICE_KEY:-}
+      BACKEND_BASE_URL: http://backend:8080
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+      AI_TIMEOUT_SECONDS: ${AI_SERVICE_TIMEOUT_SECONDS:-18}
+    expose:
+      - "8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
   frontend:
     build:

@@ -66,6 +66,7 @@ public class SecurityConfig {
                     .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**").permitAll()
                     .requestMatchers(HttpMethod.GET, "/v1/public/plans").permitAll()
                     .requestMatchers(HttpMethod.GET, "/v1/storefront/shops/**").permitAll()
+                    .requestMatchers("/v1/storefront/shops/*/chat/**").permitAll()
                     .requestMatchers(HttpMethod.POST,
                         "/v1/storefront/shops/*/fitting-appointments",
                         "/v1/storefront/shops/*/rental-orders",
@@ -97,7 +98,7 @@ public class SecurityConfig {
         CorsConfiguration config = new CorsConfiguration();
         config.setAllowedOrigins(allowedOrigins);
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-        config.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept", "X-Requested-With", "Idempotency-Key"));
+        config.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept", "X-Requested-With", "Idempotency-Key", "X-Visitor-Token"));
         config.setAllowCredentials(true);
         config.setMaxAge(3600L);
 
