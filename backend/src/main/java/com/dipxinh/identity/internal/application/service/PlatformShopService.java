@@ -61,10 +61,12 @@ public class PlatformShopService {
         this.clock = clock;
     }
 
+    private static final int MAX_PLATFORM_SHOPS = 500;
+
     @Transactional(readOnly = true)
     public List<PlatformShopSummary> listAllShops(UUID actorUserId) {
         tenantGuard.requirePlatformAdmin(actorUserId);
-        return shopRepository.findAll().stream()
+        return shopRepository.findRecent(MAX_PLATFORM_SHOPS).stream()
             .map(this::toSummary)
             .toList();
     }

@@ -23,6 +23,7 @@ import com.dipxinh.shared.exception.ConflictException;
 import com.dipxinh.shared.exception.ResourceNotFoundException;
 import com.dipxinh.shared.exception.TooManyRequestsException;
 import com.dipxinh.shared.util.HtmlEscapeUtils;
+import com.dipxinh.shared.util.SlidingWindowIpRateLimiter;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -32,7 +33,6 @@ import tools.jackson.databind.ObjectMapper;
 import java.time.*;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 @Service
@@ -47,7 +47,8 @@ public class FittingService {
     private static final int MAX_BOOKINGS_PER_IP_WINDOW = 20;
     private static final Duration RATE_LIMIT_WINDOW = Duration.ofMinutes(10);
 
-    private final Map<String, Deque<Instant>> ipBurstTracker = new ConcurrentHashMap<>();
+    private final SlidingWindowIpRateLimiter ipRateLimiter =
+        new SlidingWindowIpRateLimiter(MAX_BOOKINGS_PER_IP_WINDOW, RATE_LIMIT_WINDOW);
 
     private final ShopDirectory shopDirectory;
     private final TenantGuard tenantGuard;
@@ -638,33 +639,12 @@ public class FittingService {
     }
 
     private void enforceIpRateLimit(String clientIp, Instant now) {
-        if (clientIp == null || clientIp.isBlank()) {
-            return;
-        }
-        Instant cutoff = now.minus(RATE_LIMIT_WINDOW);
-        if (ipBurstTracker.size() > 1000) {
-            ipBurstTracker.entrySet().removeIf(entry -> {
-                synchronized (entry.getValue()) {
-                    while (!entry.getValue().isEmpty() && entry.getValue().peekFirst().isBefore(cutoff)) {
-                        entry.getValue().pollFirst();
-                    }
-                    return entry.getValue().isEmpty();
-                }
-            });
-        }
-        Deque<Instant> timestamps = ipBurstTracker.computeIfAbsent(clientIp, k -> new ArrayDeque<>());
-        synchronized (timestamps) {
-            while (!timestamps.isEmpty() && timestamps.peekFirst().isBefore(cutoff)) {
-                timestamps.pollFirst();
-            }
-            if (timestamps.size() >= MAX_BOOKINGS_PER_IP_WINDOW) {
-                throw new TooManyRequestsException(
-                    "TOO_MANY_FITTING_REQUESTS",
-                    "Bạn thao tác quá nhanh, vui lòng thử lại sau ít phút."
-                );
-            }
-            timestamps.addLast(now);
-        }
+        ipRateLimiter.enforce(
+            clientIp,
+            now,
+            "TOO_MANY_FITTING_REQUESTS",
+            "Bạn thao tác quá nhanh, vui lòng thử lại sau ít phút."
+        );
     }
 
     private ZoneId resolveZone(String tz) {
