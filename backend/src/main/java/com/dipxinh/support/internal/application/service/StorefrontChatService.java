@@ -17,6 +17,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.*;
 import java.util.*;
@@ -48,6 +49,7 @@ public class StorefrontChatService {
     private final SupportMediaStoragePort mediaStoragePort;
     private final AiServicePort aiServicePort;
     private final ShopNotificationApi shopNotificationApi;
+    private final TransactionTemplate transactionTemplate;
     private final Clock clock;
 
     public StorefrontChatService(
@@ -60,6 +62,7 @@ public class StorefrontChatService {
         SupportMediaStoragePort mediaStoragePort,
         AiServicePort aiServicePort,
         ShopNotificationApi shopNotificationApi,
+        TransactionTemplate transactionTemplate,
         Clock clock
     ) {
         this.shopDirectory = shopDirectory;
@@ -71,6 +74,7 @@ public class StorefrontChatService {
         this.mediaStoragePort = mediaStoragePort;
         this.aiServicePort = aiServicePort;
         this.shopNotificationApi = shopNotificationApi;
+        this.transactionTemplate = transactionTemplate;
         this.clock = clock;
     }
 
@@ -132,7 +136,7 @@ public class StorefrontChatService {
             now
         );
         ChatConversation saved = conversationRepository.save(conversation);
-        eventStreamPort.publishToShop(shop.id(), "conversation.updated", saved);
+        AfterCommitSupport.runAfterCommit(() -> eventStreamPort.publishToShop(shop.id(), "conversation.updated", saved));
         return new StartConversationResult(saved, rawVisitorToken);
     }
 
@@ -169,7 +173,19 @@ public class StorefrontChatService {
         return messageRepository.findAllByConversationId(conv.id());
     }
 
-    @Transactional
+    private record PersistedCustomerTurn(
+        ShopDirectory.ShopOperationalInfo shop,
+        ChatConversation conversation,
+        ChatMessage message,
+        String preview,
+        Instant now
+    ) {}
+
+    /**
+     * Intentionally NOT @Transactional: persists the customer message in a short transaction
+     * (publishing SSE after commit), invokes the external Gemini API OUTSIDE any DB transaction
+     * to prevent HikariCP connection-pool starvation, and persists the AI reply in a second short transaction.
+     */
     public ChatMessage sendCustomerMessage(
         String shopSlug,
         UUID conversationId,
@@ -178,9 +194,6 @@ public class StorefrontChatService {
         String body,
         List<String> attachments
     ) {
-        ShopDirectory.ShopOperationalInfo shop = requireStorefrontShop(shopSlug);
-        ChatConversation conv = requireAuthorizedConversation(shop.id(), conversationId, authenticatedUserId, visitorToken);
-
         String text = body != null ? body.trim() : "";
         List<String> safeAttachments = sanitizeAttachments(attachments);
         if (text.isEmpty() && safeAttachments.isEmpty()) {
@@ -190,40 +203,50 @@ public class StorefrontChatService {
             throw new BusinessRuleException("MESSAGE_TOO_LONG", "Tin nhắn tối đa 2000 ký tự.");
         }
 
-        Instant now = Instant.now(clock);
-        ChatMessage savedMsg = messageRepository.save(new ChatMessage(
-            UUID.randomUUID(),
-            conv.id(),
-            shop.id(),
-            ChatSenderType.CUSTOMER,
-            authenticatedUserId,
-            text,
-            safeAttachments,
-            List.of(),
-            Map.of(),
-            now
-        ));
+        PersistedCustomerTurn turn = transactionTemplate.execute(status -> {
+            ShopDirectory.ShopOperationalInfo shop = requireStorefrontShop(shopSlug);
+            ChatConversation conv = requireAuthorizedConversation(shop.id(), conversationId, authenticatedUserId, visitorToken);
 
-        String preview = !text.isEmpty()
-            ? text.substring(0, Math.min(MAX_PREVIEW_LEN, text.length()))
-            : "[Ảnh phong cách]";
-        ChatConversation updatedConv = conversationRepository.save(new ChatConversation(
-            conv.id(), conv.shopId(), conv.customerUserId(), conv.customerProfileId(),
-            conv.visitorTokenHash(), conv.guestName(), conv.guestPhone(), ChatConversation.STATUS_OPEN,
-            conv.aiMode(), conv.aiSummary(), conv.aiTurnsUsed(), preview,
-            now, conv.unreadForShop() + 1, 0,
-            conv.createdAt(), now
-        ));
+            Instant now = Instant.now(clock);
+            ChatMessage savedMsg = messageRepository.save(new ChatMessage(
+                UUID.randomUUID(),
+                conv.id(),
+                shop.id(),
+                ChatSenderType.CUSTOMER,
+                authenticatedUserId,
+                text,
+                safeAttachments,
+                List.of(),
+                Map.of(),
+                now
+            ));
 
-        eventStreamPort.publishToConversation(conv.id(), "message.created", savedMsg);
-        eventStreamPort.publishToShop(shop.id(), "message.created", savedMsg);
-        eventStreamPort.publishToShop(shop.id(), "conversation.updated", updatedConv);
+            String preview = !text.isEmpty()
+                ? text.substring(0, Math.min(MAX_PREVIEW_LEN, text.length()))
+                : "[Ảnh phong cách]";
+            ChatConversation updatedConv = conversationRepository.save(new ChatConversation(
+                conv.id(), conv.shopId(), conv.customerUserId(), conv.customerProfileId(),
+                conv.visitorTokenHash(), conv.guestName(), conv.guestPhone(), ChatConversation.STATUS_OPEN,
+                conv.aiMode(), conv.aiSummary(), conv.aiTurnsUsed(), preview,
+                now, conv.unreadForShop() + 1, 0,
+                conv.createdAt(), now
+            ));
 
-        boolean aiHandled = tryInvokeAiStylist(shop, updatedConv, savedMsg, now);
+            AfterCommitSupport.runAfterCommit(() -> {
+                eventStreamPort.publishToConversation(conv.id(), "message.created", savedMsg);
+                eventStreamPort.publishToShop(shop.id(), "message.created", savedMsg);
+                eventStreamPort.publishToShop(shop.id(), "conversation.updated", updatedConv);
+            });
+            return new PersistedCustomerTurn(shop, updatedConv, savedMsg, preview, now);
+        });
+
+        boolean aiHandled = tryInvokeAiStylist(turn.shop(), turn.conversation(), turn.message(), turn.now());
         if (!aiHandled) {
-            notifyShopNewCustomerMessage(shop.id(), updatedConv, preview);
+            transactionTemplate.executeWithoutResult(status ->
+                notifyShopNewCustomerMessage(turn.shop().id(), turn.conversation(), turn.preview())
+            );
         }
-        return savedMsg;
+        return turn.message();
     }
 
     private boolean tryInvokeAiStylist(
@@ -259,6 +282,7 @@ public class StorefrontChatService {
                     .ifPresent(images::add);
             }
 
+            // External LLM call runs strictly OUTSIDE any DB transaction
             StylistReplyResult aiResult = aiServicePort.generateStylistReply(new StylistReplyRequest(
                 shop.id().toString(),
                 shop.name(),
@@ -271,63 +295,67 @@ public class StorefrontChatService {
                 return false;
             }
 
-            List<StylistProductCard> verifiedCards = filterTenantValidCards(shop.id(), aiResult.cards());
-            Instant replyTime = Instant.now(clock);
-            Map<String, Object> meta = new LinkedHashMap<>();
-            if (aiResult.model() != null) {
-                meta.put("model", aiResult.model());
-            }
-            if (aiResult.toolsCalled() != null && !aiResult.toolsCalled().isEmpty()) {
-                meta.put("toolsCalled", aiResult.toolsCalled());
-            }
+            transactionTemplate.executeWithoutResult(status -> {
+                List<StylistProductCard> verifiedCards = filterTenantValidCards(shop.id(), aiResult.cards());
+                Instant replyTime = Instant.now(clock);
+                Map<String, Object> meta = new LinkedHashMap<>();
+                if (aiResult.model() != null) {
+                    meta.put("model", aiResult.model());
+                }
+                if (aiResult.toolsCalled() != null && !aiResult.toolsCalled().isEmpty()) {
+                    meta.put("toolsCalled", aiResult.toolsCalled());
+                }
 
-            ChatMessage aiMsg = messageRepository.save(new ChatMessage(
-                UUID.randomUUID(),
-                conv.id(),
-                shop.id(),
-                ChatSenderType.AI_STYLIST,
-                null,
-                aiResult.replyText().trim(),
-                List.of(),
-                verifiedCards,
-                meta,
-                replyTime
-            ));
-
-            ChatAiMode nextMode = aiResult.handoffSuggested() ? ChatAiMode.HUMAN_HANDOFF : conv.aiMode();
-            String nextSummary = aiResult.conversationSummary() != null && !aiResult.conversationSummary().isBlank()
-                ? aiResult.conversationSummary().trim()
-                : conv.aiSummary();
-            String aiPreview = aiResult.replyText().trim();
-            if (aiPreview.length() > MAX_PREVIEW_LEN) {
-                aiPreview = aiPreview.substring(0, MAX_PREVIEW_LEN);
-            }
-
-            ChatConversation afterAi = conversationRepository.save(new ChatConversation(
-                conv.id(), conv.shopId(), conv.customerUserId(), conv.customerProfileId(),
-                conv.visitorTokenHash(), conv.guestName(), conv.guestPhone(), ChatConversation.STATUS_OPEN,
-                nextMode, nextSummary, conv.aiTurnsUsed() + 1, aiPreview,
-                replyTime, aiResult.handoffSuggested() ? conv.unreadForShop() : Math.max(0, conv.unreadForShop() - 1),
-                conv.unreadForCustomer() + 1,
-                conv.createdAt(), replyTime
-            ));
-
-            eventStreamPort.publishToConversation(conv.id(), "message.created", aiMsg);
-            eventStreamPort.publishToConversation(conv.id(), "conversation.updated", afterAi);
-            eventStreamPort.publishToShop(shop.id(), "message.created", aiMsg);
-            eventStreamPort.publishToShop(shop.id(), "conversation.updated", afterAi);
-
-            if (aiResult.handoffSuggested()) {
-                shopNotificationApi.notifyShopStaff(
-                    shop.id(),
-                    "CHAT_HANDOFF_REQUESTED",
+                ChatMessage aiMsg = messageRepository.save(new ChatMessage(
+                    UUID.randomUUID(),
                     conv.id(),
-                    Map.of(
-                        "conversationId", conv.id().toString(),
-                        "customerName", conv.guestName() != null ? conv.guestName() : "Khách hàng"
-                    )
-                );
-            }
+                    shop.id(),
+                    ChatSenderType.AI_STYLIST,
+                    null,
+                    aiResult.replyText().trim(),
+                    List.of(),
+                    verifiedCards,
+                    meta,
+                    replyTime
+                ));
+
+                ChatAiMode nextMode = aiResult.handoffSuggested() ? ChatAiMode.HUMAN_HANDOFF : conv.aiMode();
+                String nextSummary = aiResult.conversationSummary() != null && !aiResult.conversationSummary().isBlank()
+                    ? aiResult.conversationSummary().trim()
+                    : conv.aiSummary();
+                String aiPreview = aiResult.replyText().trim();
+                if (aiPreview.length() > MAX_PREVIEW_LEN) {
+                    aiPreview = aiPreview.substring(0, MAX_PREVIEW_LEN);
+                }
+
+                ChatConversation afterAi = conversationRepository.save(new ChatConversation(
+                    conv.id(), conv.shopId(), conv.customerUserId(), conv.customerProfileId(),
+                    conv.visitorTokenHash(), conv.guestName(), conv.guestPhone(), ChatConversation.STATUS_OPEN,
+                    nextMode, nextSummary, conv.aiTurnsUsed() + 1, aiPreview,
+                    replyTime, aiResult.handoffSuggested() ? conv.unreadForShop() : Math.max(0, conv.unreadForShop() - 1),
+                    conv.unreadForCustomer() + 1,
+                    conv.createdAt(), replyTime
+                ));
+
+                AfterCommitSupport.runAfterCommit(() -> {
+                    eventStreamPort.publishToConversation(conv.id(), "message.created", aiMsg);
+                    eventStreamPort.publishToConversation(conv.id(), "conversation.updated", afterAi);
+                    eventStreamPort.publishToShop(shop.id(), "message.created", aiMsg);
+                    eventStreamPort.publishToShop(shop.id(), "conversation.updated", afterAi);
+                });
+
+                if (aiResult.handoffSuggested()) {
+                    shopNotificationApi.notifyShopStaff(
+                        shop.id(),
+                        "CHAT_HANDOFF_REQUESTED",
+                        conv.id(),
+                        Map.of(
+                            "conversationId", conv.id().toString(),
+                            "customerName", conv.guestName() != null ? conv.guestName() : "Khách hàng"
+                        )
+                    );
+                }
+            });
             return true;
         } catch (Exception ex) {
             log.warn("AI Stylist failed gracefully for shop={} conv={}: {}", shop.id(), conv.id(), ex.getMessage());
@@ -388,7 +416,7 @@ public class StorefrontChatService {
             conv.lastMessageAt(), conv.unreadForShop(), conv.unreadForCustomer(),
             conv.createdAt(), now
         ));
-        eventStreamPort.publishToShop(shop.id(), "conversation.updated", saved);
+        AfterCommitSupport.runAfterCommit(() -> eventStreamPort.publishToShop(shop.id(), "conversation.updated", saved));
         return saved;
     }
 
@@ -424,9 +452,11 @@ public class StorefrontChatService {
             now
         ));
 
-        eventStreamPort.publishToConversation(conv.id(), "message.created", sysMsg);
-        eventStreamPort.publishToConversation(conv.id(), "conversation.updated", saved);
-        eventStreamPort.publishToShop(shop.id(), "conversation.updated", saved);
+        AfterCommitSupport.runAfterCommit(() -> {
+            eventStreamPort.publishToConversation(conv.id(), "message.created", sysMsg);
+            eventStreamPort.publishToConversation(conv.id(), "conversation.updated", saved);
+            eventStreamPort.publishToShop(shop.id(), "conversation.updated", saved);
+        });
 
         shopNotificationApi.notifyShopStaff(
             shop.id(),

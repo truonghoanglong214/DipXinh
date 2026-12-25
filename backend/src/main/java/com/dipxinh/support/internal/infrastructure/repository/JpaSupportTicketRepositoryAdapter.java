@@ -3,6 +3,7 @@ package com.dipxinh.support.internal.infrastructure.repository;
 import com.dipxinh.support.internal.application.port.out.SupportTicketRepository;
 import com.dipxinh.support.internal.domain.*;
 import com.dipxinh.support.internal.infrastructure.entity.SupportTicketEntity;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.core.type.TypeReference;
@@ -52,17 +53,15 @@ public class JpaSupportTicketRepositoryAdapter implements SupportTicketRepositor
         return rows.stream().map(this::toDomain).toList();
     }
 
+    private static final int PLATFORM_SEARCH_LIMIT = 200;
+
     @Override
     public List<SupportTicket> findAllForPlatform(TicketStatus status, TicketPriority priority, UUID shopId, String search) {
-        String q = search != null && !search.isBlank() ? search.trim().toLowerCase(Locale.ROOT) : null;
-        return repo.findAll().stream()
-            .filter(e -> status == null || e.getStatus() == status)
-            .filter(e -> priority == null || e.getPriority() == priority)
-            .filter(e -> shopId == null || e.getShopId().equals(shopId))
-            .filter(e -> q == null
-                || e.getTicketCode().toLowerCase(Locale.ROOT).contains(q)
-                || e.getSubject().toLowerCase(Locale.ROOT).contains(q))
-            .sorted((a, b) -> b.getUpdatedAt().compareTo(a.getUpdatedAt()))
+        String searchPattern = (search != null && !search.isBlank())
+            ? "%" + search.trim().toLowerCase(Locale.ROOT) + "%"
+            : "%";
+        return repo.searchForPlatform(status, priority, shopId, searchPattern, PageRequest.of(0, PLATFORM_SEARCH_LIMIT))
+            .stream()
             .map(this::toDomain)
             .toList();
     }

@@ -4,6 +4,7 @@ import com.dipxinh.identity.internal.application.port.out.ShopRepository;
 import com.dipxinh.identity.internal.domain.Shop;
 import com.dipxinh.identity.internal.infrastructure.entity.ShopEntity;
 import com.dipxinh.identity.internal.infrastructure.entity.ShopSettingsEntity;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
@@ -68,8 +69,9 @@ public class JpaShopRepositoryAdapter implements ShopRepository {
     }
 
     @Override
-    public List<Shop> findAll() {
-        return repository.findAllByOrderByCreatedAtDesc()
+    public List<Shop> findRecent(int limit) {
+        int safeLimit = Math.max(1, Math.min(limit, 500));
+        return repository.findAllByOrderByCreatedAtDesc(PageRequest.of(0, safeLimit))
             .stream()
             .map(this::toDomain)
             .toList();

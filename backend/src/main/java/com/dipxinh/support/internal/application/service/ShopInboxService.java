@@ -82,7 +82,7 @@ public class ShopInboxService {
                 conv.lastMessageAt(), 0, conv.unreadForCustomer(),
                 conv.createdAt(), Instant.now(clock)
             ));
-            eventStreamPort.publishToShop(shopId, "conversation.updated", read);
+            AfterCommitSupport.runAfterCommit(() -> eventStreamPort.publishToShop(shopId, "conversation.updated", read));
         }
         return messageRepository.findAllByConversationId(conv.id());
     }
@@ -131,10 +131,12 @@ public class ShopInboxService {
             conv.createdAt(), now
         ));
 
-        eventStreamPort.publishToConversation(conv.id(), "message.created", savedMsg);
-        eventStreamPort.publishToConversation(conv.id(), "conversation.updated", updatedConv);
-        eventStreamPort.publishToShop(shopId, "message.created", savedMsg);
-        eventStreamPort.publishToShop(shopId, "conversation.updated", updatedConv);
+        AfterCommitSupport.runAfterCommit(() -> {
+            eventStreamPort.publishToConversation(conv.id(), "message.created", savedMsg);
+            eventStreamPort.publishToConversation(conv.id(), "conversation.updated", updatedConv);
+            eventStreamPort.publishToShop(shopId, "message.created", savedMsg);
+            eventStreamPort.publishToShop(shopId, "conversation.updated", updatedConv);
+        });
         return savedMsg;
     }
 
@@ -151,8 +153,10 @@ public class ShopInboxService {
             conv.lastMessageAt(), conv.unreadForShop(), conv.unreadForCustomer(),
             conv.createdAt(), now
         ));
-        eventStreamPort.publishToConversation(conv.id(), "conversation.updated", saved);
-        eventStreamPort.publishToShop(shopId, "conversation.updated", saved);
+        AfterCommitSupport.runAfterCommit(() -> {
+            eventStreamPort.publishToConversation(conv.id(), "conversation.updated", saved);
+            eventStreamPort.publishToShop(shopId, "conversation.updated", saved);
+        });
         return saved;
     }
 
@@ -171,8 +175,10 @@ public class ShopInboxService {
             conv.lastMessageAt(), conv.unreadForShop(), conv.unreadForCustomer(),
             conv.createdAt(), now
         ));
-        eventStreamPort.publishToConversation(conv.id(), "conversation.updated", saved);
-        eventStreamPort.publishToShop(shopId, "conversation.updated", saved);
+        AfterCommitSupport.runAfterCommit(() -> {
+            eventStreamPort.publishToConversation(conv.id(), "conversation.updated", saved);
+            eventStreamPort.publishToShop(shopId, "conversation.updated", saved);
+        });
         return saved;
     }
 
