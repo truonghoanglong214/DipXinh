@@ -128,13 +128,14 @@ async function rawRequest<T>(endpoint: string, options: RequestOptions = {}): Pr
       isRefreshing = false;
       processQueue(null, newToken);
       return rawRequest<T>(endpoint, { ...options, _retried: true });
-    } catch (refreshErr) {
+    } catch {
       isRefreshing = false;
-      processQueue(refreshErr, null);
-      throw new ApiClientError({
+      const sessionExpiredError = new ApiClientError({
         message: 'Phiên làm việc đã hết hạn. Vui lòng đăng nhập lại.',
         status: 401,
       });
+      processQueue(sessionExpiredError, null);
+      throw sessionExpiredError;
     }
   }
 

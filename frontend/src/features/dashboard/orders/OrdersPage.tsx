@@ -13,8 +13,6 @@ import { FilterToolbar, PageHeader } from '@/shared/patterns';
 import {
   Badge,
   Button,
-  Card,
-  CardContent,
   DataTable,
   SegmentedControl,
   useToast,
