@@ -1,0 +1,22 @@
+# Local development defaults only — activated with:
+#   ./mvnw spring-boot:run -Dspring-boot.run.profiles=dev
+# Never activate this profile in production.
+spring:
+  datasource:
+    password: ${DB_PASSWORD:dipxinh-local-db-2026}
+
+app:
+  security:
+    jwt:
+      secret: ${JWT_SECRET:dipxinh-local-dev-only-jwt-secret-key-min-32-bytes}
+    cookie:
+      secure: false
+    csrf:
+      require-origin: false
+    platform-admin-emails: ${PLATFORM_ADMIN_EMAILS:admin@dipxinh.vn}
+
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true
