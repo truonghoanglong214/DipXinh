@@ -119,3 +119,13 @@ storybook-static/
 #Local files
 plans/
 
+# AI assistant local notes, plans & agent skills (kept local, excluded from git)
+AGENTS.md
+.agents/
+Codex-plans/
+docs/superpowers/
+skills-lock.json
+frontend/skills-lock.json
+frontend/agent/
+backend/uploads/
+
