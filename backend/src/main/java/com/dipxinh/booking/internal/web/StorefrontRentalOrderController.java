@@ -1,6 +1,8 @@
 package com.dipxinh.booking.internal.web;
 
-import com.dipxinh.booking.internal.application.service.RentalBookingService;
+import com.dipxinh.booking.internal.application.service.RentalOrderCreationService;
+import com.dipxinh.booking.internal.application.service.RentalOrderLifecycleService;
+import com.dipxinh.booking.internal.application.service.RentalOrderQueryService;
 import com.dipxinh.booking.internal.web.dto.CreateStorefrontRentalOrderRequest;
 import com.dipxinh.booking.internal.web.dto.PublicCancelOrderRequest;
 import com.dipxinh.booking.internal.web.dto.PublicReportTransferRequest;
@@ -20,10 +22,18 @@ import java.util.UUID;
 @RequestMapping("/v1/storefront/shops/{slug}/rental-orders")
 public class StorefrontRentalOrderController {
 
-    private final RentalBookingService rentalBookingService;
+    private final RentalOrderCreationService creationService;
+    private final RentalOrderLifecycleService lifecycleService;
+    private final RentalOrderQueryService queryService;
 
-    public StorefrontRentalOrderController(RentalBookingService rentalBookingService) {
-        this.rentalBookingService = rentalBookingService;
+    public StorefrontRentalOrderController(
+        RentalOrderCreationService creationService,
+        RentalOrderLifecycleService lifecycleService,
+        RentalOrderQueryService queryService
+    ) {
+        this.creationService = creationService;
+        this.lifecycleService = lifecycleService;
+        this.queryService = queryService;
     }
 
     @PostMapping
@@ -36,7 +46,7 @@ public class StorefrontRentalOrderController {
     ) {
         UUID userId = principal != null ? principal.userId() : null;
         return ResponseEntity.status(HttpStatus.CREATED)
-            .body(rentalBookingService.createStorefrontOrder(slug, userId, request, idempotencyKey, httpRequest.getRemoteAddr()));
+            .body(creationService.createStorefrontOrder(slug, userId, request, idempotencyKey, httpRequest.getRemoteAddr()));
     }
 
     @PostMapping("/track")
@@ -44,7 +54,7 @@ public class StorefrontRentalOrderController {
         @PathVariable String slug,
         @Valid @RequestBody PublicTrackOrderRequest request
     ) {
-        return ResponseEntity.ok(rentalBookingService.trackPublicOrder(slug, request));
+        return ResponseEntity.ok(queryService.trackPublicOrder(slug, request));
     }
 
     @PostMapping("/{publicCode}/report-transfer")
@@ -53,7 +63,7 @@ public class StorefrontRentalOrderController {
         @PathVariable String publicCode,
         @Valid @RequestBody PublicReportTransferRequest request
     ) {
-        return ResponseEntity.ok(rentalBookingService.reportPublicTransfer(slug, publicCode, request));
+        return ResponseEntity.ok(lifecycleService.reportPublicTransfer(slug, publicCode, request));
     }
 
     @PostMapping("/{publicCode}/cancel")
@@ -62,6 +72,6 @@ public class StorefrontRentalOrderController {
         @PathVariable String publicCode,
         @Valid @RequestBody PublicCancelOrderRequest request
     ) {
-        return ResponseEntity.ok(rentalBookingService.cancelPublicPendingOrder(slug, publicCode, request));
+        return ResponseEntity.ok(lifecycleService.cancelPublicPendingOrder(slug, publicCode, request));
     }
 }
