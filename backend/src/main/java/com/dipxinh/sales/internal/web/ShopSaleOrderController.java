@@ -1,7 +1,9 @@
 package com.dipxinh.sales.internal.web;
 
 import com.dipxinh.identity.api.AuthenticatedUser;
-import com.dipxinh.sales.internal.application.service.SaleOrderService;
+import com.dipxinh.sales.internal.application.service.SaleOrderCreationService;
+import com.dipxinh.sales.internal.application.service.SaleOrderLifecycleService;
+import com.dipxinh.sales.internal.application.service.SaleOrderQueryService;
 import com.dipxinh.sales.internal.web.dto.*;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
@@ -15,10 +17,18 @@ import java.util.UUID;
 @RequestMapping("/v1/shops/{shopId}/sale-orders")
 public class ShopSaleOrderController {
 
-    private final SaleOrderService saleOrderService;
+    private final SaleOrderCreationService creationService;
+    private final SaleOrderLifecycleService lifecycleService;
+    private final SaleOrderQueryService queryService;
 
-    public ShopSaleOrderController(SaleOrderService saleOrderService) {
-        this.saleOrderService = saleOrderService;
+    public ShopSaleOrderController(
+        SaleOrderCreationService creationService,
+        SaleOrderLifecycleService lifecycleService,
+        SaleOrderQueryService queryService
+    ) {
+        this.creationService = creationService;
+        this.lifecycleService = lifecycleService;
+        this.queryService = queryService;
     }
 
     @GetMapping
@@ -31,7 +41,7 @@ public class ShopSaleOrderController {
         @RequestParam(required = false) Integer size,
         @AuthenticationPrincipal AuthenticatedUser principal
     ) {
-        return ResponseEntity.ok(saleOrderService.listShopOrders(shopId, principal.userId(), status, q, customerId, page, size));
+        return ResponseEntity.ok(queryService.listShopOrders(shopId, principal.userId(), status, q, customerId, page, size));
     }
 
     @GetMapping("/{orderId}")
@@ -40,7 +50,7 @@ public class ShopSaleOrderController {
         @PathVariable UUID orderId,
         @AuthenticationPrincipal AuthenticatedUser principal
     ) {
-        return ResponseEntity.ok(saleOrderService.getShopOrder(shopId, orderId, principal.userId()));
+        return ResponseEntity.ok(queryService.getShopOrder(shopId, orderId, principal.userId()));
     }
 
     @PostMapping("/pos")
@@ -50,7 +60,7 @@ public class ShopSaleOrderController {
         @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
         @Valid @RequestBody PosSaleRequest request
     ) {
-        return ResponseEntity.ok(saleOrderService.createPosSale(shopId, principal.userId(), request, idempotencyKey));
+        return ResponseEntity.ok(creationService.createPosSale(shopId, principal.userId(), request, idempotencyKey));
     }
 
     @PostMapping("/{orderId}/confirm-payment")
@@ -61,7 +71,7 @@ public class ShopSaleOrderController {
         @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
         @Valid @RequestBody(required = false) ConfirmSalePaymentRequest request
     ) {
-        return ResponseEntity.ok(saleOrderService.confirmPayment(shopId, orderId, principal.userId(), request, idempotencyKey));
+        return ResponseEntity.ok(lifecycleService.confirmPayment(shopId, orderId, principal.userId(), request, idempotencyKey));
     }
 
     @PostMapping("/{orderId}/complete")
@@ -70,7 +80,7 @@ public class ShopSaleOrderController {
         @PathVariable UUID orderId,
         @AuthenticationPrincipal AuthenticatedUser principal
     ) {
-        return ResponseEntity.ok(saleOrderService.completeOrder(shopId, orderId, principal.userId()));
+        return ResponseEntity.ok(lifecycleService.completeOrder(shopId, orderId, principal.userId()));
     }
 
     @PostMapping("/{orderId}/cancel")
@@ -80,6 +90,6 @@ public class ShopSaleOrderController {
         @AuthenticationPrincipal AuthenticatedUser principal,
         @Valid @RequestBody(required = false) CancelSaleOrderRequest request
     ) {
-        return ResponseEntity.ok(saleOrderService.cancelOrder(shopId, orderId, principal.userId(), request));
+        return ResponseEntity.ok(lifecycleService.cancelOrder(shopId, orderId, principal.userId(), request));
     }
 }
