@@ -21,20 +21,17 @@ import java.util.List;
 @Configuration
 public class SecurityConfig {
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
-    private final InternalServiceAuthFilter internalServiceAuthFilter;
     private final List<String> allowedOrigins;
     private final HandlerExceptionResolver handlerExceptionResolver;
     private final boolean swaggerEnabled;
 
     public SecurityConfig(
         JwtAuthenticationFilter jwtAuthenticationFilter,
-        InternalServiceAuthFilter internalServiceAuthFilter,
         @Value("${app.security.cors.allowed-origins}") List<String> allowedOrigins,
         @Qualifier("handlerExceptionResolver") HandlerExceptionResolver handlerExceptionResolver,
         @Value("${springdoc.swagger-ui.enabled:true}") boolean swaggerEnabled
     ) {
         this.jwtAuthenticationFilter = jwtAuthenticationFilter;
-        this.internalServiceAuthFilter = internalServiceAuthFilter;
         this.allowedOrigins = allowedOrigins;
         this.handlerExceptionResolver = handlerExceptionResolver;
         this.swaggerEnabled = swaggerEnabled;
@@ -62,7 +59,6 @@ public class SecurityConfig {
             )
             .authorizeHttpRequests(auth -> {
                 auth
-                    .requestMatchers("/v1/internal/ai/**").hasAuthority(InternalServiceAuthFilter.AUTHORITY_INTERNAL_AI)
                     .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**").permitAll()
                     .requestMatchers(HttpMethod.GET, "/v1/public/plans").permitAll()
                     .requestMatchers(HttpMethod.GET, "/v1/storefront/shops/**").permitAll()
@@ -86,7 +82,6 @@ public class SecurityConfig {
                 }
                 auth.anyRequest().authenticated();
             })
-            .addFilterBefore(internalServiceAuthFilter, org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter.class)
             .addFilterBefore(jwtAuthenticationFilter, org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter.class)
             .httpBasic(AbstractHttpConfigurer::disable)
             .formLogin(AbstractHttpConfigurer::disable);

@@ -313,7 +313,7 @@ class StorefrontChatIntegrationTest {
         // 4. AI outage resilience: fresh conversation, AI throws -> still returns 201 Created without 500
         reset(aiServicePort);
         when(aiServicePort.isEnabled()).thenReturn(true);
-        when(aiServicePort.generateStylistReply(any())).thenThrow(new RuntimeException("ai-service connection refused"));
+        when(aiServicePort.generateStylistReply(any())).thenThrow(new RuntimeException("Gemini API connection refused"));
 
         ApiResp created2 = request(
             "POST",
