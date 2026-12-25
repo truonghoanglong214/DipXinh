@@ -28,13 +28,12 @@ export const PlatformAdminLayout: React.FC<PlatformAdminLayoutProps> = ({
 }) => {
   const location = useLocation();
   const navigate = useNavigate();
-  const { user, shops, logout } = useAuth();
+  const { user, logout } = useAuth();
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [isLoadingState] = useState(simulateLoading);
   const [isErrorState, setIsErrorState] = useState(simulateError);
 
   const currentRole = user?.role || 'ROLE_PLATFORM_ADMIN';
-  const fallbackSlug = user?.currentShopSlug || shops[0]?.slug;
 
   const platformNavItems = [
     {
