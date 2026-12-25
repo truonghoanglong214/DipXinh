@@ -1,7 +1,8 @@
 package com.dipxinh.sales.internal.web;
 
 import com.dipxinh.identity.api.AuthenticatedUser;
-import com.dipxinh.sales.internal.application.service.SaleOrderService;
+import com.dipxinh.sales.internal.application.service.SaleOrderLifecycleService;
+import com.dipxinh.sales.internal.application.service.SaleOrderQueryService;
 import com.dipxinh.sales.internal.web.dto.ReportSaleTransferRequest;
 import com.dipxinh.sales.internal.web.dto.SaleOrderResponse;
 import jakarta.validation.Valid;
@@ -16,17 +17,22 @@ import java.util.UUID;
 @RequestMapping("/v1/me/sale-orders")
 public class CustomerSaleOrderController {
 
-    private final SaleOrderService saleOrderService;
+    private final SaleOrderQueryService queryService;
+    private final SaleOrderLifecycleService lifecycleService;
 
-    public CustomerSaleOrderController(SaleOrderService saleOrderService) {
-        this.saleOrderService = saleOrderService;
+    public CustomerSaleOrderController(
+        SaleOrderQueryService queryService,
+        SaleOrderLifecycleService lifecycleService
+    ) {
+        this.queryService = queryService;
+        this.lifecycleService = lifecycleService;
     }
 
     @GetMapping
     public ResponseEntity<List<SaleOrderResponse>> listMyOrders(
         @AuthenticationPrincipal AuthenticatedUser principal
     ) {
-        return ResponseEntity.ok(saleOrderService.listMyOrders(principal.userId()));
+        return ResponseEntity.ok(queryService.listMyOrders(principal.userId()));
     }
 
     @GetMapping("/{orderId}")
@@ -34,7 +40,7 @@ public class CustomerSaleOrderController {
         @PathVariable UUID orderId,
         @AuthenticationPrincipal AuthenticatedUser principal
     ) {
-        return ResponseEntity.ok(saleOrderService.getMyOrder(orderId, principal.userId()));
+        return ResponseEntity.ok(queryService.getMyOrder(orderId, principal.userId()));
     }
 
     @PostMapping("/{orderId}/report-transfer")
@@ -43,7 +49,7 @@ public class CustomerSaleOrderController {
         @AuthenticationPrincipal AuthenticatedUser principal,
         @Valid @RequestBody(required = false) ReportSaleTransferRequest request
     ) {
-        return ResponseEntity.ok(saleOrderService.reportTransfer(orderId, principal.userId(), request));
+        return ResponseEntity.ok(lifecycleService.reportTransfer(orderId, principal.userId(), request));
     }
 
     @PostMapping("/{orderId}/cancel")
@@ -53,6 +59,6 @@ public class CustomerSaleOrderController {
         @RequestBody(required = false) java.util.Map<String, String> body
     ) {
         String reason = body != null ? body.get("reason") : null;
-        return ResponseEntity.ok(saleOrderService.cancelMyPendingOrder(orderId, principal.userId(), reason));
+        return ResponseEntity.ok(lifecycleService.cancelMyPendingOrder(orderId, principal.userId(), reason));
     }
 }

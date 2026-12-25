@@ -1,17 +1,14 @@
 package com.dipxinh.catalog.internal.application.service;
 
+import com.dipxinh.catalog.internal.application.port.out.MediaStoragePort;
 import com.dipxinh.identity.api.ShopRoleCode;
 import com.dipxinh.identity.api.TenantGuard;
 import com.dipxinh.shared.exception.BusinessRuleException;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.Map;
 import java.util.UUID;
 
@@ -28,14 +25,11 @@ public class MediaUploadService {
     public record UploadedMedia(String url, String contentType, long size) {}
 
     private final TenantGuard tenantGuard;
-    private final Path uploadRoot;
+    private final MediaStoragePort mediaStoragePort;
 
-    public MediaUploadService(
-        TenantGuard tenantGuard,
-        @Value("${app.media.upload-dir:uploads}") String uploadDir
-    ) {
+    public MediaUploadService(TenantGuard tenantGuard, MediaStoragePort mediaStoragePort) {
         this.tenantGuard = tenantGuard;
-        this.uploadRoot = Path.of(uploadDir).toAbsolutePath().normalize();
+        this.mediaStoragePort = mediaStoragePort;
     }
 
     public UploadedMedia uploadImage(UUID shopId, UUID actorUserId, MultipartFile file) {
@@ -55,11 +49,6 @@ public class MediaUploadService {
         }
 
         String filename = UUID.randomUUID() + extension;
-        Path shopDir = uploadRoot.resolve(shopId.toString()).normalize();
-        if (!shopDir.startsWith(uploadRoot)) {
-            throw new BusinessRuleException("INVALID_UPLOAD_PATH", "Đường dẫn lưu trữ không hợp lệ");
-        }
-
         try {
             byte[] headerBytes = new byte[12];
             int readLen;
@@ -69,17 +58,14 @@ public class MediaUploadService {
             if (!matchesMagicBytes(contentType.toLowerCase(), headerBytes, readLen)) {
                 throw new BusinessRuleException("INVALID_IMAGE_CONTENT", "Nội dung tệp không khớp định dạng ảnh JPEG, PNG hoặc WebP");
             }
-            Files.createDirectories(shopDir);
-            Path target = shopDir.resolve(filename).normalize();
+            String publicUrl;
             try (InputStream in = file.getInputStream()) {
-                Files.copy(in, target, StandardCopyOption.REPLACE_EXISTING);
+                publicUrl = mediaStoragePort.storeImage(shopId, filename, in);
             }
+            return new UploadedMedia(publicUrl, contentType, file.getSize());
         } catch (IOException ex) {
-            throw new IllegalStateException("Không thể lưu tệp ảnh tải lên", ex);
+            throw new IllegalStateException("Không thể đọc tệp ảnh tải lên", ex);
         }
-
-        String publicUrl = "/uploads/" + shopId + "/" + filename;
-        return new UploadedMedia(publicUrl, contentType, file.getSize());
     }
 
     private static boolean matchesMagicBytes(String contentType, byte[] bytes, int len) {

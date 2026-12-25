@@ -2,6 +2,7 @@ package com.dipxinh.reporting.internal.web;
 
 import com.dipxinh.identity.api.AuthenticatedUser;
 import com.dipxinh.reporting.internal.application.service.PlatformReportingService;
+import com.dipxinh.reporting.internal.application.service.PlatformSystemOpsService;
 import com.dipxinh.reporting.internal.web.dto.PlatformOverviewResponse;
 import com.dipxinh.reporting.internal.web.dto.PlatformShopAnalyticsResponse;
 import com.dipxinh.reporting.internal.web.dto.PlatformSystemDtos;
@@ -20,9 +21,14 @@ import java.util.UUID;
 public class PlatformReportingController {
 
     private final PlatformReportingService platformReportingService;
+    private final PlatformSystemOpsService platformSystemOpsService;
 
-    public PlatformReportingController(PlatformReportingService platformReportingService) {
+    public PlatformReportingController(
+        PlatformReportingService platformReportingService,
+        PlatformSystemOpsService platformSystemOpsService
+    ) {
         this.platformReportingService = platformReportingService;
+        this.platformSystemOpsService = platformSystemOpsService;
     }
 
     @GetMapping("/reports/overview")
@@ -32,9 +38,7 @@ public class PlatformReportingController {
         @RequestParam(defaultValue = "DAY") String granularity,
         @AuthenticationPrincipal AuthenticatedUser principal
     ) {
-        return ResponseEntity.ok(
-            platformReportingService.getOverview(principal.userId(), from, to, granularity)
-        );
+        return ResponseEntity.ok(platformReportingService.getOverview(principal.userId(), from, to, granularity));
     }
 
     @GetMapping("/reports/shops/{shopId}")
@@ -44,9 +48,7 @@ public class PlatformReportingController {
         @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
         @AuthenticationPrincipal AuthenticatedUser principal
     ) {
-        return ResponseEntity.ok(
-            platformReportingService.getShopAnalytics(principal.userId(), shopId, from, to)
-        );
+        return ResponseEntity.ok(platformReportingService.getShopAnalytics(principal.userId(), shopId, from, to));
     }
 
     @GetMapping("/system/outbox")
@@ -55,9 +57,7 @@ public class PlatformReportingController {
         @RequestParam(defaultValue = "50") int limit,
         @AuthenticationPrincipal AuthenticatedUser principal
     ) {
-        return ResponseEntity.ok(
-            platformReportingService.getOutboxSummary(principal.userId(), status, limit)
-        );
+        return ResponseEntity.ok(platformSystemOpsService.getOutboxSummary(principal.userId(), status, limit));
     }
 
     @PostMapping("/system/outbox/{eventId}/retry")
@@ -65,7 +65,7 @@ public class PlatformReportingController {
         @PathVariable UUID eventId,
         @AuthenticationPrincipal AuthenticatedUser principal
     ) {
-        platformReportingService.retryOutboxEvent(eventId, principal.userId());
+        platformSystemOpsService.retryOutboxEvent(eventId, principal.userId());
         return ResponseEntity.noContent().build();
     }
 
@@ -74,9 +74,7 @@ public class PlatformReportingController {
         @Valid @RequestBody PlatformSystemDtos.SendTestEmailRequest request,
         @AuthenticationPrincipal AuthenticatedUser principal
     ) {
-        return ResponseEntity.ok(
-            platformReportingService.sendTestEmail(principal.userId(), request.toEmail())
-        );
+        return ResponseEntity.ok(platformSystemOpsService.sendTestEmail(principal.userId(), request.toEmail()));
     }
 
     @GetMapping("/system/audit-logs")
@@ -84,8 +82,6 @@ public class PlatformReportingController {
         @RequestParam(defaultValue = "50") int limit,
         @AuthenticationPrincipal AuthenticatedUser principal
     ) {
-        return ResponseEntity.ok(
-            platformReportingService.getAuditLogs(principal.userId(), limit)
-        );
+        return ResponseEntity.ok(platformSystemOpsService.getAuditLogs(principal.userId(), limit));
     }
 }

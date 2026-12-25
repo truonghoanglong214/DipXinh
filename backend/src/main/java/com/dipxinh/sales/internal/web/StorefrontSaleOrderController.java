@@ -1,7 +1,9 @@
 package com.dipxinh.sales.internal.web;
 
 import com.dipxinh.identity.api.AuthenticatedUser;
-import com.dipxinh.sales.internal.application.service.SaleOrderService;
+import com.dipxinh.sales.internal.application.service.SaleOrderCreationService;
+import com.dipxinh.sales.internal.application.service.SaleOrderLifecycleService;
+import com.dipxinh.sales.internal.application.service.SaleOrderQueryService;
 import com.dipxinh.sales.internal.web.dto.PublicSaleCancelRequest;
 import com.dipxinh.sales.internal.web.dto.PublicSaleReportTransferRequest;
 import com.dipxinh.sales.internal.web.dto.PublicSaleTrackRequest;
@@ -19,10 +21,18 @@ import java.util.UUID;
 @RequestMapping("/v1/storefront/shops/{slug}/sale-orders")
 public class StorefrontSaleOrderController {
 
-    private final SaleOrderService saleOrderService;
+    private final SaleOrderCreationService creationService;
+    private final SaleOrderLifecycleService lifecycleService;
+    private final SaleOrderQueryService queryService;
 
-    public StorefrontSaleOrderController(SaleOrderService saleOrderService) {
-        this.saleOrderService = saleOrderService;
+    public StorefrontSaleOrderController(
+        SaleOrderCreationService creationService,
+        SaleOrderLifecycleService lifecycleService,
+        SaleOrderQueryService queryService
+    ) {
+        this.creationService = creationService;
+        this.lifecycleService = lifecycleService;
+        this.queryService = queryService;
     }
 
     @PostMapping("/checkout")
@@ -35,7 +45,7 @@ public class StorefrontSaleOrderController {
     ) {
         UUID userId = principal != null ? principal.userId() : null;
         return ResponseEntity.ok(
-            saleOrderService.checkoutStorefront(slug, userId, request, idempotencyKey, httpRequest.getRemoteAddr())
+            creationService.checkoutStorefront(slug, userId, request, idempotencyKey, httpRequest.getRemoteAddr())
         );
     }
 
@@ -44,7 +54,7 @@ public class StorefrontSaleOrderController {
         @PathVariable String slug,
         @Valid @RequestBody PublicSaleTrackRequest request
     ) {
-        return ResponseEntity.ok(saleOrderService.trackPublicOrder(slug, request));
+        return ResponseEntity.ok(queryService.trackPublicOrder(slug, request));
     }
 
     @PostMapping("/{publicCode}/report-transfer")
@@ -53,7 +63,7 @@ public class StorefrontSaleOrderController {
         @PathVariable String publicCode,
         @Valid @RequestBody PublicSaleReportTransferRequest request
     ) {
-        return ResponseEntity.ok(saleOrderService.reportPublicTransfer(slug, publicCode, request));
+        return ResponseEntity.ok(lifecycleService.reportPublicTransfer(slug, publicCode, request));
     }
 
     @PostMapping("/{publicCode}/cancel")
@@ -62,6 +72,6 @@ public class StorefrontSaleOrderController {
         @PathVariable String publicCode,
         @Valid @RequestBody PublicSaleCancelRequest request
     ) {
-        return ResponseEntity.ok(saleOrderService.cancelPublicPendingOrder(slug, publicCode, request));
+        return ResponseEntity.ok(lifecycleService.cancelPublicPendingOrder(slug, publicCode, request));
     }
 }
