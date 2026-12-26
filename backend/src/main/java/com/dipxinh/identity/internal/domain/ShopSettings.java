@@ -15,6 +15,7 @@ public record ShopSettings(
     int lateReturnGraceMinutes,
     int verificationHoldHours,
     int codConfirmationHours,
+    int pickupNoShowHours,
     BigDecimal shippingFee,
     BigDecimal freeShippingThreshold,
     boolean aiStylistEnabled,
@@ -30,6 +31,7 @@ public record ShopSettings(
     public static final int DEFAULT_LATE_RETURN_GRACE_MINUTES = 60;
     public static final int DEFAULT_VERIFICATION_HOLD_HOURS = 12;
     public static final int DEFAULT_COD_CONFIRMATION_HOURS = 24;
+    public static final int DEFAULT_PICKUP_NO_SHOW_HOURS = 6;
     public static final int DEFAULT_AI_MONTHLY_TURN_LIMIT = 500;
 
     public static ShopSettings defaultSettings(UUID shopId) {
@@ -45,6 +47,7 @@ public record ShopSettings(
             DEFAULT_LATE_RETURN_GRACE_MINUTES,
             DEFAULT_VERIFICATION_HOLD_HOURS,
             DEFAULT_COD_CONFIRMATION_HOURS,
+            DEFAULT_PICKUP_NO_SHOW_HOURS,
             BigDecimal.ZERO,
             null,
             true,

@@ -33,6 +33,7 @@ public class ShopSettingsService {
         Integer lateReturnGraceMinutes,
         Integer verificationHoldHours,
         Integer codConfirmationHours,
+        Integer pickupNoShowHours,
         BigDecimal shippingFee,
         BigDecimal freeShippingThreshold,
         Boolean aiStylistEnabled,
@@ -98,6 +99,13 @@ public class ShopSettingsService {
             throw new BusinessRuleException("INVALID_COD_CONFIRMATION_HOURS", "Thời hạn xác nhận đơn COD phải từ 1 đến 168 giờ");
         }
 
+        int pickupNoShowHours = cmd.pickupNoShowHours() != null
+            ? cmd.pickupNoShowHours()
+            : current.pickupNoShowHours();
+        if (pickupNoShowHours < 1 || pickupNoShowHours > 72) {
+            throw new BusinessRuleException("INVALID_PICKUP_NO_SHOW_HOURS", "Ngưỡng cảnh báo không đến nhận đồ phải từ 1 đến 72 giờ");
+        }
+
         BigDecimal shippingFee = cmd.shippingFee() != null ? cmd.shippingFee() : current.shippingFee();
         if (shippingFee.compareTo(BigDecimal.ZERO) < 0) {
             throw new BusinessRuleException("INVALID_SHIPPING_FEE", "Phí giao hàng không được âm");
@@ -156,6 +164,7 @@ public class ShopSettingsService {
             graceMinutes,
             verificationHoldHours,
             codConfirmationHours,
+            pickupNoShowHours,
             shippingFee,
             freeShippingThreshold,
             cmd.aiStylistEnabled() != null ? cmd.aiStylistEnabled() : current.aiStylistEnabled(),
