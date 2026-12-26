@@ -44,6 +44,9 @@ public class ChatConversationEntity {
     @Column(name = "ai_turns_used", nullable = false)
     private int aiTurnsUsed;
 
+    @Column(name = "ai_inflight_until")
+    private Instant aiInflightUntil;
+
     @Column(name = "last_message_preview", length = 300)
     private String lastMessagePreview;
 
@@ -76,6 +79,7 @@ public class ChatConversationEntity {
         ChatAiMode aiMode,
         String aiSummary,
         int aiTurnsUsed,
+        Instant aiInflightUntil,
         String lastMessagePreview,
         Instant lastMessageAt,
         int unreadForShop,
@@ -94,6 +98,7 @@ public class ChatConversationEntity {
         this.aiMode = aiMode;
         this.aiSummary = aiSummary;
         this.aiTurnsUsed = aiTurnsUsed;
+        this.aiInflightUntil = aiInflightUntil;
         this.lastMessagePreview = lastMessagePreview;
         this.lastMessageAt = lastMessageAt;
         this.unreadForShop = unreadForShop;
@@ -113,6 +118,7 @@ public class ChatConversationEntity {
     public ChatAiMode getAiMode() { return aiMode; }
     public String getAiSummary() { return aiSummary; }
     public int getAiTurnsUsed() { return aiTurnsUsed; }
+    public Instant getAiInflightUntil() { return aiInflightUntil; }
     public String getLastMessagePreview() { return lastMessagePreview; }
     public Instant getLastMessageAt() { return lastMessageAt; }
     public int getUnreadForShop() { return unreadForShop; }
