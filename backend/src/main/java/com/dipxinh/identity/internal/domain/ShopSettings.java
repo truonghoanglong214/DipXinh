@@ -13,6 +13,8 @@ public record ShopSettings(
     String bankAccountInfo,
     int postReturnBufferHours,
     int lateReturnGraceMinutes,
+    int verificationHoldHours,
+    int codConfirmationHours,
     BigDecimal shippingFee,
     BigDecimal freeShippingThreshold,
     boolean aiStylistEnabled,
@@ -26,6 +28,8 @@ public record ShopSettings(
     public static final String DEFAULT_BANK_ACCOUNT_INFO = "{}";
     public static final int DEFAULT_POST_RETURN_BUFFER_HOURS = 24;
     public static final int DEFAULT_LATE_RETURN_GRACE_MINUTES = 60;
+    public static final int DEFAULT_VERIFICATION_HOLD_HOURS = 12;
+    public static final int DEFAULT_COD_CONFIRMATION_HOURS = 24;
     public static final int DEFAULT_AI_MONTHLY_TURN_LIMIT = 500;
 
     public static ShopSettings defaultSettings(UUID shopId) {
@@ -39,6 +43,8 @@ public record ShopSettings(
             DEFAULT_BANK_ACCOUNT_INFO,
             DEFAULT_POST_RETURN_BUFFER_HOURS,
             DEFAULT_LATE_RETURN_GRACE_MINUTES,
+            DEFAULT_VERIFICATION_HOLD_HOURS,
+            DEFAULT_COD_CONFIRMATION_HOURS,
             BigDecimal.ZERO,
             null,
             true,

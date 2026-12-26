@@ -77,6 +77,7 @@ export interface RentalOrderDto {
   holdStage: RentalHoldStage;
   channel: OrderChannel;
   holdExpiresAt?: string | null;
+  verificationExpiresAt?: string | null;
   transferReportedAt?: string | null;
   transferProofRef?: string | null;
   pickupAt: string;

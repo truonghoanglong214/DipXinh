@@ -139,7 +139,7 @@ class SaleOrderSupport {
                 : null,
             order.getSubtotalAmount(), order.getShippingFee(), order.getTotalAmount(), order.getPaidAmount(),
             order.getPaymentMethod(), order.getHoldExpiresAt(), order.getTransferReportedAt(), order.getTransferProofRef(),
-            order.getPaidAt(), order.getCompletedAt(), order.getCancelledAt(), order.getCancelReason(),
+            order.getCodConfirmedAt(), order.getPaidAt(), order.getCompletedAt(), order.getCancelledAt(), order.getCancelReason(),
             order.getRefundedAmount(), order.getRefundedAt(), order.getRefundMethod(), order.getCreatedAt(),
             items.stream()
                 .map(i -> new SaleOrderResponse.LineItemResponse(

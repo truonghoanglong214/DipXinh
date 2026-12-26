@@ -122,6 +122,22 @@ export const SaleOrdersTab: React.FC<SaleOrdersTabProps> = ({
     }
   };
 
+  const handleConfirmCod = async () => {
+    if (!selectedOrder) return;
+    setActionLoading(true);
+    try {
+      const updated = await salesApi.confirmCod(shopId, selectedOrder.id);
+      updateOrderInState(updated);
+      toast.success(`Đã xác nhận đơn COD ${updated.publicCode}`);
+    } catch (err) {
+      toast.error('Không thể xác nhận đơn COD', {
+        description: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
   const handleComplete = async () => {
     if (!selectedOrder) return;
     setActionLoading(true);
@@ -227,6 +243,16 @@ export const SaleOrdersTab: React.FC<SaleOrdersTabProps> = ({
             {row.status === 'PENDING_PAYMENT' && row.transferReportedAt && (
               <span className="text-[10px] font-medium text-status-info-text">
                 Khách đã báo CK
+              </span>
+            )}
+            {row.status === 'PENDING_PAYMENT' && row.paymentMethod === 'COD' && !row.codConfirmedAt && (
+              <span className="text-[10px] font-medium text-status-warning-text">
+                Chờ xác nhận COD
+              </span>
+            )}
+            {row.status === 'PENDING_PAYMENT' && row.paymentMethod === 'COD' && row.codConfirmedAt && (
+              <span className="text-[10px] font-medium text-status-success-text">
+                Đã duyệt COD
               </span>
             )}
           </div>
@@ -340,6 +366,32 @@ export const SaleOrdersTab: React.FC<SaleOrdersTabProps> = ({
             />
 
             <div className="space-y-2.5 pt-2">
+              {selectedOrder.status === 'PENDING_PAYMENT' &&
+                selectedOrder.holdExpiresAt && (
+                  <p className="text-[11px] font-mono text-status-warning-text">
+                    {selectedOrder.paymentMethod === 'COD'
+                      ? `Hạn xác nhận COD: ${new Date(selectedOrder.holdExpiresAt).toLocaleString('vi-VN')}`
+                      : selectedOrder.transferReportedAt
+                        ? `Hạn duyệt chứng từ CK: ${new Date(selectedOrder.holdExpiresAt).toLocaleString('vi-VN')}`
+                        : `Hạn giữ hàng: ${new Date(selectedOrder.holdExpiresAt).toLocaleString('vi-VN')}`}
+                  </p>
+                )}
+
+              {selectedOrder.status === 'PENDING_PAYMENT' &&
+                selectedOrder.paymentMethod === 'COD' &&
+                !selectedOrder.codConfirmedAt && (
+                  <Button
+                    variant="outline"
+                    size="md"
+                    className="w-full"
+                    isLoading={actionLoading}
+                    leftIcon={<CheckCircle2 className="w-4 h-4" />}
+                    onClick={handleConfirmCod}
+                  >
+                    Xác Nhận Đơn COD &amp; Giữ Hàng Giao
+                  </Button>
+                )}
+
               {selectedOrder.status === 'PENDING_PAYMENT' && (
                 <Button
                   variant="primary"

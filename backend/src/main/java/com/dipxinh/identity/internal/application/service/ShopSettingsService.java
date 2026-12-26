@@ -31,6 +31,8 @@ public class ShopSettingsService {
         String bankAccountInfo,
         Integer postReturnBufferHours,
         Integer lateReturnGraceMinutes,
+        Integer verificationHoldHours,
+        Integer codConfirmationHours,
         BigDecimal shippingFee,
         BigDecimal freeShippingThreshold,
         Boolean aiStylistEnabled,
@@ -80,6 +82,20 @@ public class ShopSettingsService {
             : current.lateReturnGraceMinutes();
         if (graceMinutes < 0 || graceMinutes > 720) {
             throw new BusinessRuleException("INVALID_GRACE_MINUTES", "Thời gian ân hạn trả trễ phải từ 0 đến 720 phút");
+        }
+
+        int verificationHoldHours = cmd.verificationHoldHours() != null
+            ? cmd.verificationHoldHours()
+            : current.verificationHoldHours();
+        if (verificationHoldHours < 1 || verificationHoldHours > 72) {
+            throw new BusinessRuleException("INVALID_VERIFICATION_HOLD_HOURS", "Thời hạn duyệt chứng từ chuyển khoản phải từ 1 đến 72 giờ");
+        }
+
+        int codConfirmationHours = cmd.codConfirmationHours() != null
+            ? cmd.codConfirmationHours()
+            : current.codConfirmationHours();
+        if (codConfirmationHours < 1 || codConfirmationHours > 168) {
+            throw new BusinessRuleException("INVALID_COD_CONFIRMATION_HOURS", "Thời hạn xác nhận đơn COD phải từ 1 đến 168 giờ");
         }
 
         BigDecimal shippingFee = cmd.shippingFee() != null ? cmd.shippingFee() : current.shippingFee();
@@ -138,6 +154,8 @@ public class ShopSettingsService {
             bankAccountInfo,
             bufferHours,
             graceMinutes,
+            verificationHoldHours,
+            codConfirmationHours,
             shippingFee,
             freeShippingThreshold,
             cmd.aiStylistEnabled() != null ? cmd.aiStylistEnabled() : current.aiStylistEnabled(),

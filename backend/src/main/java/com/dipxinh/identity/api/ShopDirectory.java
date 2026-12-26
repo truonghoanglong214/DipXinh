@@ -25,6 +25,8 @@ public interface ShopDirectory {
         boolean storeEnabled,
         int postReturnBufferHours,
         int lateReturnGraceMinutes,
+        int verificationHoldHours,
+        int codConfirmationHours,
         BigDecimal shippingFee,
         BigDecimal freeShippingThreshold,
         String bankAccountInfo,
@@ -34,7 +36,31 @@ public interface ShopDirectory {
         boolean aiStylistEnabled,
         String aiStylistPersona,
         int aiMonthlyTurnLimit
-    ) {}
+    ) {
+        public ShopOperationalInfo(
+            UUID id,
+            String slug,
+            String name,
+            boolean storeEnabled,
+            int postReturnBufferHours,
+            int lateReturnGraceMinutes,
+            BigDecimal shippingFee,
+            BigDecimal freeShippingThreshold,
+            String bankAccountInfo,
+            String businessHours,
+            String timeZone,
+            String storefrontTheme,
+            boolean aiStylistEnabled,
+            String aiStylistPersona,
+            int aiMonthlyTurnLimit
+        ) {
+            this(
+                id, slug, name, storeEnabled, postReturnBufferHours, lateReturnGraceMinutes,
+                12, 24, shippingFee, freeShippingThreshold, bankAccountInfo, businessHours,
+                timeZone, storefrontTheme, aiStylistEnabled, aiStylistPersona, aiMonthlyTurnLimit
+            );
+        }
+    }
 
     Optional<PublicShopInfo> findActiveStorefrontBySlug(String slug);
 

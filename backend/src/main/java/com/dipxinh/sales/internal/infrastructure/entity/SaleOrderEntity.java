@@ -69,6 +69,12 @@ public class SaleOrderEntity {
     @Column(name = "transfer_proof_ref", length = 160)
     private String transferProofRef;
 
+    @Column(name = "cod_confirmed_at")
+    private Instant codConfirmedAt;
+
+    @Column(name = "cod_confirmed_by")
+    private UUID codConfirmedBy;
+
     @Column(name = "paid_at")
     private Instant paidAt;
 
@@ -146,11 +152,18 @@ public class SaleOrderEntity {
         this.createdAt = createdAt;
     }
 
-    public void reportTransfer(String proofRef, Instant reportedAt) {
+    public void reportTransfer(String proofRef, Instant reportedAt, Instant verificationExpiresAt) {
         this.transferReportedAt = reportedAt;
+        this.holdExpiresAt = verificationExpiresAt;
         if (proofRef != null && !proofRef.isBlank()) {
             this.transferProofRef = proofRef.trim();
         }
+    }
+
+    public void confirmCod(UUID actorUserId, Instant confirmedAt) {
+        this.codConfirmedAt = confirmedAt;
+        this.codConfirmedBy = actorUserId;
+        this.holdExpiresAt = null;
     }
 
     public void markPaid(String method, String proofRef, UUID verifiedBy, Instant paidAt) {
@@ -208,6 +221,8 @@ public class SaleOrderEntity {
     public Instant getHoldExpiresAt() { return holdExpiresAt; }
     public Instant getTransferReportedAt() { return transferReportedAt; }
     public String getTransferProofRef() { return transferProofRef; }
+    public Instant getCodConfirmedAt() { return codConfirmedAt; }
+    public UUID getCodConfirmedBy() { return codConfirmedBy; }
     public Instant getPaidAt() { return paidAt; }
     public UUID getPaidVerifiedBy() { return paidVerifiedBy; }
     public Instant getCompletedAt() { return completedAt; }

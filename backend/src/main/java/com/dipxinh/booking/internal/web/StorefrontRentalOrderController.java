@@ -9,6 +9,7 @@ import com.dipxinh.booking.internal.web.dto.PublicReportTransferRequest;
 import com.dipxinh.booking.internal.web.dto.PublicTrackOrderRequest;
 import com.dipxinh.booking.internal.web.dto.RentalOrderResponse;
 import com.dipxinh.identity.api.AuthenticatedUser;
+import com.dipxinh.shared.util.ClientIpResolver;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -46,7 +47,10 @@ public class StorefrontRentalOrderController {
     ) {
         UUID userId = principal != null ? principal.userId() : null;
         return ResponseEntity.status(HttpStatus.CREATED)
-            .body(creationService.createStorefrontOrder(slug, userId, request, idempotencyKey, httpRequest.getRemoteAddr()));
+            .body(creationService.createStorefrontOrder(
+                slug, userId, request, idempotencyKey,
+                ClientIpResolver.resolve(httpRequest.getHeader("X-Forwarded-For"), httpRequest.getRemoteAddr())
+            ));
     }
 
     @PostMapping("/track")

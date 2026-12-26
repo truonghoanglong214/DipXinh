@@ -44,7 +44,8 @@ public interface SpringDataRentalOrderRepository extends JpaRepository<RentalOrd
           AND c.normalizedPhone = :normalizedPhone
           AND o.status = com.dipxinh.booking.internal.domain.RentalOrderStatus.PENDING_PAYMENT
           AND (
-            o.holdStage = com.dipxinh.booking.internal.domain.RentalHoldStage.AWAITING_VERIFICATION
+            (o.holdStage = com.dipxinh.booking.internal.domain.RentalHoldStage.AWAITING_VERIFICATION
+                AND (o.verificationExpiresAt IS NULL OR o.verificationExpiresAt > :now))
             OR (o.holdExpiresAt IS NOT NULL AND o.holdExpiresAt > :now)
           )
         """)
@@ -63,9 +64,14 @@ public interface SpringDataRentalOrderRepository extends JpaRepository<RentalOrd
             o.version = o.version + 1
         WHERE o.shopId = :shopId
           AND o.status = com.dipxinh.booking.internal.domain.RentalOrderStatus.PENDING_PAYMENT
-          AND o.holdStage = com.dipxinh.booking.internal.domain.RentalHoldStage.AWAITING_TRANSFER
-          AND o.holdExpiresAt IS NOT NULL
-          AND o.holdExpiresAt <= :now
+          AND (
+            (o.holdStage = com.dipxinh.booking.internal.domain.RentalHoldStage.AWAITING_TRANSFER
+                AND o.holdExpiresAt IS NOT NULL
+                AND o.holdExpiresAt <= :now)
+            OR (o.holdStage = com.dipxinh.booking.internal.domain.RentalHoldStage.AWAITING_VERIFICATION
+                AND o.verificationExpiresAt IS NOT NULL
+                AND o.verificationExpiresAt <= :now)
+          )
         """)
     int expireStaleHolds(@Param("shopId") UUID shopId, @Param("now") Instant now);
 
@@ -77,9 +83,14 @@ public interface SpringDataRentalOrderRepository extends JpaRepository<RentalOrd
             o.blockEndAt = :now,
             o.version = o.version + 1
         WHERE o.status = com.dipxinh.booking.internal.domain.RentalOrderStatus.PENDING_PAYMENT
-          AND o.holdStage = com.dipxinh.booking.internal.domain.RentalHoldStage.AWAITING_TRANSFER
-          AND o.holdExpiresAt IS NOT NULL
-          AND o.holdExpiresAt <= :now
+          AND (
+            (o.holdStage = com.dipxinh.booking.internal.domain.RentalHoldStage.AWAITING_TRANSFER
+                AND o.holdExpiresAt IS NOT NULL
+                AND o.holdExpiresAt <= :now)
+            OR (o.holdStage = com.dipxinh.booking.internal.domain.RentalHoldStage.AWAITING_VERIFICATION
+                AND o.verificationExpiresAt IS NOT NULL
+                AND o.verificationExpiresAt <= :now)
+          )
         """)
     int expireAllStaleHolds(@Param("now") Instant now);
 

@@ -561,6 +561,11 @@ export const RentalOrderDetailDrawer: React.FC<RentalOrderDetailDrawerProps> = (
                     Hết hạn: {formatDateTimeVi(order.holdExpiresAt)}
                   </span>
                 )}
+                {order.verificationExpiresAt && order.holdStage === 'AWAITING_VERIFICATION' && (
+                  <span className="text-[11px] font-mono text-status-warning-text">
+                    Hạn duyệt CK: {formatDateTimeVi(order.verificationExpiresAt)}
+                  </span>
+                )}
               </div>
               {order.transferProofRef && (
                 <p className="text-xs text-ink">

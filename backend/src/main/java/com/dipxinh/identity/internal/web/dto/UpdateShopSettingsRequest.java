@@ -11,6 +11,8 @@ public record UpdateShopSettingsRequest(
     String bankAccountInfo,
     Integer postReturnBufferHours,
     Integer lateReturnGraceMinutes,
+    Integer verificationHoldHours,
+    Integer codConfirmationHours,
     BigDecimal shippingFee,
     BigDecimal freeShippingThreshold,
     Boolean aiStylistEnabled,

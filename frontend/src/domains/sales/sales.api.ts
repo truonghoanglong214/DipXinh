@@ -108,6 +108,13 @@ export const salesApi = {
     );
   },
 
+  confirmCod: async (shopId: string, orderId: string): Promise<SaleOrderDto> => {
+    return apiClient.post<SaleOrderDto>(
+      `/v1/shops/${encodeURIComponent(shopId)}/sale-orders/${encodeURIComponent(orderId)}/confirm-cod`,
+      {}
+    );
+  },
+
   completeOrder: async (shopId: string, orderId: string): Promise<SaleOrderDto> => {
     return apiClient.post<SaleOrderDto>(
       `/v1/shops/${encodeURIComponent(shopId)}/sale-orders/${encodeURIComponent(orderId)}/complete`,

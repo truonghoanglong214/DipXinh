@@ -27,6 +27,7 @@ public record SaleOrderResponse(
     Instant holdExpiresAt,
     Instant transferReportedAt,
     String transferProofRef,
+    Instant codConfirmedAt,
     Instant paidAt,
     Instant completedAt,
     Instant cancelledAt,

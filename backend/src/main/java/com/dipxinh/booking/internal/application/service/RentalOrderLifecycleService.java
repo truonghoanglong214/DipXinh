@@ -141,6 +141,13 @@ public class RentalOrderLifecycleService {
             orderRepo.save(order);
             throw new ExpiredHoldException("Đơn giữ chỗ đã quá hạn 15 phút");
         }
+        if (order.getHoldStage() == RentalHoldStage.AWAITING_VERIFICATION
+            && order.getVerificationExpiresAt() != null
+            && !now.isBefore(order.getVerificationExpiresAt())) {
+            order.expire(now);
+            orderRepo.save(order);
+            throw new ExpiredHoldException("Đơn chờ duyệt chứng từ đã quá hạn giữ chỗ");
+        }
 
         BigDecimal advanceAmount = order.getAdvanceRequired();
         order.confirmAdvance(advanceAmount, now);
@@ -429,7 +436,17 @@ public class RentalOrderLifecycleService {
             throw new ExpiredHoldException("Thời gian giữ chỗ 15 phút đã hết hạn, vui lòng đặt lại đơn mới");
         }
 
-        order.reportTransfer(proofRef, now);
+        Instant verificationExpiresAt = now.plus(Math.max(1, shop.verificationHoldHours()), ChronoUnit.HOURS);
+        if (order.getPickupAt() != null && order.getPickupAt().isBefore(verificationExpiresAt)) {
+            verificationExpiresAt = order.getPickupAt();
+        }
+        if (!verificationExpiresAt.isAfter(now)) {
+            order.expire(now);
+            orderRepo.save(order);
+            throw new ExpiredHoldException("Đã quá giờ nhận đồ, không thể báo chuyển khoản cho đơn này");
+        }
+
+        order.reportTransfer(proofRef, now, verificationExpiresAt);
         RentalOrderEntity saved = orderRepo.save(order);
         shopNotificationApi.notifyShopStaff(
             shop.id(), "RENTAL_TRANSFER_REPORTED", saved.getId(),

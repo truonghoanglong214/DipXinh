@@ -16,6 +16,7 @@ public record RentalOrderResponse(
     String holdStage,
     String channel,
     Instant holdExpiresAt,
+    Instant verificationExpiresAt,
     Instant transferReportedAt,
     String transferProofRef,
     Instant pickupAt,

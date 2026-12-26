@@ -380,7 +380,8 @@ class Part2GuestCheckoutIntegrationTest {
         String codCode = codOk.json().path("publicCode").asString();
         String codToken = codOk.json().path("trackingToken").asString();
         assertEquals("COD", codOk.json().path("paymentMethod").asString());
-        assertTrue(codOk.json().path("holdExpiresAt").isNull());
+        assertFalse(codOk.json().path("holdExpiresAt").isNull(), "Unconfirmed COD order must carry a confirmation TTL");
+        assertTrue(codOk.json().path("codConfirmedAt").isNull());
         assertFalse(codToken.isBlank());
 
         // Report transfer on COD must fail 400 COD_NO_TRANSFER_NEEDED

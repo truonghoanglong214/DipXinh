@@ -64,6 +64,8 @@ export interface ShopSettingsDto {
   bankAccountInfo?: string;
   postReturnBufferHours: number;
   lateReturnGraceMinutes: number;
+  verificationHoldHours?: number;
+  codConfirmationHours?: number;
   shippingFee: number;
   freeShippingThreshold: number | null;
   aiStylistEnabled?: boolean;
