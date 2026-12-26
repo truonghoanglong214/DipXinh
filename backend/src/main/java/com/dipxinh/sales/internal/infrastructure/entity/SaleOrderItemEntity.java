@@ -41,6 +41,9 @@ public class SaleOrderItemEntity {
     @Column(name = "quantity", nullable = false)
     private int quantity;
 
+    @Column(name = "refunded_quantity", nullable = false)
+    private int refundedQuantity = 0;
+
     @Column(name = "unit_sale_price", nullable = false, precision = 14, scale = 2)
     private BigDecimal unitSalePrice;
 
@@ -84,7 +87,15 @@ public class SaleOrderItemEntity {
     public String getVariantSku() { return variantSku; }
     public String getSizeLabel() { return sizeLabel; }
     public String getColorLabel() { return colorLabel; }
+    public void addRefundedQuantity(int qty) {
+        if (qty <= 0 || this.refundedQuantity + qty > this.quantity) {
+            throw new IllegalArgumentException("Invalid refund quantity: " + qty);
+        }
+        this.refundedQuantity += qty;
+    }
+
     public int getQuantity() { return quantity; }
+    public int getRefundedQuantity() { return refundedQuantity; }
     public BigDecimal getUnitSalePrice() { return unitSalePrice; }
     public BigDecimal getLineTotal() { return lineTotal; }
 }
