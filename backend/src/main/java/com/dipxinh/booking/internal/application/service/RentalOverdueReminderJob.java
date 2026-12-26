@@ -1,5 +1,6 @@
 package com.dipxinh.booking.internal.application.service;
 
+import com.dipxinh.inventory.api.RentalStockApi;
 import com.dipxinh.notification.api.EmailOutboxApi;
 import com.dipxinh.notification.api.ShopNotificationApi;
 import com.dipxinh.shared.util.HtmlEscapeUtils;
@@ -13,8 +14,11 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -29,6 +33,7 @@ public class RentalOverdueReminderJob {
         String shopName,
         String publicCode,
         Instant returnDueAt,
+        int bufferHours,
         String customerName,
         String customerPhone,
         String customerEmail
@@ -38,6 +43,7 @@ public class RentalOverdueReminderJob {
     private final TransactionTemplate transactionTemplate;
     private final ShopNotificationApi shopNotificationApi;
     private final EmailOutboxApi emailOutboxApi;
+    private final RentalStockApi rentalStockApi;
     private final Clock clock;
 
     public RentalOverdueReminderJob(
@@ -45,12 +51,14 @@ public class RentalOverdueReminderJob {
         TransactionTemplate transactionTemplate,
         ShopNotificationApi shopNotificationApi,
         EmailOutboxApi emailOutboxApi,
+        RentalStockApi rentalStockApi,
         Clock clock
     ) {
         this.jdbcTemplate = jdbcTemplate;
         this.transactionTemplate = transactionTemplate;
         this.shopNotificationApi = shopNotificationApi;
         this.emailOutboxApi = emailOutboxApi;
+        this.rentalStockApi = rentalStockApi;
         this.clock = clock;
     }
 
@@ -69,6 +77,7 @@ public class RentalOverdueReminderJob {
                    s.name AS shop_name,
                    r.public_code,
                    r.return_due_at,
+                   ss.post_return_buffer_hours,
                    c.contact_name AS customer_name,
                    c.contact_phone AS customer_phone,
                    c.contact_email AS customer_email
@@ -87,6 +96,7 @@ public class RentalOverdueReminderJob {
                 rs.getString("shop_name"),
                 rs.getString("public_code"),
                 rs.getTimestamp("return_due_at").toInstant(),
+                rs.getInt("post_return_buffer_hours"),
                 rs.getString("customer_name"),
                 rs.getString("customer_phone"),
                 rs.getString("customer_email")
@@ -134,6 +144,39 @@ public class RentalOverdueReminderJob {
                             subject,
                             html,
                             text
+                        );
+                    }
+
+                    // Check domino overbooking collision for upcoming CONFIRMED orders within 48h
+                    List<UUID> variantIds = jdbcTemplate.query(
+                        "SELECT DISTINCT variant_id FROM rental_order_items WHERE shop_id = ? AND order_id = ?",
+                        (rs, i) -> rs.getObject("variant_id", UUID.class),
+                        row.shopId(),
+                        row.orderId()
+                    );
+                    Set<String> impactedCodes = new LinkedHashSet<>();
+                    Instant horizon = now.plus(48, ChronoUnit.HOURS);
+                    for (UUID variantId : variantIds) {
+                        impactedCodes.addAll(
+                            rentalStockApi.findConflictingConfirmedOrderCodes(
+                                row.shopId(), variantId, now, horizon, Math.max(0, row.bufferHours())
+                            )
+                        );
+                    }
+                    if (!impactedCodes.isEmpty()) {
+                        String impactedLabel = String.join(", ", impactedCodes);
+                        shopNotificationApi.notifyShopStaff(
+                            row.shopId(),
+                            "RENTAL_OVERDUE_OVERBOOKING_RISK",
+                            row.orderId(),
+                            Map.of(
+                                "title", "Nguy cơ trễ lịch giao đồ do đơn #" + row.publicCode() + " trả muộn",
+                                "message", "Đơn #" + row.publicCode() + " quá hạn có thể ảnh hưởng đơn sắp giao: " + impactedLabel + ".",
+                                "orderId", row.orderId().toString(),
+                                "publicCode", row.publicCode(),
+                                "affectedOrders", impactedLabel,
+                                "targetPath", "/dashboard/" + row.shopSlug() + "/orders"
+                            )
                         );
                     }
                     return true;

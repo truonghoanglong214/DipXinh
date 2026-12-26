@@ -48,6 +48,7 @@ public record RentalOrderResponse(
     Instant cancelledAt,
     String cancelReason,
     Instant bufferReleasedAt,
+    Instant noShowNotifiedAt,
     String bankAccountInfo,
     CustomerSummaryResponse customer,
     List<OrderItemResponse> items

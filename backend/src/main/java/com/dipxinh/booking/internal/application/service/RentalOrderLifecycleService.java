@@ -390,6 +390,44 @@ public class RentalOrderLifecycleService {
     }
 
     @Transactional
+    public RentalOrderResponse markNoShow(UUID shopId, UUID orderId, UUID actorUserId, String reason) {
+        tenantGuard.requireRoleAllowingSuspendedSettlement(shopId, actorUserId, ShopRoleCode.MANAGER);
+        ShopDirectory.ShopOperationalInfo shop = support.loadShopOperationalInfo(shopId);
+        RentalOrderEntity order = support.lockOrderForShop(shopId, orderId);
+
+        if (order.getStatus() != RentalOrderStatus.CONFIRMED) {
+            throw new BusinessRuleException("INVALID_ORDER_STATE", "Chỉ có thể đánh dấu No-Show cho đơn thuê đã xác nhận cọc (CONFIRMED).");
+        }
+        Instant now = Instant.now(clock);
+        if (order.getPickupAt() != null && now.isBefore(order.getPickupAt())) {
+            throw new BusinessRuleException("PICKUP_TIME_NOT_REACHED", "Chưa đến giờ nhận đồ dự kiến, không thể đánh dấu No-Show.");
+        }
+
+        String finalReason = reason != null && !reason.isBlank()
+            ? reason.trim()
+            : "Khách không đến nhận đồ (No-Show) - giữ lại tiền cọc giữ lịch";
+        order.cancel(finalReason, now);
+        RentalOrderEntity saved = orderRepo.save(order);
+
+        support.recordAuditLog(
+            shopId, actorUserId, "RENTAL_MARK_NO_SHOW", "RENTAL_ORDER", orderId,
+            Map.of("status", "CONFIRMED"),
+            Map.of("status", "CANCELLED", "reason", finalReason, "advanceForfeited", saved.getAdvancePaid().toPlainString())
+        );
+
+        CustomerProfileEntity customer = support.loadCustomer(saved.getCustomerId());
+        support.enqueueCustomerEmail(
+            shopId, "RENTAL_MARK_NO_SHOW", saved.getId(), customer,
+            "[" + shop.name() + "] Hủy đơn thuê #" + saved.getPublicCode() + " do không đến nhận đồ",
+            "Đơn thuê #" + saved.getPublicCode() + " đã được đánh dấu không đến nhận (No-Show) và giải phóng lịch thuê. "
+                + (saved.getAdvancePaid().compareTo(BigDecimal.ZERO) > 0
+                    ? "Tiền cọc giữ lịch " + saved.getAdvancePaid().toPlainString() + " đ không được hoàn theo quy định."
+                    : "")
+        );
+        return support.toResponse(saved, customer, shop);
+    }
+
+    @Transactional
     public RentalOrderResponse rejectTransfer(UUID shopId, UUID orderId, UUID actorUserId, String reason) {
         tenantGuard.requireRoleAllowingSuspendedSettlement(shopId, actorUserId, ShopRoleCode.STAFF);
         ShopDirectory.ShopOperationalInfo shop = support.loadShopOperationalInfo(shopId);

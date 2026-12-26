@@ -299,6 +299,7 @@ class RentalOrderSupport {
             order.getExtraChargeCollected(), order.getSettlementNote(),
             order.getCreatedAt(), order.getConfirmedAt(), order.getHandedOverAt(), order.getReturnedAt(),
             order.getSettledAt(), order.getCancelledAt(), order.getCancelReason(), order.getBufferReleasedAt(),
+            order.getNoShowNotifiedAt(),
             shop != null ? shop.bankAccountInfo() : "{}", customerDto, itemDtos
         );
     }
