@@ -52,17 +52,17 @@ class FlywayMigrationTest {
             .validateOnMigrate(true)
             .load();
 
-        // 3. Áp dụng lần đầu: V1 đến V19
+        // 3. Áp dụng lần đầu: V1 đến V20
         var firstMigration = flyway.migrate();
 
-        assertEquals(19, firstMigration.migrationsExecuted,
-            "Expected 19 migrations on an empty database");
+        assertEquals(20, firstMigration.migrationsExecuted,
+            "Expected 20 migrations on an empty database");
 
         // 4. Kiểm tra schema thật trong PostgreSQL
         try (Connection connection =
                  DriverManager.getConnection(jdbcUrl, username, password)) {
 
-            assertEquals(19, count(connection, """
+            assertEquals(20, count(connection, """
                     SELECT COUNT(*)
                     FROM flyway_schema_history
                     WHERE success = TRUE

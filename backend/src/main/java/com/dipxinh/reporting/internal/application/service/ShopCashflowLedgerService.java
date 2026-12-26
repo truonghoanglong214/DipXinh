@@ -263,16 +263,7 @@ public class ShopCashflowLedgerService {
                     r.public_code AS order_code,
                     c.contact_name AS customer_name,
                     CASE WHEN pt.kind = 'REFUND' THEN 'OUT' ELSE 'IN' END AS direction,
-                    CASE
-                        WHEN pt.idempotency_key LIKE '%:ADVANCE' THEN 'ADVANCE'
-                        WHEN pt.idempotency_key LIKE '%:RENTAL_BALANCE' THEN 'RENTAL_BALANCE'
-                        WHEN pt.idempotency_key LIKE '%:SECURITY_DEPOSIT' THEN 'SECURITY_DEPOSIT'
-                        WHEN pt.idempotency_key LIKE '%:EXTRA_CHARGE' THEN 'EXTRA_CHARGE'
-                        WHEN pt.idempotency_key LIKE '%:DEP_REFUND_TX' THEN 'DEPOSIT_REFUND'
-                        WHEN pt.idempotency_key LIKE '%:ADVANCE_REFUND' THEN 'ADVANCE_REFUND'
-                        WHEN pt.kind = 'REFUND' THEN 'DEPOSIT_REFUND'
-                        ELSE 'RENTAL_BALANCE'
-                    END AS category,
+                    pt.purpose AS category,
                     pt.kind::text AS tx_type,
                     pt.method::text AS method,
                     pt.amount,
