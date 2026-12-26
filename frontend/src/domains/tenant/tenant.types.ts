@@ -66,6 +66,7 @@ export interface ShopSettingsDto {
   lateReturnGraceMinutes: number;
   verificationHoldHours?: number;
   codConfirmationHours?: number;
+  pickupNoShowHours?: number;
   shippingFee: number;
   freeShippingThreshold: number | null;
   aiStylistEnabled?: boolean;

@@ -219,6 +219,12 @@ export const OrdersPage: React.FC = () => {
             {row.status === 'PENDING_PAYMENT' && hold && (
               <span className="text-[10px] text-ink-muted">{hold.label}</span>
             )}
+            {row.status === 'CONFIRMED' &&
+              new Date(row.pickupAt).getTime() < new Date().getTime() && (
+                <Badge tone="warning" size="sm">
+                  Quá giờ nhận đồ
+                </Badge>
+              )}
           </div>
         );
       },

@@ -112,6 +112,17 @@ export const bookingApi = {
     );
   },
 
+  markNoShow: async (
+    shopId: string,
+    orderId: string,
+    reason?: string
+  ): Promise<RentalOrderDto> => {
+    return apiClient.post<RentalOrderDto>(
+      `/v1/shops/${encodeURIComponent(shopId)}/rental-orders/${encodeURIComponent(orderId)}/mark-no-show`,
+      { reason }
+    );
+  },
+
   rejectTransfer: async (
     shopId: string,
     orderId: string,

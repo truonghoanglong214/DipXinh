@@ -84,6 +84,7 @@ export const RentalOrderDetailDrawer: React.FC<RentalOrderDetailDrawerProps> = (
   // Cancel & Reject Transfer dialogs
   const [isCancelOpen, setIsCancelOpen] = useState(false);
   const [isRejectOpen, setIsRejectOpen] = useState(false);
+  const [isNoShowOpen, setIsNoShowOpen] = useState(false);
   const [cancelRefundAdvance, setCancelRefundAdvance] = useState(true);
   const [cancelRefundMethod, setCancelRefundMethod] = useState<'CASH' | 'BANK_TRANSFER'>('BANK_TRANSFER');
   const [actionIdempotencyKey, setActionIdempotencyKey] = useState(() =>
@@ -245,6 +246,22 @@ export const RentalOrderDetailDrawer: React.FC<RentalOrderDetailDrawerProps> = (
       onOrderUpdated(updated);
     } catch (err) {
       toast.error('Không thể tất toán đơn thuê', {
+        description: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleMarkNoShow = async (reason?: string) => {
+    setIsSubmitting(true);
+    try {
+      const updated = await bookingApi.markNoShow(shopId, order.id, reason?.trim() || undefined);
+      setIsNoShowOpen(false);
+      toast.success(`Đã đánh dấu No-Show & giải phóng lịch đơn ${updated.publicCode}`);
+      onOrderUpdated(updated);
+    } catch (err) {
+      toast.error('Không thể đánh dấu No-Show', {
         description: err instanceof Error ? err.message : undefined,
       });
     } finally {
@@ -603,6 +620,21 @@ export const RentalOrderDetailDrawer: React.FC<RentalOrderDetailDrawerProps> = (
               <h3 className="text-xs font-semibold uppercase tracking-wider text-ink">
                 Giao đồ: Thu {formatVnd(remainingRental)} tiền thuê còn lại + Cọc thế chân
               </h3>
+              {canManageOverride && new Date(order.pickupAt).getTime() < Date.now() && (
+                <div className="flex items-center justify-between gap-2 p-2.5 rounded-lg border border-status-warning-border bg-status-warning-soft/50">
+                  <span className="text-[11px] text-status-warning-text font-medium">
+                    Đơn đã quá giờ nhận đồ dự kiến ({formatDateTimeVi(order.pickupAt)}).
+                  </span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setIsNoShowOpen(true)}
+                  >
+                    Đánh dấu No-Show
+                  </Button>
+                </div>
+              )}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <FormField label="Tiền cọc thế chân thực thu">
                   <MoneyInput
@@ -945,6 +977,19 @@ export const RentalOrderDetailDrawer: React.FC<RentalOrderDetailDrawerProps> = (
           </div>
         )}
       </AuditConfirmDialog>
+
+      <AuditConfirmDialog
+        isOpen={isNoShowOpen}
+        onClose={() => setIsNoShowOpen(false)}
+        variant="warning"
+        title={`Đánh dấu không đến nhận (No-Show) đơn ${order.publicCode}`}
+        description="Hệ thống sẽ hủy đơn, giải phóng lịch thuê và giữ lại tiền cọc đặt trước 30% theo quy định No-Show. Hành động sẽ được ghi audit log."
+        reasonLabel="Ghi chú No-Show"
+        reasonPlaceholder="VD: Đã gọi 3 lần không nghe máy, quá giờ nhận đồ..."
+        confirmLabel="Xác nhận No-Show"
+        isLoading={isSubmitting}
+        onConfirm={({ reason }) => handleMarkNoShow(reason)}
+      />
 
       <AuditConfirmDialog
         isOpen={isRejectOpen}

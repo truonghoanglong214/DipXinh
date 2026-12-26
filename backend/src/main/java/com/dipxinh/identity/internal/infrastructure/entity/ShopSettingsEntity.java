@@ -49,6 +49,9 @@ public class ShopSettingsEntity {
     @Column(name = "cod_confirmation_hours", nullable = false)
     private int codConfirmationHours = 24;
 
+    @Column(name = "pickup_no_show_hours", nullable = false)
+    private int pickupNoShowHours = 6;
+
     @Column(name = "shipping_fee", nullable = false, precision = 14, scale = 2)
     private BigDecimal shippingFee = BigDecimal.ZERO;
 
@@ -78,6 +81,7 @@ public class ShopSettingsEntity {
         int lateReturnGraceMinutes,
         int verificationHoldHours,
         int codConfirmationHours,
+        int pickupNoShowHours,
         BigDecimal shippingFee,
         BigDecimal freeShippingThreshold,
         boolean aiStylistEnabled,
@@ -95,6 +99,7 @@ public class ShopSettingsEntity {
         this.lateReturnGraceMinutes = lateReturnGraceMinutes;
         this.verificationHoldHours = verificationHoldHours;
         this.codConfirmationHours = codConfirmationHours;
+        this.pickupNoShowHours = pickupNoShowHours;
         this.shippingFee = shippingFee != null ? shippingFee : BigDecimal.ZERO;
         this.freeShippingThreshold = freeShippingThreshold;
         this.aiStylistEnabled = aiStylistEnabled;
@@ -113,6 +118,7 @@ public class ShopSettingsEntity {
         int lateReturnGraceMinutes,
         int verificationHoldHours,
         int codConfirmationHours,
+        int pickupNoShowHours,
         BigDecimal shippingFee,
         BigDecimal freeShippingThreshold,
         boolean aiStylistEnabled,
@@ -128,6 +134,7 @@ public class ShopSettingsEntity {
         this.lateReturnGraceMinutes = lateReturnGraceMinutes;
         this.verificationHoldHours = verificationHoldHours;
         this.codConfirmationHours = codConfirmationHours;
+        this.pickupNoShowHours = pickupNoShowHours;
         this.shippingFee = shippingFee != null ? shippingFee : BigDecimal.ZERO;
         this.freeShippingThreshold = freeShippingThreshold;
         this.aiStylistEnabled = aiStylistEnabled;
@@ -145,6 +152,7 @@ public class ShopSettingsEntity {
     public int getLateReturnGraceMinutes() { return lateReturnGraceMinutes; }
     public int getVerificationHoldHours() { return verificationHoldHours; }
     public int getCodConfirmationHours() { return codConfirmationHours; }
+    public int getPickupNoShowHours() { return pickupNoShowHours; }
     public BigDecimal getShippingFee() { return shippingFee; }
     public BigDecimal getFreeShippingThreshold() { return freeShippingThreshold; }
     public boolean isAiStylistEnabled() { return aiStylistEnabled; }

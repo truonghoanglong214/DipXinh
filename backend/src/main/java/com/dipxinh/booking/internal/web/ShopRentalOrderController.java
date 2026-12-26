@@ -123,6 +123,18 @@ public class ShopRentalOrderController {
         return ResponseEntity.ok(lifecycleService.cancelOrder(shopId, orderId, principal.userId(), request));
     }
 
+    @PostMapping("/rental-orders/{orderId}/mark-no-show")
+    public ResponseEntity<RentalOrderResponse> markNoShow(
+        @PathVariable UUID shopId,
+        @PathVariable UUID orderId,
+        @AuthenticationPrincipal AuthenticatedUser principal,
+        @Valid @RequestBody(required = false) CancelOrderRequest request
+    ) {
+        return ResponseEntity.ok(
+            lifecycleService.markNoShow(shopId, orderId, principal.userId(), request != null ? request.reason() : null)
+        );
+    }
+
     @PostMapping("/rental-orders/{orderId}/reject-transfer")
     public ResponseEntity<RentalOrderResponse> rejectTransfer(
         @PathVariable UUID shopId,

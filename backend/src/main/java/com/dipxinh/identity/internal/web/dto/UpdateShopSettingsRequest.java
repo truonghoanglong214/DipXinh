@@ -13,6 +13,7 @@ public record UpdateShopSettingsRequest(
     Integer lateReturnGraceMinutes,
     Integer verificationHoldHours,
     Integer codConfirmationHours,
+    Integer pickupNoShowHours,
     BigDecimal shippingFee,
     BigDecimal freeShippingThreshold,
     Boolean aiStylistEnabled,

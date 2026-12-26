@@ -11,6 +11,7 @@ import com.dipxinh.inventory.internal.infrastructure.entity.RentalUnitEntity;
 import com.dipxinh.inventory.internal.infrastructure.repository.SpringDataRentalStockRepository;
 import com.dipxinh.inventory.internal.infrastructure.repository.SpringDataRentalUnitAssignmentRepository;
 import com.dipxinh.inventory.internal.infrastructure.repository.SpringDataRentalUnitRepository;
+import com.dipxinh.notification.api.ShopNotificationApi;
 import com.dipxinh.shared.exception.BusinessRuleException;
 import com.dipxinh.shared.exception.ConflictException;
 import com.dipxinh.shared.exception.ResourceNotFoundException;
@@ -85,6 +86,7 @@ public class RentalAvailabilityService implements RentalStockApi {
     private final SpringDataRentalUnitAssignmentRepository assignmentRepository;
     private final RentalUnitService rentalUnitService;
     private final RentalBookingOverlapPort overlapPort;
+    private final ShopNotificationApi shopNotificationApi;
     private final Clock clock;
 
     public RentalAvailabilityService(
@@ -95,6 +97,7 @@ public class RentalAvailabilityService implements RentalStockApi {
         SpringDataRentalUnitAssignmentRepository assignmentRepository,
         RentalUnitService rentalUnitService,
         RentalBookingOverlapPort overlapPort,
+        ShopNotificationApi shopNotificationApi,
         Clock clock
     ) {
         this.shopDirectory = shopDirectory;
@@ -104,6 +107,7 @@ public class RentalAvailabilityService implements RentalStockApi {
         this.assignmentRepository = assignmentRepository;
         this.rentalUnitService = rentalUnitService;
         this.overlapPort = overlapPort;
+        this.shopNotificationApi = shopNotificationApi;
         this.clock = clock;
     }
 
@@ -474,6 +478,7 @@ public class RentalAvailabilityService implements RentalStockApi {
 
         Instant now = Instant.now(clock);
         Set<UUID> touchedVariants = new HashSet<>();
+        Set<UUID> degradedVariants = new HashSet<>();
         boolean anyCleaning = false;
 
         for (RentalOrderUnitAssignmentEntity assignment : activeAssignments) {
@@ -500,6 +505,9 @@ public class RentalAvailabilityService implements RentalStockApi {
                 unit.updateCondition(targetCondition, unitReadyAt);
                 unitRepository.save(unit);
                 touchedVariants.add(unit.getVariantId());
+                if (targetCondition.countsAsMaintenance()) {
+                    degradedVariants.add(unit.getVariantId());
+                }
             }
 
             assignment.release(now, targetCondition.name(), outcome != null ? outcome.notes() : null);
@@ -508,6 +516,12 @@ public class RentalAvailabilityService implements RentalStockApi {
 
         for (UUID variantId : touchedVariants) {
             rentalUnitService.syncVariantRentalStock(shopId, variantId);
+        }
+        int bufferHours = shopDirectory.findOperationalInfoByShopId(shopId)
+            .map(ShopDirectory.ShopOperationalInfo::postReturnBufferHours)
+            .orElse(24);
+        for (UUID variantId : degradedVariants) {
+            detectAndNotifyOverbookingRisk(shopId, variantId, now, bufferHours);
         }
         return anyCleaning;
     }
@@ -604,5 +618,68 @@ public class RentalAvailabilityService implements RentalStockApi {
                 ));
         }
         return result;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<String> findConflictingConfirmedOrderCodes(
+        UUID shopId,
+        UUID variantId,
+        Instant windowStart,
+        Instant windowEnd,
+        int defaultBufferHours
+    ) {
+        int usableQty = getUsableQuantity(shopId, variantId);
+        List<RentalBookingOverlapPort.ConfirmedBookingSlot> confirmed = overlapPort.findUpcomingConfirmedBookings(
+            shopId, variantId, windowStart, windowEnd, defaultBufferHours
+        );
+        if (confirmed.isEmpty()) {
+            return List.of();
+        }
+        List<RentalBookingOverlapPort.BookedInterval> allOverlaps = overlapPort.findActiveOverlappingBookings(
+            shopId, variantId, windowStart, windowEnd, defaultBufferHours
+        );
+        List<String> conflicting = new ArrayList<>();
+        for (RentalBookingOverlapPort.ConfirmedBookingSlot slot : confirmed) {
+            int peakBooked = computePeakConcurrency(allOverlaps, slot.startAt(), slot.endAt());
+            if (peakBooked > usableQty) {
+                conflicting.add(slot.publicCode());
+            }
+        }
+        return conflicting.stream().distinct().toList();
+    }
+
+    public List<String> detectAndNotifyOverbookingRisk(
+        UUID shopId,
+        UUID variantId,
+        Instant now,
+        int defaultBufferHours
+    ) {
+        Instant windowEnd = now.plus(30, ChronoUnit.DAYS);
+        int usableQty = getUsableQuantity(shopId, variantId);
+        List<String> conflictingCodes = findConflictingConfirmedOrderCodes(
+            shopId, variantId, now, windowEnd, defaultBufferHours
+        );
+        if (conflictingCodes.isEmpty()) {
+            return List.of();
+        }
+        String shopSlug = shopDirectory.findOperationalInfoByShopId(shopId)
+            .map(ShopDirectory.ShopOperationalInfo::slug)
+            .orElse("");
+        String codesLabel = String.join(", ", conflictingCodes);
+        shopNotificationApi.notifyShopStaff(
+            shopId,
+            "RENTAL_OVERBOOKING_RISK",
+            variantId,
+            Map.of(
+                "title", "Cảnh báo thiếu đồ cho đơn đã xác nhận",
+                "message", "Số chiếc khả dụng giảm còn " + usableQty + ", có nguy cơ thiếu đồ cho đơn: " + codesLabel + ".",
+                "variantId", variantId.toString(),
+                "usableQty", usableQty,
+                "affectedOrders", codesLabel,
+                "targetPath", shopSlug.isBlank() ? "" : "/dashboard/" + shopSlug + "/orders"
+            )
+        );
+        return conflictingCodes;
     }
 }
