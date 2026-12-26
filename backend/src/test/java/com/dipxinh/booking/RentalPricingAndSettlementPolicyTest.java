@@ -45,6 +45,20 @@ class RentalPricingAndSettlementPolicyTest {
         var overDeposit = RentalPricingAndSettlementPolicy.calculateSettlement(new BigDecimal("500000"), new BigDecimal("200000"), new BigDecimal("450000"));
         assertEquals(new BigDecimal("0.00"), overDeposit.depositRefunded());
         assertEquals(new BigDecimal("150000.00"), overDeposit.extraChargeCollected());
+        assertEquals(new BigDecimal("0.00"), overDeposit.extraChargeDue());
+
+        var partialDebt = RentalPricingAndSettlementPolicy.calculateSettlement(
+            new BigDecimal("1000000"), BigDecimal.ZERO, new BigDecimal("5000000"), new BigDecimal("1000000")
+        );
+        assertEquals(new BigDecimal("0.00"), partialDebt.depositRefunded());
+        assertEquals(new BigDecimal("1000000.00"), partialDebt.extraChargeCollected());
+        assertEquals(new BigDecimal("3000000.00"), partialDebt.extraChargeDue());
+
+        assertThrows(IllegalArgumentException.class, () ->
+            RentalPricingAndSettlementPolicy.calculateSettlement(
+                new BigDecimal("1000000"), BigDecimal.ZERO, new BigDecimal("2000000"), new BigDecimal("1500000")
+            )
+        );
     }
 
     @Test

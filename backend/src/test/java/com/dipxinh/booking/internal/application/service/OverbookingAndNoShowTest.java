@@ -106,7 +106,7 @@ class OverbookingAndNoShowTest {
         when(support.lockOrderForShop(shopId, orderId)).thenReturn(order);
 
         RentalOrderLifecycleService service = new RentalOrderLifecycleService(
-            mock(ShopDirectory.class), guard, mock(RentalStockApi.class),
+            mock(ShopDirectory.class), guard, mock(CatalogQueryApi.class), mock(RentalStockApi.class),
             mock(RentalFinanceApi.class), mock(ShopNotificationApi.class),
             mock(SpringDataRentalOrderRepository.class),
             mock(SpringDataRentalOrderItemRepository.class),
@@ -118,5 +118,67 @@ class OverbookingAndNoShowTest {
         );
         assertEquals("PICKUP_TIME_NOT_REACHED", ex.getCode());
         assertEquals(RentalOrderStatus.CONFIRMED, order.getStatus());
+    }
+
+    @Test
+    void swapVariantRejectsDifferentPricingForStaff() {
+        UUID shopId = UUID.randomUUID();
+        UUID orderId = UUID.randomUUID();
+        UUID orderItemId = UUID.randomUUID();
+        UUID productId = UUID.randomUUID();
+        UUID oldVarId = UUID.randomUUID();
+        UUID newVarId = UUID.randomUUID();
+        UUID staffId = UUID.randomUUID();
+
+        TenantGuard guard = mock(TenantGuard.class);
+        CatalogQueryApi catalog = mock(CatalogQueryApi.class);
+        RentalOrderSupport support = mock(RentalOrderSupport.class);
+        SpringDataRentalOrderItemRepository itemRepo = mock(SpringDataRentalOrderItemRepository.class);
+
+        when(guard.requireRole(shopId, staffId, ShopRoleCode.STAFF)).thenReturn(ShopRoleCode.STAFF);
+        when(support.loadShopOperationalInfo(shopId)).thenReturn(new ShopDirectory.ShopOperationalInfo(
+            shopId, "aurora", "Aurora", true, 24, 60,
+            BigDecimal.ZERO, BigDecimal.ZERO, "{}", "09:00-21:00", "Asia/Ho_Chi_Minh",
+            "{}", true, null, 500
+        ));
+
+        RentalOrderEntity order = new RentalOrderEntity(
+            shopId, UUID.randomUUID(), "DXR-SWAP1", OrderChannel.STOREFRONT,
+            NOW.plusSeconds(900), NOW.plus(1, ChronoUnit.DAYS), NOW.plus(3, ChronoUnit.DAYS),
+            NOW.plus(4, ChronoUnit.DAYS), "IN_STORE", "IN_STORE", null, BigDecimal.ZERO,
+            null, "[]", new BigDecimal("500000"), new BigDecimal("150000"), new BigDecimal("1000000"), NOW
+        );
+        order.confirmAdvance(new BigDecimal("150000"), NOW);
+        when(support.lockOrderForShop(shopId, orderId)).thenReturn(order);
+
+        var item = new com.dipxinh.booking.internal.infrastructure.entity.RentalOrderItemEntity(
+            shopId, orderId, oldVarId, productId, "Váy dạ hội", "VDH-M", "M", "Đỏ", 1,
+            new BigDecimal("500000"), new BigDecimal("500000"), 3, new BigDecimal("100000"),
+            new BigDecimal("1000000"), new BigDecimal("500000"), new BigDecimal("1000000")
+        );
+        org.springframework.test.util.ReflectionTestUtils.setField(item, "id", orderItemId);
+        when(itemRepo.findAllByShopIdAndOrderId(shopId, orderId)).thenReturn(List.of(item));
+
+        when(catalog.findVariant(shopId, oldVarId)).thenReturn(Optional.of(new CatalogQueryApi.VariantCatalogInfo(
+            oldVarId, productId, "VDH", "Váy dạ hội", true, false, true, "[]", "VDH-M", "M", "Đỏ",
+            new BigDecimal("500000"), 3, new BigDecimal("100000"), new BigDecimal("1000000"), null, null
+        )));
+        when(catalog.findVariant(shopId, newVarId)).thenReturn(Optional.of(new CatalogQueryApi.VariantCatalogInfo(
+            newVarId, productId, "VDH", "Váy dạ hội", true, false, true, "[]", "VDH-L", "L", "Vàng",
+            new BigDecimal("650000"), 3, new BigDecimal("100000"), new BigDecimal("1000000"), null, null
+        )));
+
+        RentalOrderLifecycleService service = new RentalOrderLifecycleService(
+            mock(ShopDirectory.class), guard, catalog, mock(RentalStockApi.class),
+            mock(RentalFinanceApi.class), mock(ShopNotificationApi.class),
+            mock(SpringDataRentalOrderRepository.class), itemRepo,
+            support, Clock.fixed(NOW, ZoneOffset.UTC)
+        );
+
+        BusinessRuleException ex = assertThrows(BusinessRuleException.class, () ->
+            service.swapVariant(shopId, orderId, staffId,
+                new com.dipxinh.booking.internal.web.dto.SwapRentalVariantRequest(orderItemId, newVarId, "Đổi size"))
+        );
+        assertEquals("PRICE_MISMATCH_MANAGER_CANCEL_REQUIRED", ex.getCode());
     }
 }
