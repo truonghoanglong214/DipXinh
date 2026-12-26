@@ -126,7 +126,8 @@ public class DefaultRentalFinanceApi implements RentalFinanceApi {
         String refundMethod,
         String extraChargeMethod,
         UUID verifiedByUserId,
-        String idempotencyKey
+        String idempotencyKey,
+        boolean closeDepositAccount
     ) {
         entityManager.flush();
         Instant now = Instant.now(clock);
@@ -134,7 +135,7 @@ public class DefaultRentalFinanceApi implements RentalFinanceApi {
         String normalizedExtraChargeMethod = normalizeMethod(
             extraChargeMethod != null && !extraChargeMethod.isBlank() ? extraChargeMethod : "CASH"
         );
-        UUID accountId = ensureDepositAccount(shopId, orderId, "CLOSED");
+        UUID accountId = ensureDepositAccount(shopId, orderId, closeDepositAccount ? "CLOSED" : "SETTLING");
 
         BigDecimal totalFees = (lateFee != null ? lateFee : BigDecimal.ZERO)
             .add(damageFee != null ? damageFee : BigDecimal.ZERO);
@@ -194,11 +195,51 @@ public class DefaultRentalFinanceApi implements RentalFinanceApi {
             );
         }
 
+        String nextStatus = closeDepositAccount ? "CLOSED" : "SETTLING";
         jdbcTemplate.update(
-            "UPDATE deposit_accounts SET status = 'CLOSED', version = version + 1 WHERE shop_id = ? AND id = ?",
+            "UPDATE deposit_accounts SET status = ?, version = version + 1 WHERE shop_id = ? AND id = ?",
+            nextStatus,
             shopId,
             accountId
         );
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void recordDebtCollection(
+        UUID shopId,
+        UUID orderId,
+        BigDecimal amount,
+        String method,
+        UUID verifiedByUserId,
+        String idempotencyKey,
+        boolean closeDepositAccount
+    ) {
+        if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
+            return;
+        }
+        entityManager.flush();
+        Instant now = Instant.now(clock);
+        insertPaymentTransaction(
+            shopId,
+            orderId,
+            "COLLECTION",
+            "DEBT_COLLECTION",
+            normalizeMethod(method),
+            amount,
+            idempotencyKey + ":DEBT_COLLECTION",
+            null,
+            verifiedByUserId,
+            now
+        );
+        if (closeDepositAccount) {
+            UUID accountId = ensureDepositAccount(shopId, orderId, "CLOSED");
+            jdbcTemplate.update(
+                "UPDATE deposit_accounts SET status = 'CLOSED', version = version + 1 WHERE shop_id = ? AND id = ?",
+                shopId,
+                accountId
+            );
+        }
     }
 
     @Override
