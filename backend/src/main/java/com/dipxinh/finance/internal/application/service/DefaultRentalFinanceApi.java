@@ -47,6 +47,7 @@ public class DefaultRentalFinanceApi implements RentalFinanceApi {
             shopId,
             orderId,
             "COLLECTION",
+            "ADVANCE",
             normalizeMethod(method),
             amount,
             idempotencyKey + ":ADVANCE",
@@ -76,6 +77,7 @@ public class DefaultRentalFinanceApi implements RentalFinanceApi {
                 shopId,
                 orderId,
                 "COLLECTION",
+                "RENTAL_BALANCE",
                 normalizedMethod,
                 rentalBalanceAmount,
                 idempotencyKey + ":RENTAL_BALANCE",
@@ -91,6 +93,7 @@ public class DefaultRentalFinanceApi implements RentalFinanceApi {
                 shopId,
                 orderId,
                 "COLLECTION",
+                "SECURITY_DEPOSIT",
                 normalizedMethod,
                 depositAmount,
                 idempotencyKey + ":SECURITY_DEPOSIT",
@@ -156,6 +159,7 @@ public class DefaultRentalFinanceApi implements RentalFinanceApi {
                 shopId,
                 orderId,
                 "REFUND",
+                "DEPOSIT_REFUND",
                 normalizedMethod,
                 depositRefunded,
                 idempotencyKey + ":DEP_REFUND_TX",
@@ -180,6 +184,7 @@ public class DefaultRentalFinanceApi implements RentalFinanceApi {
                 shopId,
                 orderId,
                 "COLLECTION",
+                "EXTRA_CHARGE",
                 normalizedExtraChargeMethod,
                 extraChargeCollected,
                 idempotencyKey + ":EXTRA_CHARGE",
@@ -214,6 +219,7 @@ public class DefaultRentalFinanceApi implements RentalFinanceApi {
             shopId,
             orderId,
             "REFUND",
+            "ADVANCE_REFUND",
             normalizeMethod(method),
             amount,
             idempotencyKey + ":ADVANCE_REFUND",
@@ -257,6 +263,7 @@ public class DefaultRentalFinanceApi implements RentalFinanceApi {
         UUID shopId,
         UUID orderId,
         String kind,
+        String purpose,
         String method,
         BigDecimal amount,
         String idempotencyKey,
@@ -269,16 +276,17 @@ public class DefaultRentalFinanceApi implements RentalFinanceApi {
         jdbcTemplate.update(
             """
             INSERT INTO payment_transactions (
-                id, shop_id, order_id, obligation_id, kind, method, status,
+                id, shop_id, order_id, obligation_id, kind, purpose, method, status,
                 amount, idempotency_key, external_reference, verified_by, verified_at, created_at
             )
-            VALUES (?, ?, ?, NULL, ?, ?, 'VERIFIED', ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, NULL, ?, ?, ?, 'VERIFIED', ?, ?, ?, ?, ?, ?)
             ON CONFLICT (shop_id, idempotency_key) DO NOTHING
             """,
             txId,
             shopId,
             orderId,
             kind,
+            purpose,
             method,
             amount,
             idempotencyKey,
