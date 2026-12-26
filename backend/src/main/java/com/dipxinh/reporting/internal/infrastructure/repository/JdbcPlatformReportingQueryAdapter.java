@@ -32,10 +32,10 @@ public class JdbcPlatformReportingQueryAdapter implements PlatformReportingQuery
             SELECT
                 (SELECT COALESCE(SUM(pt.amount), 0) FROM payment_transactions pt
                  WHERE pt.kind = 'COLLECTION' AND pt.status = 'VERIFIED'
-                   AND pt.idempotency_key NOT LIKE '%:SECURITY_DEPOSIT' AND pt.idempotency_key NOT LIKE '%:EXTRA_CHARGE'
+                   AND pt.purpose IN ('ADVANCE', 'RENTAL_BALANCE')
                    AND pt.created_at >= ? AND pt.created_at < ?) AS rental_paid_sum,
                 (SELECT COALESCE(SUM(pt.amount), 0) FROM payment_transactions pt
-                 WHERE pt.kind = 'REFUND' AND pt.status = 'VERIFIED' AND pt.idempotency_key LIKE '%:ADVANCE_REFUND'
+                 WHERE pt.kind = 'REFUND' AND pt.status = 'VERIFIED' AND pt.purpose = 'ADVANCE_REFUND'
                    AND pt.created_at >= ? AND pt.created_at < ?) AS refunded_advance_sum,
                 (SELECT COALESCE(SUM(r.late_fee), 0) FROM rental_orders r
                  WHERE r.status = 'COMPLETED' AND r.settled_at >= ? AND r.settled_at < ?) AS late_fee_sum,
@@ -50,7 +50,7 @@ public class JdbcPlatformReportingQueryAdapter implements PlatformReportingQuery
                  - (SELECT COALESCE(SUM(so.refunded_amount), 0) FROM sale_orders so
                     WHERE so.refunded_amount > 0 AND so.refunded_at IS NOT NULL AND so.refunded_at >= ? AND so.refunded_at < ?)) AS sale_gmv,
                 (SELECT COUNT(*) FROM sale_orders so
-                 WHERE so.paid_at IS NOT NULL AND so.paid_at >= ? AND so.paid_at < ?) AS sale_orders,
+                 WHERE so.paid_at IS NOT NULL AND so.status <> 'CANCELLED' AND so.paid_at >= ? AND so.paid_at < ?) AS sale_orders,
                 (SELECT COUNT(*) FROM shops s WHERE s.created_at >= ? AND s.created_at < ?) AS new_shops_count
             """,
             (rs, rowNum) -> {
@@ -77,10 +77,10 @@ public class JdbcPlatformReportingQueryAdapter implements PlatformReportingQuery
             SELECT
                 (SELECT COALESCE(SUM(pt.amount), 0) FROM payment_transactions pt
                  WHERE pt.shop_id = ? AND pt.kind = 'COLLECTION' AND pt.status = 'VERIFIED'
-                   AND pt.idempotency_key NOT LIKE '%:SECURITY_DEPOSIT' AND pt.idempotency_key NOT LIKE '%:EXTRA_CHARGE'
+                   AND pt.purpose IN ('ADVANCE', 'RENTAL_BALANCE')
                    AND pt.created_at >= ? AND pt.created_at < ?) AS rental_paid_sum,
                 (SELECT COALESCE(SUM(pt.amount), 0) FROM payment_transactions pt
-                 WHERE pt.shop_id = ? AND pt.kind = 'REFUND' AND pt.status = 'VERIFIED' AND pt.idempotency_key LIKE '%:ADVANCE_REFUND'
+                 WHERE pt.shop_id = ? AND pt.kind = 'REFUND' AND pt.status = 'VERIFIED' AND pt.purpose = 'ADVANCE_REFUND'
                    AND pt.created_at >= ? AND pt.created_at < ?) AS refunded_advance_sum,
                 (SELECT COALESCE(SUM(r.late_fee), 0) FROM rental_orders r
                  WHERE r.shop_id = ? AND r.status = 'COMPLETED' AND r.settled_at >= ? AND r.settled_at < ?) AS late_fee_sum,
@@ -95,7 +95,7 @@ public class JdbcPlatformReportingQueryAdapter implements PlatformReportingQuery
                  - (SELECT COALESCE(SUM(so.refunded_amount), 0) FROM sale_orders so
                     WHERE so.shop_id = ? AND so.refunded_amount > 0 AND so.refunded_at IS NOT NULL AND so.refunded_at >= ? AND so.refunded_at < ?)) AS sale_gmv,
                 (SELECT COUNT(*) FROM sale_orders so
-                 WHERE so.shop_id = ? AND so.paid_at IS NOT NULL AND so.paid_at >= ? AND so.paid_at < ?) AS sale_orders
+                 WHERE so.shop_id = ? AND so.paid_at IS NOT NULL AND so.status <> 'CANCELLED' AND so.paid_at >= ? AND so.paid_at < ?) AS sale_orders
             """,
             (rs, rowNum) -> {
                 BigDecimal rentalPaid = ReportingPeriodUtils.scale2(rs.getBigDecimal("rental_paid_sum"));
@@ -195,7 +195,7 @@ public class JdbcPlatformReportingQueryAdapter implements PlatformReportingQuery
             """
             SELECT date_trunc('%s', pt.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS bucket, COALESCE(SUM(pt.amount), 0) AS amt
             FROM payment_transactions pt WHERE pt.kind = 'COLLECTION' AND pt.status = 'VERIFIED'
-              AND pt.idempotency_key NOT LIKE '%%:SECURITY_DEPOSIT' AND pt.idempotency_key NOT LIKE '%%:EXTRA_CHARGE'
+              AND pt.purpose IN ('ADVANCE', 'RENTAL_BALANCE')
               AND pt.created_at >= ? AND pt.created_at < ? GROUP BY 1
             """, truncUnit),
             rs -> {
@@ -207,7 +207,7 @@ public class JdbcPlatformReportingQueryAdapter implements PlatformReportingQuery
             """
             SELECT date_trunc('%s', pt.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS bucket, COALESCE(SUM(pt.amount), 0) AS amt
             FROM payment_transactions pt WHERE pt.kind = 'REFUND' AND pt.status = 'VERIFIED'
-              AND pt.idempotency_key LIKE '%%:ADVANCE_REFUND' AND pt.created_at >= ? AND pt.created_at < ? GROUP BY 1
+              AND pt.purpose = 'ADVANCE_REFUND' AND pt.created_at >= ? AND pt.created_at < ? GROUP BY 1
             """, truncUnit),
             rs -> {
                 BucketAcc acc = buckets.get(rs.getDate("bucket").toLocalDate());
@@ -238,7 +238,8 @@ public class JdbcPlatformReportingQueryAdapter implements PlatformReportingQuery
 
         jdbcTemplate.query(String.format(
             """
-            SELECT date_trunc('%s', so.paid_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS bucket, COALESCE(SUM(so.paid_amount), 0) AS amt, COUNT(*) AS cnt
+            SELECT date_trunc('%s', so.paid_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS bucket, COALESCE(SUM(so.paid_amount), 0) AS amt,
+                   COUNT(*) FILTER (WHERE so.status <> 'CANCELLED') AS cnt
             FROM sale_orders so WHERE so.paid_at IS NOT NULL AND so.paid_at >= ? AND so.paid_at < ? GROUP BY 1
             """, truncUnit),
             rs -> {
@@ -306,11 +307,11 @@ public class JdbcPlatformReportingQueryAdapter implements PlatformReportingQuery
             WITH rental_paid AS (
                 SELECT pt.shop_id, COALESCE(SUM(pt.amount), 0) AS amt FROM payment_transactions pt
                 WHERE pt.kind = 'COLLECTION' AND pt.status = 'VERIFIED'
-                  AND pt.idempotency_key NOT LIKE '%:SECURITY_DEPOSIT' AND pt.idempotency_key NOT LIKE '%:EXTRA_CHARGE'
+                  AND pt.purpose IN ('ADVANCE', 'RENTAL_BALANCE')
                   AND pt.created_at >= ? AND pt.created_at < ? GROUP BY pt.shop_id
             ), adv_refund AS (
                 SELECT pt.shop_id, COALESCE(SUM(pt.amount), 0) AS amt FROM payment_transactions pt
-                WHERE pt.kind = 'REFUND' AND pt.status = 'VERIFIED' AND pt.idempotency_key LIKE '%:ADVANCE_REFUND'
+                WHERE pt.kind = 'REFUND' AND pt.status = 'VERIFIED' AND pt.purpose = 'ADVANCE_REFUND'
                   AND pt.created_at >= ? AND pt.created_at < ? GROUP BY pt.shop_id
             ), rental_fees AS (
                 SELECT r.shop_id, COALESCE(SUM(r.late_fee + r.damage_fee), 0) AS amt FROM rental_orders r
@@ -321,7 +322,8 @@ public class JdbcPlatformReportingQueryAdapter implements PlatformReportingQuery
                   AND COALESCE(r.confirmed_at, r.handed_over_at, r.settled_at, r.created_at) >= ?
                   AND COALESCE(r.confirmed_at, r.handed_over_at, r.settled_at, r.created_at) < ? GROUP BY r.shop_id
             ), sale_agg AS (
-                SELECT so.shop_id, COALESCE(SUM(so.paid_amount), 0) AS amt, COUNT(*) AS cnt FROM sale_orders so
+                SELECT so.shop_id, COALESCE(SUM(so.paid_amount), 0) AS amt,
+                       COUNT(*) FILTER (WHERE so.status <> 'CANCELLED') AS cnt FROM sale_orders so
                 WHERE so.paid_at IS NOT NULL AND so.paid_at >= ? AND so.paid_at < ? GROUP BY so.shop_id
             ), sale_refund_agg AS (
                 SELECT so.shop_id, COALESCE(SUM(so.refunded_amount), 0) AS amt FROM sale_orders so

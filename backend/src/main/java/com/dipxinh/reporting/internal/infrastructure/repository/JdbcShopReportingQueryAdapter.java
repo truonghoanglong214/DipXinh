@@ -39,8 +39,7 @@ public class JdbcShopReportingQueryAdapter implements ShopReportingQueryPort {
                  WHERE pt.shop_id = ?
                    AND pt.kind = 'COLLECTION'
                    AND pt.status = 'VERIFIED'
-                   AND pt.idempotency_key NOT LIKE '%:SECURITY_DEPOSIT'
-                   AND pt.idempotency_key NOT LIKE '%:EXTRA_CHARGE'
+                   AND pt.purpose IN ('ADVANCE', 'RENTAL_BALANCE')
                    AND pt.created_at >= ?
                    AND pt.created_at < ?) AS rental_paid_sum,
                 (SELECT COALESCE(SUM(pt.amount), 0)
@@ -48,7 +47,7 @@ public class JdbcShopReportingQueryAdapter implements ShopReportingQueryPort {
                  WHERE pt.shop_id = ?
                    AND pt.kind = 'REFUND'
                    AND pt.status = 'VERIFIED'
-                   AND pt.idempotency_key LIKE '%:ADVANCE_REFUND'
+                   AND pt.purpose = 'ADVANCE_REFUND'
                    AND pt.created_at >= ?
                    AND pt.created_at < ?) AS refunded_advance_sum,
                 (SELECT COALESCE(SUM(r.late_fee), 0)
@@ -101,7 +100,7 @@ public class JdbcShopReportingQueryAdapter implements ShopReportingQueryPort {
                 ) AS revenue_sum,
                 (SELECT COUNT(*)
                  FROM sale_orders
-                 WHERE shop_id = ? AND paid_at IS NOT NULL AND paid_at >= ? AND paid_at < ?) AS order_count
+                 WHERE shop_id = ? AND paid_at IS NOT NULL AND status <> 'CANCELLED' AND paid_at >= ? AND paid_at < ?) AS order_count
             """,
             (rs, rowNum) -> new SaleStats(ReportingPeriodUtils.scale2(rs.getBigDecimal("revenue_sum")), rs.getLong("order_count")),
             shopId, s, e, shopId, s, e, shopId, s, e
@@ -315,8 +314,8 @@ public class JdbcShopReportingQueryAdapter implements ShopReportingQueryPort {
             SELECT date_trunc('%s', pt.created_at AT TIME ZONE ?)::date AS bucket,
                    COALESCE(SUM(CASE WHEN pt.kind = 'COLLECTION' THEN pt.amount ELSE 0 END), 0) AS cash_in,
                    COALESCE(SUM(CASE WHEN pt.kind = 'REFUND' THEN pt.amount ELSE 0 END), 0) AS cash_out,
-                   COALESCE(SUM(CASE WHEN pt.kind = 'COLLECTION' AND pt.idempotency_key NOT LIKE '%%:SECURITY_DEPOSIT' AND pt.idempotency_key NOT LIKE '%%:EXTRA_CHARGE' THEN pt.amount ELSE 0 END), 0) AS rental_paid,
-                   COALESCE(SUM(CASE WHEN pt.kind = 'REFUND' AND pt.idempotency_key LIKE '%%:ADVANCE_REFUND' THEN pt.amount ELSE 0 END), 0) AS adv_refunded
+                   COALESCE(SUM(CASE WHEN pt.kind = 'COLLECTION' AND pt.purpose IN ('ADVANCE', 'RENTAL_BALANCE') THEN pt.amount ELSE 0 END), 0) AS rental_paid,
+                   COALESCE(SUM(CASE WHEN pt.kind = 'REFUND' AND pt.purpose = 'ADVANCE_REFUND' THEN pt.amount ELSE 0 END), 0) AS adv_refunded
             FROM payment_transactions pt
             WHERE pt.shop_id = ? AND pt.status = 'VERIFIED' AND pt.created_at >= ? AND pt.created_at < ?
             GROUP BY 1
@@ -362,7 +361,8 @@ public class JdbcShopReportingQueryAdapter implements ShopReportingQueryPort {
         jdbcTemplate.query(String.format(
             """
             SELECT date_trunc('%s', so.paid_at AT TIME ZONE ?)::date AS bucket,
-                   COALESCE(SUM(so.paid_amount), 0) AS amt, COUNT(*) AS cnt
+                   COALESCE(SUM(so.paid_amount), 0) AS amt,
+                   COUNT(*) FILTER (WHERE so.status <> 'CANCELLED') AS cnt
             FROM sale_orders so
             WHERE so.shop_id = ? AND so.paid_at IS NOT NULL AND so.paid_at >= ? AND so.paid_at < ?
             GROUP BY 1
@@ -480,8 +480,8 @@ public class JdbcShopReportingQueryAdapter implements ShopReportingQueryPort {
             """
             SELECT r.channel,
                    COALESCE(SUM(CASE
-                       WHEN pt.kind = 'COLLECTION' AND pt.idempotency_key NOT LIKE '%:SECURITY_DEPOSIT' AND pt.idempotency_key NOT LIKE '%:EXTRA_CHARGE' THEN pt.amount
-                       WHEN pt.kind = 'REFUND' AND pt.idempotency_key LIKE '%:ADVANCE_REFUND' THEN -pt.amount
+                       WHEN pt.kind = 'COLLECTION' AND pt.purpose IN ('ADVANCE', 'RENTAL_BALANCE') THEN pt.amount
+                       WHEN pt.kind = 'REFUND' AND pt.purpose = 'ADVANCE_REFUND' THEN -pt.amount
                        ELSE 0 END), 0) AS rev
             FROM payment_transactions pt
             JOIN rental_orders r ON r.shop_id = pt.shop_id AND r.id = pt.order_id
@@ -520,7 +520,8 @@ public class JdbcShopReportingQueryAdapter implements ShopReportingQueryPort {
 
         jdbcTemplate.query(
             """
-            SELECT so.channel, COALESCE(SUM(so.paid_amount), 0) AS rev, COUNT(*) AS cnt
+            SELECT so.channel, COALESCE(SUM(so.paid_amount), 0) AS rev,
+                   COUNT(*) FILTER (WHERE so.status <> 'CANCELLED') AS cnt
             FROM sale_orders so WHERE so.shop_id = ? AND so.paid_at IS NOT NULL AND so.paid_at >= ? AND so.paid_at < ?
             GROUP BY so.channel
             """,
