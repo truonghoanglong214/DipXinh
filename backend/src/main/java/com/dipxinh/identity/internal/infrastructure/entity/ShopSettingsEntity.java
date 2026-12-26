@@ -52,6 +52,9 @@ public class ShopSettingsEntity {
     @Column(name = "pickup_no_show_hours", nullable = false)
     private int pickupNoShowHours = 6;
 
+    @Column(name = "sale_return_window_days", nullable = false)
+    private int saleReturnWindowDays = 7;
+
     @Column(name = "shipping_fee", nullable = false, precision = 14, scale = 2)
     private BigDecimal shippingFee = BigDecimal.ZERO;
 
@@ -82,6 +85,7 @@ public class ShopSettingsEntity {
         int verificationHoldHours,
         int codConfirmationHours,
         int pickupNoShowHours,
+        int saleReturnWindowDays,
         BigDecimal shippingFee,
         BigDecimal freeShippingThreshold,
         boolean aiStylistEnabled,
@@ -100,6 +104,7 @@ public class ShopSettingsEntity {
         this.verificationHoldHours = verificationHoldHours;
         this.codConfirmationHours = codConfirmationHours;
         this.pickupNoShowHours = pickupNoShowHours;
+        this.saleReturnWindowDays = saleReturnWindowDays;
         this.shippingFee = shippingFee != null ? shippingFee : BigDecimal.ZERO;
         this.freeShippingThreshold = freeShippingThreshold;
         this.aiStylistEnabled = aiStylistEnabled;
@@ -119,6 +124,7 @@ public class ShopSettingsEntity {
         int verificationHoldHours,
         int codConfirmationHours,
         int pickupNoShowHours,
+        int saleReturnWindowDays,
         BigDecimal shippingFee,
         BigDecimal freeShippingThreshold,
         boolean aiStylistEnabled,
@@ -135,6 +141,7 @@ public class ShopSettingsEntity {
         this.verificationHoldHours = verificationHoldHours;
         this.codConfirmationHours = codConfirmationHours;
         this.pickupNoShowHours = pickupNoShowHours;
+        this.saleReturnWindowDays = saleReturnWindowDays;
         this.shippingFee = shippingFee != null ? shippingFee : BigDecimal.ZERO;
         this.freeShippingThreshold = freeShippingThreshold;
         this.aiStylistEnabled = aiStylistEnabled;
@@ -153,6 +160,7 @@ public class ShopSettingsEntity {
     public int getVerificationHoldHours() { return verificationHoldHours; }
     public int getCodConfirmationHours() { return codConfirmationHours; }
     public int getPickupNoShowHours() { return pickupNoShowHours; }
+    public int getSaleReturnWindowDays() { return saleReturnWindowDays; }
     public BigDecimal getShippingFee() { return shippingFee; }
     public BigDecimal getFreeShippingThreshold() { return freeShippingThreshold; }
     public boolean isAiStylistEnabled() { return aiStylistEnabled; }

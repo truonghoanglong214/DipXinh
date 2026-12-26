@@ -37,12 +37,12 @@ public class JdbcPlatformReportingQueryAdapter implements PlatformReportingQuery
                 (SELECT COALESCE(SUM(pt.amount), 0) FROM payment_transactions pt
                  WHERE pt.kind = 'REFUND' AND pt.status = 'VERIFIED' AND pt.purpose = 'ADVANCE_REFUND'
                    AND pt.created_at >= ? AND pt.created_at < ?) AS refunded_advance_sum,
-                (SELECT COALESCE(SUM(r.late_fee), 0) FROM rental_orders r
-                 WHERE r.status = 'COMPLETED' AND r.settled_at >= ? AND r.settled_at < ?) AS late_fee_sum,
-                (SELECT COALESCE(SUM(r.damage_fee), 0) FROM rental_orders r
-                 WHERE r.status = 'COMPLETED' AND r.settled_at >= ? AND r.settled_at < ?) AS damage_fee_sum,
+                (SELECT COALESCE(SUM(LEAST(r.late_fee, GREATEST(0, r.late_fee + r.damage_fee - r.extra_charge_due))), 0) FROM rental_orders r
+                 WHERE r.status IN ('SETTLEMENT_PENDING', 'COMPLETED') AND COALESCE(r.settled_at, r.returned_at) >= ? AND COALESCE(r.settled_at, r.returned_at) < ?) AS late_fee_sum,
+                (SELECT COALESCE(SUM(GREATEST(0, (r.late_fee + r.damage_fee - r.extra_charge_due) - LEAST(r.late_fee, GREATEST(0, r.late_fee + r.damage_fee - r.extra_charge_due)))), 0) FROM rental_orders r
+                 WHERE r.status IN ('SETTLEMENT_PENDING', 'COMPLETED') AND COALESCE(r.settled_at, r.returned_at) >= ? AND COALESCE(r.settled_at, r.returned_at) < ?) AS damage_fee_sum,
                 (SELECT COUNT(*) FROM rental_orders r
-                 WHERE r.status IN ('CONFIRMED', 'IN_PROGRESS', 'COMPLETED')
+                 WHERE r.status IN ('CONFIRMED', 'IN_PROGRESS', 'SETTLEMENT_PENDING', 'COMPLETED')
                    AND COALESCE(r.confirmed_at, r.handed_over_at, r.settled_at, r.created_at) >= ?
                    AND COALESCE(r.confirmed_at, r.handed_over_at, r.settled_at, r.created_at) < ?) AS rental_orders,
                 ((SELECT COALESCE(SUM(so.paid_amount), 0) FROM sale_orders so
@@ -82,12 +82,12 @@ public class JdbcPlatformReportingQueryAdapter implements PlatformReportingQuery
                 (SELECT COALESCE(SUM(pt.amount), 0) FROM payment_transactions pt
                  WHERE pt.shop_id = ? AND pt.kind = 'REFUND' AND pt.status = 'VERIFIED' AND pt.purpose = 'ADVANCE_REFUND'
                    AND pt.created_at >= ? AND pt.created_at < ?) AS refunded_advance_sum,
-                (SELECT COALESCE(SUM(r.late_fee), 0) FROM rental_orders r
-                 WHERE r.shop_id = ? AND r.status = 'COMPLETED' AND r.settled_at >= ? AND r.settled_at < ?) AS late_fee_sum,
-                (SELECT COALESCE(SUM(r.damage_fee), 0) FROM rental_orders r
-                 WHERE r.shop_id = ? AND r.status = 'COMPLETED' AND r.settled_at >= ? AND r.settled_at < ?) AS damage_fee_sum,
+                (SELECT COALESCE(SUM(LEAST(r.late_fee, GREATEST(0, r.late_fee + r.damage_fee - r.extra_charge_due))), 0) FROM rental_orders r
+                 WHERE r.shop_id = ? AND r.status IN ('SETTLEMENT_PENDING', 'COMPLETED') AND COALESCE(r.settled_at, r.returned_at) >= ? AND COALESCE(r.settled_at, r.returned_at) < ?) AS late_fee_sum,
+                (SELECT COALESCE(SUM(GREATEST(0, (r.late_fee + r.damage_fee - r.extra_charge_due) - LEAST(r.late_fee, GREATEST(0, r.late_fee + r.damage_fee - r.extra_charge_due)))), 0) FROM rental_orders r
+                 WHERE r.shop_id = ? AND r.status IN ('SETTLEMENT_PENDING', 'COMPLETED') AND COALESCE(r.settled_at, r.returned_at) >= ? AND COALESCE(r.settled_at, r.returned_at) < ?) AS damage_fee_sum,
                 (SELECT COUNT(*) FROM rental_orders r
-                 WHERE r.shop_id = ? AND r.status IN ('CONFIRMED', 'IN_PROGRESS', 'COMPLETED')
+                 WHERE r.shop_id = ? AND r.status IN ('CONFIRMED', 'IN_PROGRESS', 'SETTLEMENT_PENDING', 'COMPLETED')
                    AND COALESCE(r.confirmed_at, r.handed_over_at, r.settled_at, r.created_at) >= ?
                    AND COALESCE(r.confirmed_at, r.handed_over_at, r.settled_at, r.created_at) < ?) AS rental_orders,
                 ((SELECT COALESCE(SUM(so.paid_amount), 0) FROM sale_orders so
@@ -216,8 +216,8 @@ public class JdbcPlatformReportingQueryAdapter implements PlatformReportingQuery
 
         jdbcTemplate.query(String.format(
             """
-            SELECT date_trunc('%s', r.settled_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS bucket, COALESCE(SUM(r.late_fee + r.damage_fee), 0) AS amt
-            FROM rental_orders r WHERE r.status = 'COMPLETED' AND r.settled_at >= ? AND r.settled_at < ? GROUP BY 1
+            SELECT date_trunc('%s', COALESCE(r.settled_at, r.returned_at) AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS bucket, COALESCE(SUM(GREATEST(0, r.late_fee + r.damage_fee - r.extra_charge_due)), 0) AS amt
+            FROM rental_orders r WHERE r.status IN ('SETTLEMENT_PENDING', 'COMPLETED') AND COALESCE(r.settled_at, r.returned_at) >= ? AND COALESCE(r.settled_at, r.returned_at) < ? GROUP BY 1
             """, truncUnit),
             rs -> {
                 BucketAcc acc = buckets.get(rs.getDate("bucket").toLocalDate());
@@ -314,11 +314,11 @@ public class JdbcPlatformReportingQueryAdapter implements PlatformReportingQuery
                 WHERE pt.kind = 'REFUND' AND pt.status = 'VERIFIED' AND pt.purpose = 'ADVANCE_REFUND'
                   AND pt.created_at >= ? AND pt.created_at < ? GROUP BY pt.shop_id
             ), rental_fees AS (
-                SELECT r.shop_id, COALESCE(SUM(r.late_fee + r.damage_fee), 0) AS amt FROM rental_orders r
-                WHERE r.status = 'COMPLETED' AND r.settled_at >= ? AND r.settled_at < ? GROUP BY r.shop_id
+                SELECT r.shop_id, COALESCE(SUM(GREATEST(0, r.late_fee + r.damage_fee - r.extra_charge_due)), 0) AS amt FROM rental_orders r
+                WHERE r.status IN ('SETTLEMENT_PENDING', 'COMPLETED') AND COALESCE(r.settled_at, r.returned_at) >= ? AND COALESCE(r.settled_at, r.returned_at) < ? GROUP BY r.shop_id
             ), rental_cnt AS (
                 SELECT r.shop_id, COUNT(*) AS cnt FROM rental_orders r
-                WHERE r.status IN ('CONFIRMED', 'IN_PROGRESS', 'COMPLETED')
+                WHERE r.status IN ('CONFIRMED', 'IN_PROGRESS', 'SETTLEMENT_PENDING', 'COMPLETED')
                   AND COALESCE(r.confirmed_at, r.handed_over_at, r.settled_at, r.created_at) >= ?
                   AND COALESCE(r.confirmed_at, r.handed_over_at, r.settled_at, r.created_at) < ? GROUP BY r.shop_id
             ), sale_agg AS (

@@ -16,6 +16,7 @@ public record ShopSettingsResponse(
     int verificationHoldHours,
     int codConfirmationHours,
     int pickupNoShowHours,
+    int saleReturnWindowDays,
     BigDecimal shippingFee,
     BigDecimal freeShippingThreshold,
     boolean aiStylistEnabled,

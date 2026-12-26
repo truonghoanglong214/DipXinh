@@ -101,4 +101,14 @@ public class ShopSaleOrderController {
     ) {
         return ResponseEntity.ok(lifecycleService.cancelOrder(shopId, orderId, principal.userId(), request));
     }
+
+    @PostMapping("/{orderId}/refund-items")
+    public ResponseEntity<SaleOrderResponse> refundItems(
+        @PathVariable UUID shopId,
+        @PathVariable UUID orderId,
+        @AuthenticationPrincipal AuthenticatedUser principal,
+        @Valid @RequestBody PartialSaleRefundRequest request
+    ) {
+        return ResponseEntity.ok(lifecycleService.refundItems(shopId, orderId, principal.userId(), request));
+    }
 }

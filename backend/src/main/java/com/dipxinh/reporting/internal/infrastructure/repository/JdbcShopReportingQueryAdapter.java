@@ -50,22 +50,29 @@ public class JdbcShopReportingQueryAdapter implements ShopReportingQueryPort {
                    AND pt.purpose = 'ADVANCE_REFUND'
                    AND pt.created_at >= ?
                    AND pt.created_at < ?) AS refunded_advance_sum,
-                (SELECT COALESCE(SUM(r.late_fee), 0)
+                (SELECT COALESCE(SUM(
+                    CASE WHEN r.late_fee + r.damage_fee > 0
+                         THEN LEAST(r.late_fee, GREATEST(0, r.late_fee + r.damage_fee - r.extra_charge_due))
+                         ELSE 0 END
+                 ), 0)
                  FROM rental_orders r
                  WHERE r.shop_id = ?
-                   AND r.status = 'COMPLETED'
-                   AND r.settled_at >= ?
-                   AND r.settled_at < ?) AS late_fee_sum,
-                (SELECT COALESCE(SUM(r.damage_fee), 0)
+                   AND r.status IN ('SETTLEMENT_PENDING', 'COMPLETED')
+                   AND COALESCE(r.settled_at, r.returned_at) >= ?
+                   AND COALESCE(r.settled_at, r.returned_at) < ?) AS late_fee_sum,
+                (SELECT COALESCE(SUM(
+                    GREATEST(0, (r.late_fee + r.damage_fee - r.extra_charge_due)
+                        - LEAST(r.late_fee, GREATEST(0, r.late_fee + r.damage_fee - r.extra_charge_due)))
+                 ), 0)
                  FROM rental_orders r
                  WHERE r.shop_id = ?
-                   AND r.status = 'COMPLETED'
-                   AND r.settled_at >= ?
-                   AND r.settled_at < ?) AS damage_fee_sum,
+                   AND r.status IN ('SETTLEMENT_PENDING', 'COMPLETED')
+                   AND COALESCE(r.settled_at, r.returned_at) >= ?
+                   AND COALESCE(r.settled_at, r.returned_at) < ?) AS damage_fee_sum,
                 (SELECT COUNT(*)
                  FROM rental_orders r
                  WHERE r.shop_id = ?
-                   AND r.status IN ('CONFIRMED', 'IN_PROGRESS', 'COMPLETED')
+                   AND r.status IN ('CONFIRMED', 'IN_PROGRESS', 'SETTLEMENT_PENDING', 'COMPLETED')
                    AND COALESCE(r.confirmed_at, r.handed_over_at, r.settled_at, r.created_at) >= ?
                    AND COALESCE(r.confirmed_at, r.handed_over_at, r.settled_at, r.created_at) < ?) AS active_count
             """,
@@ -284,6 +291,8 @@ public class JdbcShopReportingQueryAdapter implements ShopReportingQueryPort {
             SELECT
                 (SELECT COALESCE(SUM(GREATEST(0, (rental_amount + delivery_fee) - rental_paid)), 0)
                  FROM rental_orders WHERE shop_id = ? AND status = 'CONFIRMED')
+                + (SELECT COALESCE(SUM(extra_charge_due), 0)
+                   FROM rental_orders WHERE shop_id = ? AND status = 'SETTLEMENT_PENDING')
                 + (SELECT COALESCE(SUM(advance_required), 0) FROM rental_orders
                    WHERE shop_id = ? AND status = 'PENDING_PAYMENT'
                      AND (hold_stage = 'AWAITING_VERIFICATION' OR hold_expires_at IS NULL OR hold_expires_at > ?)
@@ -292,7 +301,7 @@ public class JdbcShopReportingQueryAdapter implements ShopReportingQueryPort {
                    WHERE shop_id = ? AND status = 'PENDING_PAYMENT' AND transfer_reported_at IS NOT NULL)
             """,
             BigDecimal.class,
-            shopId, shopId, Timestamp.from(now), shopId
+            shopId, shopId, shopId, Timestamp.from(now), shopId
         );
         return ReportingPeriodUtils.scale2(total);
     }
@@ -340,10 +349,11 @@ public class JdbcShopReportingQueryAdapter implements ShopReportingQueryPort {
 
         jdbcTemplate.query(String.format(
             """
-            SELECT date_trunc('%s', r.settled_at AT TIME ZONE ?)::date AS bucket,
-                   COALESCE(SUM(r.late_fee + r.damage_fee), 0) AS amt
+            SELECT date_trunc('%s', COALESCE(r.settled_at, r.returned_at) AT TIME ZONE ?)::date AS bucket,
+                   COALESCE(SUM(GREATEST(0, r.late_fee + r.damage_fee - r.extra_charge_due)), 0) AS amt
             FROM rental_orders r
-            WHERE r.shop_id = ? AND r.status = 'COMPLETED' AND r.settled_at >= ? AND r.settled_at < ?
+            WHERE r.shop_id = ? AND r.status IN ('SETTLEMENT_PENDING', 'COMPLETED')
+              AND COALESCE(r.settled_at, r.returned_at) >= ? AND COALESCE(r.settled_at, r.returned_at) < ?
             GROUP BY 1
             """, truncUnit),
             rs -> {
@@ -504,8 +514,9 @@ public class JdbcShopReportingQueryAdapter implements ShopReportingQueryPort {
 
         jdbcTemplate.query(
             """
-            SELECT r.channel, COALESCE(SUM(r.late_fee + r.damage_fee), 0) AS fees
-            FROM rental_orders r WHERE r.shop_id = ? AND r.status = 'COMPLETED' AND r.settled_at >= ? AND r.settled_at < ?
+            SELECT r.channel, COALESCE(SUM(GREATEST(0, r.late_fee + r.damage_fee - r.extra_charge_due)), 0) AS fees
+            FROM rental_orders r WHERE r.shop_id = ? AND r.status IN ('SETTLEMENT_PENDING', 'COMPLETED')
+              AND COALESCE(r.settled_at, r.returned_at) >= ? AND COALESCE(r.settled_at, r.returned_at) < ?
             GROUP BY r.channel
             """,
             rs -> {

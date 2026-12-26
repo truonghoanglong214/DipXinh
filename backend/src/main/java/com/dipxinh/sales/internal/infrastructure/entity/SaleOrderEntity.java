@@ -200,6 +200,18 @@ public class SaleOrderEntity {
         this.refundMethod = refundMethod;
     }
 
+    public void addPartialRefund(BigDecimal delta, String refundMethod, String reason, Instant now, boolean fullyRefunded) {
+        BigDecimal safeDelta = delta != null ? delta : BigDecimal.ZERO;
+        this.refundedAmount = (this.refundedAmount != null ? this.refundedAmount : BigDecimal.ZERO).add(safeDelta);
+        this.refundedAt = now;
+        this.refundMethod = refundMethod;
+        if (fullyRefunded) {
+            this.status = SaleOrderStatus.CANCELLED;
+            this.cancelledAt = now;
+            this.cancelReason = reason;
+        }
+    }
+
     public void markExpired() {
         this.status = SaleOrderStatus.EXPIRED;
     }

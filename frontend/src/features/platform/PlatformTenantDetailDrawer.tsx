@@ -87,8 +87,13 @@ export function PlatformTenantDetailDrawer({
     setIsMutating(true);
     try {
       if (confirmAction.type === 'plan') {
-        await reportingApi.updatePlatformShopPlan(detail.shopId, confirmAction.planCode, reason);
+        const updatedShop = await reportingApi.updatePlatformShopPlan(detail.shopId, confirmAction.planCode, reason);
         toast.success(`Đã chuyển ${detail.name} sang gói ${confirmAction.planCode}`);
+        if (updatedShop?.quotaWarnings && updatedShop.quotaWarnings.length > 0) {
+          toast.warning('Shop hiện đang vượt hạn mức gói mới', {
+            description: updatedShop.quotaWarnings.join(' '),
+          });
+        }
       } else if (confirmAction.type === 'extend') {
         await reportingApi.extendPlatformShopSubscription(detail.shopId, {
           addMonths: confirmAction.addMonths,

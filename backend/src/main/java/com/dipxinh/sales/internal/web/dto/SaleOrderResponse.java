@@ -54,6 +54,7 @@ public record SaleOrderResponse(
         String sizeLabel,
         String colorLabel,
         int quantity,
+        int refundedQuantity,
         BigDecimal unitSalePrice,
         BigDecimal lineTotal
     ) {}

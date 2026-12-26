@@ -111,6 +111,13 @@ public class RentalOrderItemEntity {
         this.snapshot = "{}";
     }
 
+    public void swapVariant(UUID newVariantId, String newSku, String newSizeLabel, String newColorLabel) {
+        this.variantId = newVariantId;
+        this.variantSku = newSku;
+        this.sizeLabel = newSizeLabel;
+        this.colorLabel = newColorLabel;
+    }
+
     public UUID getId() { return id; }
     public UUID getShopId() { return shopId; }
     public UUID getOrderId() { return orderId; }

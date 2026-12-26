@@ -260,7 +260,7 @@ class RentalOrderSupport {
         int graceMinutes = shop != null ? shop.lateReturnGraceMinutes() : 60;
         BigDecimal suggestedLateFee = switch (order.getStatus()) {
             case IN_PROGRESS -> calculateSuggestedLateFee(order, items, graceMinutes, now);
-            case COMPLETED -> order.getReturnedAt() != null
+            case SETTLEMENT_PENDING, COMPLETED -> order.getReturnedAt() != null
                 ? calculateSuggestedLateFee(order, items, graceMinutes, order.getReturnedAt())
                 : order.getLateFee();
             default -> BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
@@ -296,7 +296,7 @@ class RentalOrderSupport {
             order.getRentalAmount(), order.getAdvanceRequired(), order.getAdvancePaid(),
             order.getRentalPaid(), order.getDepositRequired(), order.getDepositCollected(),
             order.getLateFee(), suggestedLateFee, order.getDamageFee(), order.getDepositRefunded(),
-            order.getExtraChargeCollected(), order.getSettlementNote(),
+            order.getExtraChargeCollected(), order.getExtraChargeDue(), order.getSettlementNote(),
             order.getCreatedAt(), order.getConfirmedAt(), order.getHandedOverAt(), order.getReturnedAt(),
             order.getSettledAt(), order.getCancelledAt(), order.getCancelReason(), order.getBufferReleasedAt(),
             order.getNoShowNotifiedAt(),

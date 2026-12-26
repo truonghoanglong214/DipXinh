@@ -28,6 +28,7 @@ export interface SaleOrderItemDto {
   sizeLabel?: string | null;
   colorLabel?: string | null;
   quantity: number;
+  refundedQuantity?: number;
   unitSalePrice: number;
   lineTotal: number;
 }

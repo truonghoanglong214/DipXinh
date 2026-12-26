@@ -2,6 +2,7 @@ export type RentalOrderStatus =
   | 'PENDING_PAYMENT'
   | 'CONFIRMED'
   | 'IN_PROGRESS'
+  | 'SETTLEMENT_PENDING'
   | 'COMPLETED'
   | 'CANCELLED'
   | 'EXPIRED';
@@ -100,6 +101,7 @@ export interface RentalOrderDto {
   damageFee: number;
   depositRefunded: number;
   extraChargeCollected: number;
+  extraChargeDue?: number;
   settlementNote?: string | null;
   createdAt: string;
   confirmedAt?: string | null;
@@ -164,6 +166,7 @@ export interface HandoverOrderPayload {
 export interface ReturnAndSettlePayload {
   lateFee?: number;
   damageFee?: number;
+  extraChargePaidNow?: number;
   settlementNote?: string;
   refundMethod?: 'CASH' | 'BANK_TRANSFER';
   extraChargeMethod?: 'CASH' | 'BANK_TRANSFER';

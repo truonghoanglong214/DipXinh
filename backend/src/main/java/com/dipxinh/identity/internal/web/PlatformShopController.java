@@ -161,7 +161,8 @@ public class PlatformShopController {
             item.staffLimit(),
             item.productUsed(),
             item.productLimit(),
-            item.createdAt()
+            item.createdAt(),
+            item.quotaWarnings()
         );
     }
 }

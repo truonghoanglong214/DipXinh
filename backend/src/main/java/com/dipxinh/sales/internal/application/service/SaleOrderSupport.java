@@ -145,7 +145,7 @@ class SaleOrderSupport {
                 .map(i -> new SaleOrderResponse.LineItemResponse(
                     i.getId(), i.getVariantId(), i.getProductId(), i.getProductTitle(),
                     i.getVariantSku(), i.getSizeLabel(), i.getColorLabel(),
-                    i.getQuantity(), i.getUnitSalePrice(), i.getLineTotal()
+                    i.getQuantity(), i.getRefundedQuantity(), i.getUnitSalePrice(), i.getLineTotal()
                 ))
                 .toList()
         );

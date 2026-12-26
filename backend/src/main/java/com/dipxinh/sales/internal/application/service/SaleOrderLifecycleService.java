@@ -263,12 +263,25 @@ public class SaleOrderLifecycleService {
             }
             order.markCancelled(reason, now);
         } else if (order.getStatus() == SaleOrderStatus.PAID || order.getStatus() == SaleOrderStatus.COMPLETED) {
-            tenantGuard.requireRoleAllowingSuspendedSettlement(shopId, actorUserId, ShopRoleCode.MANAGER);
+            ShopRoleCode actorRole = tenantGuard.requireRoleAllowingSuspendedSettlement(shopId, actorUserId, ShopRoleCode.MANAGER);
+            boolean overrideWindow = request != null && Boolean.TRUE.equals(request.overrideReturnWindow());
+            enforceReturnWindow(order, shop.saleReturnWindowDays(), now, overrideWindow, actorRole);
+            boolean restock = request == null || !Boolean.FALSE.equals(request.restock());
             String refundMethod = resolveRefundMethod(request != null ? request.refundMethod() : null, order.getPaymentMethod());
             for (SaleOrderItemEntity item : items) {
-                saleStockApi.restockCancelledSale(shopId, item.getVariantId(), item.getQuantity(), order.getPublicCode(), reason, actorUserId);
+                int remainingQty = item.getQuantity() - item.getRefundedQuantity();
+                if (remainingQty > 0) {
+                    if (restock) {
+                        saleStockApi.restockCancelledSale(shopId, item.getVariantId(), remainingQty, order.getPublicCode(), reason, actorUserId);
+                    }
+                    item.addRefundedQuantity(remainingQty);
+                    itemRepo.save(item);
+                }
             }
-            order.markCancelledWithRefund(reason, order.getPaidAmount(), refundMethod, now);
+            BigDecimal remainingRefundable = order.getPaidAmount()
+                .subtract(order.getRefundedAmount() != null ? order.getRefundedAmount() : BigDecimal.ZERO)
+                .max(BigDecimal.ZERO);
+            order.addPartialRefund(remainingRefundable, refundMethod, reason, now, true);
         } else {
             order.markCancelled(reason, now);
         }
@@ -285,6 +298,108 @@ public class SaleOrderLifecycleService {
             );
         }
         return response;
+    }
+
+    @Transactional
+    public SaleOrderResponse refundItems(UUID shopId, UUID orderId, UUID actorUserId, PartialSaleRefundRequest request) {
+        ShopRoleCode actorRole = tenantGuard.requireRoleAllowingSuspendedSettlement(shopId, actorUserId, ShopRoleCode.MANAGER);
+        ShopDirectory.ShopOperationalInfo shop = support.loadShopOperationalInfo(shopId);
+        SaleOrderEntity order = orderRepo.findForUpdateByShopIdAndId(shopId, orderId)
+            .orElseThrow(() -> new ResourceNotFoundException("SALE_ORDER_NOT_FOUND", "Không tìm thấy đơn mua hàng"));
+
+        if (order.getStatus() != SaleOrderStatus.PAID && order.getStatus() != SaleOrderStatus.COMPLETED) {
+            throw new BusinessRuleException("INVALID_ORDER_STATE", "Chỉ hỗ trợ hoàn trả một phần cho đơn đã thanh toán hoặc đã giao.");
+        }
+
+        Instant now = Instant.now(clock);
+        boolean overrideWindow = Boolean.TRUE.equals(request.overrideReturnWindow());
+        enforceReturnWindow(order, shop.saleReturnWindowDays(), now, overrideWindow, actorRole);
+
+        String reason = SaleOrderSupport.trimOrNull(request.reason()) != null
+            ? SaleOrderSupport.trimOrNull(request.reason()) : "Hoàn trả một phần đơn bán";
+        String refundMethod = resolveRefundMethod(request.refundMethod(), order.getPaymentMethod());
+
+        List<SaleOrderItemEntity> allItems = itemRepo.findAllByShopIdAndOrderId(shopId, orderId);
+        Map<UUID, SaleOrderItemEntity> byId = new LinkedHashMap<>();
+        for (SaleOrderItemEntity item : allItems) {
+            byId.put(item.getId(), item);
+        }
+
+        BigDecimal refundDelta = BigDecimal.ZERO;
+        List<PartialSaleRefundRequest.RefundLine> sortedLines = request.items().stream()
+            .sorted(Comparator.comparing(l -> {
+                SaleOrderItemEntity target = byId.get(l.orderItemId());
+                return target != null ? target.getVariantId() : l.orderItemId();
+            }))
+            .toList();
+
+        for (PartialSaleRefundRequest.RefundLine line : sortedLines) {
+            SaleOrderItemEntity item = byId.get(line.orderItemId());
+            if (item == null) {
+                throw new ResourceNotFoundException("SALE_ORDER_ITEM_NOT_FOUND", "Không tìm thấy dòng sản phẩm trong đơn bán.");
+            }
+            int remaining = item.getQuantity() - item.getRefundedQuantity();
+            if (line.quantity() <= 0 || line.quantity() > remaining) {
+                throw new BusinessRuleException(
+                    "INVALID_REFUND_QUANTITY",
+                    "Số lượng hoàn cho sản phẩm " + item.getProductTitle() + " vượt quá số lượng còn lại (" + remaining + ")."
+                );
+            }
+            boolean restock = !Boolean.FALSE.equals(line.restock());
+            if (restock) {
+                saleStockApi.restockCancelledSale(shopId, item.getVariantId(), line.quantity(), order.getPublicCode(), reason, actorUserId);
+            }
+            item.addRefundedQuantity(line.quantity());
+            itemRepo.save(item);
+            refundDelta = refundDelta.add(item.getUnitSalePrice().multiply(BigDecimal.valueOf(line.quantity())));
+        }
+
+        boolean allItemsRefunded = allItems.stream().allMatch(i -> i.getRefundedQuantity() >= i.getQuantity());
+        if (allItemsRefunded && Boolean.TRUE.equals(request.refundShipping()) && order.getShippingFee() != null) {
+            refundDelta = refundDelta.add(order.getShippingFee());
+        }
+
+        BigDecimal maxRefundable = order.getPaidAmount()
+            .subtract(order.getRefundedAmount() != null ? order.getRefundedAmount() : BigDecimal.ZERO)
+            .max(BigDecimal.ZERO);
+        if (refundDelta.compareTo(maxRefundable) > 0) {
+            refundDelta = maxRefundable;
+        }
+
+        order.addPartialRefund(refundDelta, refundMethod, reason, now, allItemsRefunded);
+        SaleOrderEntity saved = orderRepo.save(order);
+        SaleOrderResponse response = support.loadSingleResponse(saved, shop);
+        if (response.customer() != null) {
+            support.enqueueCustomerEmail(
+                shopId, "SALE_PARTIAL_REFUND", saved.getId(), response.customer().email(), response.customer().name(),
+                "[" + shop.name() + "] Xác nhận hoàn trả đơn mua #" + saved.getPublicCode(),
+                "Đơn mua #" + saved.getPublicCode() + " đã được hoàn tiền " + refundDelta.toPlainString()
+                    + " đ (" + refundMethod + "). Lý do: " + reason + "."
+            );
+        }
+        return response;
+    }
+
+    private void enforceReturnWindow(
+        SaleOrderEntity order, int windowDays, Instant now, boolean overrideWindow, ShopRoleCode actorRole
+    ) {
+        if (windowDays <= 0) {
+            return;
+        }
+        Instant anchor = order.getCompletedAt() != null ? order.getCompletedAt() : order.getPaidAt();
+        if (anchor == null) {
+            return;
+        }
+        Instant deadline = anchor.plus(windowDays, ChronoUnit.DAYS);
+        if (now.isAfter(deadline)) {
+            if (overrideWindow && actorRole.hasAtLeast(ShopRoleCode.OWNER)) {
+                return;
+            }
+            throw new BusinessRuleException(
+                "RETURN_WINDOW_EXPIRED",
+                "Đơn mua đã quá thời hạn đổi trả " + windowDays + " ngày. Chỉ Chủ cửa hàng (OWNER) mới được ghi đè hoàn trả."
+            );
+        }
     }
 
     private SaleOrderResponse reportTransferCore(

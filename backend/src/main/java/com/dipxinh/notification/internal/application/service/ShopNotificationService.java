@@ -1,6 +1,7 @@
 package com.dipxinh.notification.internal.application.service;
 
 import com.dipxinh.identity.api.ShopDirectory;
+import com.dipxinh.identity.api.ShopPlanQuotaExceededEvent;
 import com.dipxinh.identity.api.ShopRoleCode;
 import com.dipxinh.identity.api.TenantGuard;
 import com.dipxinh.notification.api.ShopNotificationApi;
@@ -145,6 +146,24 @@ public class ShopNotificationService implements ShopNotificationApi {
         } catch (Exception ex) {
             return "{}";
         }
+    }
+
+    @EventListener
+    @Transactional(propagation = Propagation.REQUIRED)
+    public void onPlanQuotaExceeded(ShopPlanQuotaExceededEvent event) {
+        if (event == null || event.shopId() == null || event.warnings() == null || event.warnings().isEmpty()) {
+            return;
+        }
+        notifyShopStaff(
+            event.shopId(),
+            "PLAN_QUOTA_EXCEEDED",
+            event.shopId(),
+            Map.of(
+                "title", "Cảnh báo vượt hạn mức gói " + event.planCode(),
+                "message", String.join(" ", event.warnings()) + " Các dữ liệu hiện có vẫn giữ nguyên nhưng bạn sẽ không thể tạo thêm cho đến khi giảm số lượng hoặc nâng gói.",
+                "planCode", event.planCode()
+            )
+        );
     }
 
     private Map<String, Object> deserializePayload(String json) {

@@ -104,6 +104,27 @@ public class ShopRentalOrderController {
         return ResponseEntity.ok(lifecycleService.returnAndSettleOrder(shopId, orderId, principal.userId(), request, idempotencyKey));
     }
 
+    @PostMapping("/rental-orders/{orderId}/collect-debt")
+    public ResponseEntity<RentalOrderResponse> collectDebt(
+        @PathVariable UUID shopId,
+        @PathVariable UUID orderId,
+        @AuthenticationPrincipal AuthenticatedUser principal,
+        @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+        @Valid @RequestBody CollectDebtRequest request
+    ) {
+        return ResponseEntity.ok(lifecycleService.collectDebt(shopId, orderId, principal.userId(), request, idempotencyKey));
+    }
+
+    @PostMapping("/rental-orders/{orderId}/swap-variant")
+    public ResponseEntity<RentalOrderResponse> swapVariant(
+        @PathVariable UUID shopId,
+        @PathVariable UUID orderId,
+        @AuthenticationPrincipal AuthenticatedUser principal,
+        @Valid @RequestBody SwapRentalVariantRequest request
+    ) {
+        return ResponseEntity.ok(lifecycleService.swapVariant(shopId, orderId, principal.userId(), request));
+    }
+
     @PostMapping("/rental-orders/{orderId}/release-buffer-early")
     public ResponseEntity<RentalOrderResponse> releaseBufferEarly(
         @PathVariable UUID shopId,

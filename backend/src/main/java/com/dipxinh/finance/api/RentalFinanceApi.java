@@ -53,7 +53,7 @@ public interface RentalFinanceApi {
         );
     }
 
-    void recordReturnSettlement(
+    default void recordReturnSettlement(
         UUID shopId,
         UUID orderId,
         BigDecimal lateFee,
@@ -64,6 +64,36 @@ public interface RentalFinanceApi {
         String extraChargeMethod,
         UUID verifiedByUserId,
         String idempotencyKey
+    ) {
+        recordReturnSettlement(
+            shopId, orderId, lateFee, damageFee, depositRefunded,
+            extraChargeCollected, refundMethod, extraChargeMethod,
+            verifiedByUserId, idempotencyKey, true
+        );
+    }
+
+    void recordReturnSettlement(
+        UUID shopId,
+        UUID orderId,
+        BigDecimal lateFee,
+        BigDecimal damageFee,
+        BigDecimal depositRefunded,
+        BigDecimal extraChargeCollected,
+        String refundMethod,
+        String extraChargeMethod,
+        UUID verifiedByUserId,
+        String idempotencyKey,
+        boolean closeDepositAccount
+    );
+
+    void recordDebtCollection(
+        UUID shopId,
+        UUID orderId,
+        BigDecimal amount,
+        String method,
+        UUID verifiedByUserId,
+        String idempotencyKey,
+        boolean closeDepositAccount
     );
 
     void recordAdvanceRefund(

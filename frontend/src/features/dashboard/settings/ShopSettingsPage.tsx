@@ -72,6 +72,7 @@ export const ShopSettingsPage: React.FC = () => {
   const [verificationHoldHours, setVerificationHoldHours] = useState(12);
   const [codConfirmationHours, setCodConfirmationHours] = useState(24);
   const [pickupNoShowHours, setPickupNoShowHours] = useState(6);
+  const [saleReturnWindowDays, setSaleReturnWindowDays] = useState(7);
   const [fittingSlotMinutes, setFittingSlotMinutes] = useState(30);
   const [fittingCapacity, setFittingCapacity] = useState(2);
   const [fittingBufferMinutes, setFittingBufferMinutes] = useState(0);
@@ -120,6 +121,7 @@ export const ShopSettingsPage: React.FC = () => {
         setVerificationHoldHours(settings.verificationHoldHours ?? 12);
         setCodConfirmationHours(settings.codConfirmationHours ?? 24);
         setPickupNoShowHours(settings.pickupNoShowHours ?? 6);
+        setSaleReturnWindowDays(settings.saleReturnWindowDays ?? 7);
         setFittingSlotMinutes(fitting.slotMinutes ?? 30);
         setFittingCapacity(fitting.capacity ?? 2);
         setFittingBufferMinutes(fitting.bufferMinutes ?? 0);
@@ -180,6 +182,7 @@ export const ShopSettingsPage: React.FC = () => {
           verificationHoldHours,
           codConfirmationHours,
           pickupNoShowHours,
+          saleReturnWindowDays,
           shippingFee,
           freeShippingThreshold: freeShippingThreshold > 0 ? freeShippingThreshold : null,
           aiStylistEnabled,
@@ -700,6 +703,18 @@ export const ShopSettingsPage: React.FC = () => {
                 max={72}
                 value={pickupNoShowHours}
                 onChange={(e) => setPickupNoShowHours(Math.min(72, Math.max(1, Number(e.target.value) || 6)))}
+              />
+            </FormField>
+            <FormField
+              label="Thời hạn đổi trả đơn bán (ngày)"
+              helperText="Mặc định 7 ngày từ lúc thanh toán/giao hàng (0 = không giới hạn)."
+            >
+              <Input
+                type="number"
+                min={0}
+                max={90}
+                value={saleReturnWindowDays}
+                onChange={(e) => setSaleReturnWindowDays(Math.min(90, Math.max(0, Number(e.target.value) || 0)))}
               />
             </FormField>
             <FormField

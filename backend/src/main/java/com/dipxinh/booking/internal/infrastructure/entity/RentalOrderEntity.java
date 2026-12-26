@@ -134,6 +134,9 @@ public class RentalOrderEntity {
     @Column(name = "extra_charge_collected", nullable = false, precision = 14, scale = 2)
     private BigDecimal extraChargeCollected = BigDecimal.ZERO;
 
+    @Column(name = "extra_charge_due", nullable = false, precision = 14, scale = 2)
+    private BigDecimal extraChargeDue = BigDecimal.ZERO;
+
     @Column(name = "settlement_note", columnDefinition = "text")
     private String settlementNote;
 
@@ -260,25 +263,48 @@ public class RentalOrderEntity {
         BigDecimal damageFee,
         BigDecimal depositRefunded,
         BigDecimal extraChargeCollected,
+        BigDecimal extraChargeDue,
         String settlementNote,
         String accessoriesChecklistJson,
         UUID actorUserId,
         Instant returnedAt,
         Instant blockEndAt
     ) {
-        this.status = RentalOrderStatus.COMPLETED;
+        BigDecimal safeDue = extraChargeDue != null ? extraChargeDue : BigDecimal.ZERO;
+        this.status = safeDue.compareTo(BigDecimal.ZERO) > 0
+            ? RentalOrderStatus.SETTLEMENT_PENDING
+            : RentalOrderStatus.COMPLETED;
         this.lateFee = lateFee;
         this.damageFee = damageFee;
         this.depositRefunded = depositRefunded;
         this.extraChargeCollected = extraChargeCollected;
+        this.extraChargeDue = safeDue;
         this.settlementNote = settlementNote;
         if (accessoriesChecklistJson != null && !accessoriesChecklistJson.isBlank()) {
             this.accessoriesChecklist = accessoriesChecklistJson;
         }
         this.returnedAt = returnedAt;
-        this.settledAt = returnedAt;
+        if (safeDue.compareTo(BigDecimal.ZERO) == 0) {
+            this.settledAt = returnedAt;
+        }
         this.settledBy = actorUserId;
         this.blockEndAt = blockEndAt;
+    }
+
+    public void collectDebt(BigDecimal paidAmount, String note, UUID actorUserId, Instant now) {
+        this.extraChargeCollected = this.extraChargeCollected.add(paidAmount);
+        this.extraChargeDue = this.extraChargeDue.subtract(paidAmount).max(BigDecimal.ZERO);
+        if (note != null && !note.isBlank()) {
+            String trimmed = note.trim();
+            this.settlementNote = (this.settlementNote != null && !this.settlementNote.isBlank())
+                ? this.settlementNote + " | Thu nợ: " + trimmed
+                : "Thu nợ: " + trimmed;
+        }
+        if (this.extraChargeDue.compareTo(BigDecimal.ZERO) == 0) {
+            this.status = RentalOrderStatus.COMPLETED;
+            this.settledAt = now;
+            this.settledBy = actorUserId;
+        }
     }
 
     public void releaseBufferEarly(Instant now) {
@@ -333,6 +359,7 @@ public class RentalOrderEntity {
     public BigDecimal getDamageFee() { return damageFee; }
     public BigDecimal getDepositRefunded() { return depositRefunded; }
     public BigDecimal getExtraChargeCollected() { return extraChargeCollected; }
+    public BigDecimal getExtraChargeDue() { return extraChargeDue; }
     public String getSettlementNote() { return settlementNote; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getConfirmedAt() { return confirmedAt; }

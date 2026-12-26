@@ -13,6 +13,9 @@ public record ReturnAndSettleRequest(
     @DecimalMin(value = "0.0", message = "Phí đền bù hư hỏng không được âm")
     BigDecimal damageFee,
 
+    @DecimalMin(value = "0.0", message = "Số tiền bồi thường thu ngay không được âm")
+    BigDecimal extraChargePaidNow,
+
     String settlementNote,
     String refundMethod,
     String extraChargeMethod,
