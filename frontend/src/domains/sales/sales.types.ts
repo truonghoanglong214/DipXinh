@@ -59,6 +59,7 @@ export interface SaleOrderDto {
   holdExpiresAt?: string | null;
   transferReportedAt?: string | null;
   transferProofRef?: string | null;
+  codConfirmedAt?: string | null;
   paidAt?: string | null;
   completedAt?: string | null;
   cancelledAt?: string | null;

@@ -69,6 +69,8 @@ export const ShopSettingsPage: React.FC = () => {
 
   const [bufferHours, setBufferHours] = useState(24);
   const [graceMinutes, setGraceMinutes] = useState(60);
+  const [verificationHoldHours, setVerificationHoldHours] = useState(12);
+  const [codConfirmationHours, setCodConfirmationHours] = useState(24);
   const [fittingSlotMinutes, setFittingSlotMinutes] = useState(30);
   const [fittingCapacity, setFittingCapacity] = useState(2);
   const [fittingBufferMinutes, setFittingBufferMinutes] = useState(0);
@@ -114,6 +116,8 @@ export const ShopSettingsPage: React.FC = () => {
 
         setBufferHours(settings.postReturnBufferHours ?? 24);
         setGraceMinutes(settings.lateReturnGraceMinutes ?? 60);
+        setVerificationHoldHours(settings.verificationHoldHours ?? 12);
+        setCodConfirmationHours(settings.codConfirmationHours ?? 24);
         setFittingSlotMinutes(fitting.slotMinutes ?? 30);
         setFittingCapacity(fitting.capacity ?? 2);
         setFittingBufferMinutes(fitting.bufferMinutes ?? 0);
@@ -171,6 +175,8 @@ export const ShopSettingsPage: React.FC = () => {
           }),
           postReturnBufferHours: bufferHours,
           lateReturnGraceMinutes: graceMinutes,
+          verificationHoldHours,
+          codConfirmationHours,
           shippingFee,
           freeShippingThreshold: freeShippingThreshold > 0 ? freeShippingThreshold : null,
           aiStylistEnabled,
@@ -655,6 +661,30 @@ export const ShopSettingsPage: React.FC = () => {
                 max={720}
                 value={graceMinutes}
                 onChange={(e) => setGraceMinutes(Math.max(0, Number(e.target.value) || 0))}
+              />
+            </FormField>
+            <FormField
+              label="Hạn duyệt chứng từ chuyển khoản (giờ)"
+              helperText="Mặc định 12 giờ. Quá hạn tự nhả kho để tránh khóa đồ ảo."
+            >
+              <Input
+                type="number"
+                min={1}
+                max={72}
+                value={verificationHoldHours}
+                onChange={(e) => setVerificationHoldHours(Math.min(72, Math.max(1, Number(e.target.value) || 12)))}
+              />
+            </FormField>
+            <FormField
+              label="Hạn xác nhận đơn COD (giờ)"
+              helperText="Mặc định 24 giờ. Đơn COD chưa xác nhận quá hạn sẽ tự trả kho."
+            >
+              <Input
+                type="number"
+                min={1}
+                max={168}
+                value={codConfirmationHours}
+                onChange={(e) => setCodConfirmationHours(Math.min(168, Math.max(1, Number(e.target.value) || 24)))}
               />
             </FormField>
             <FormField
