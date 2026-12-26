@@ -28,6 +28,7 @@ public interface ShopDirectory {
         int verificationHoldHours,
         int codConfirmationHours,
         int pickupNoShowHours,
+        int saleReturnWindowDays,
         BigDecimal shippingFee,
         BigDecimal freeShippingThreshold,
         String bankAccountInfo,
@@ -57,7 +58,7 @@ public interface ShopDirectory {
         ) {
             this(
                 id, slug, name, storeEnabled, postReturnBufferHours, lateReturnGraceMinutes,
-                12, 24, 6, shippingFee, freeShippingThreshold, bankAccountInfo, businessHours,
+                12, 24, 6, 7, shippingFee, freeShippingThreshold, bankAccountInfo, businessHours,
                 timeZone, storefrontTheme, aiStylistEnabled, aiStylistPersona, aiMonthlyTurnLimit
             );
         }

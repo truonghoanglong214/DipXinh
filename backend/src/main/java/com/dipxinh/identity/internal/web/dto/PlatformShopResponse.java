@@ -3,6 +3,7 @@ package com.dipxinh.identity.internal.web.dto;
 import com.dipxinh.identity.internal.domain.ShopStatus;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 public record PlatformShopResponse(
@@ -20,5 +21,6 @@ public record PlatformShopResponse(
     int staffLimit,
     long productUsed,
     int productLimit,
-    Instant createdAt
+    Instant createdAt,
+    List<String> quotaWarnings
 ) {}

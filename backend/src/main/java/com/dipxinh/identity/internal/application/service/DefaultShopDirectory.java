@@ -104,6 +104,7 @@ public class DefaultShopDirectory implements ShopDirectory {
             settings.verificationHoldHours(),
             settings.codConfirmationHours(),
             settings.pickupNoShowHours(),
+            settings.saleReturnWindowDays(),
             settings.shippingFee(),
             settings.freeShippingThreshold(),
             settings.bankAccountInfo(),

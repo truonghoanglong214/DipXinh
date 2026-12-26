@@ -14,6 +14,7 @@ public record UpdateShopSettingsRequest(
     Integer verificationHoldHours,
     Integer codConfirmationHours,
     Integer pickupNoShowHours,
+    Integer saleReturnWindowDays,
     BigDecimal shippingFee,
     BigDecimal freeShippingThreshold,
     Boolean aiStylistEnabled,

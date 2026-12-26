@@ -1,5 +1,6 @@
 package com.dipxinh.identity.internal.application.service;
 
+import com.dipxinh.identity.api.ShopPlanQuotaExceededEvent;
 import com.dipxinh.identity.api.TenantGuard;
 import com.dipxinh.identity.internal.application.port.out.AppUserRepository;
 import com.dipxinh.identity.internal.application.port.out.ShopProvisioningPort;
@@ -9,6 +10,7 @@ import com.dipxinh.identity.internal.domain.Shop;
 import com.dipxinh.identity.internal.domain.ShopStatus;
 import com.dipxinh.shared.exception.BusinessRuleException;
 import com.dipxinh.shared.exception.ResourceNotFoundException;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -16,6 +18,7 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -38,13 +41,15 @@ public class PlatformShopService {
         int staffLimit,
         long productUsed,
         int productLimit,
-        Instant createdAt
+        Instant createdAt,
+        List<String> quotaWarnings
     ) {}
 
     private final TenantGuard tenantGuard;
     private final ShopRepository shopRepository;
     private final AppUserRepository appUserRepository;
     private final ShopProvisioningPort shopProvisioningPort;
+    private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
 
     public PlatformShopService(
@@ -52,12 +57,14 @@ public class PlatformShopService {
         ShopRepository shopRepository,
         AppUserRepository appUserRepository,
         ShopProvisioningPort shopProvisioningPort,
+        ApplicationEventPublisher eventPublisher,
         Clock clock
     ) {
         this.tenantGuard = tenantGuard;
         this.shopRepository = shopRepository;
         this.appUserRepository = appUserRepository;
         this.shopProvisioningPort = shopProvisioningPort;
+        this.eventPublisher = eventPublisher;
         this.clock = clock;
     }
 
@@ -279,6 +286,9 @@ public class PlatformShopService {
 
         shopProvisioningPort.updateShopPlan(shopId, targetPlan.id(), targetPlan.code(), Instant.now(clock));
 
+        PlatformShopSummary summary = toSummary(shop);
+        List<String> warnings = summary.quotaWarnings();
+
         shopProvisioningPort.recordAuditLog(
             shopId,
             actorUserId,
@@ -286,15 +296,35 @@ public class PlatformShopService {
             "SHOP",
             shopId,
             Map.of("planCode", oldPlanCode),
-            Map.of("planCode", targetPlan.code(), "reason", reason == null ? "" : reason.trim())
+            Map.of(
+                "planCode", targetPlan.code(),
+                "reason", reason == null ? "" : reason.trim(),
+                "quotaWarnings", String.join(" | ", warnings)
+            )
         );
 
-        return toSummary(shop);
+        if (!warnings.isEmpty()) {
+            eventPublisher.publishEvent(new ShopPlanQuotaExceededEvent(shopId, targetPlan.code(), warnings));
+        }
+
+        return summary;
     }
 
     private PlatformShopSummary toSummary(Shop shop) {
         AppUser owner = appUserRepository.findById(shop.ownerUserId()).orElse(null);
         var quotaOpt = shopProvisioningPort.findShopQuota(shop.id());
+        long staffUsed = quotaOpt.map(ShopProvisioningPort.ShopQuotaInfo::staffUsed).orElse(0L);
+        int staffLimit = quotaOpt.map(ShopProvisioningPort.ShopQuotaInfo::staffLimit).orElse(0);
+        long productUsed = quotaOpt.map(ShopProvisioningPort.ShopQuotaInfo::productUsed).orElse(0L);
+        int productLimit = quotaOpt.map(ShopProvisioningPort.ShopQuotaInfo::productLimit).orElse(0);
+
+        List<String> warnings = new ArrayList<>();
+        if (staffLimit > 0 && staffUsed > staffLimit) {
+            warnings.add("Số nhân sự hiện tại (" + staffUsed + ") vượt hạn mức gói mới (" + staffLimit + ").");
+        }
+        if (productLimit > 0 && productUsed > productLimit) {
+            warnings.add("Số sản phẩm hiện tại (" + productUsed + ") vượt hạn mức gói mới (" + productLimit + ").");
+        }
 
         return new PlatformShopSummary(
             shop.id(),
@@ -307,11 +337,12 @@ public class PlatformShopService {
             quotaOpt.map(ShopProvisioningPort.ShopQuotaInfo::planCode).orElse("TRIAL"),
             quotaOpt.map(ShopProvisioningPort.ShopQuotaInfo::status).orElse("TRIALING"),
             quotaOpt.map(ShopProvisioningPort.ShopQuotaInfo::endsAt).orElse(null),
-            quotaOpt.map(ShopProvisioningPort.ShopQuotaInfo::staffUsed).orElse(0L),
-            quotaOpt.map(ShopProvisioningPort.ShopQuotaInfo::staffLimit).orElse(0),
-            quotaOpt.map(ShopProvisioningPort.ShopQuotaInfo::productUsed).orElse(0L),
-            quotaOpt.map(ShopProvisioningPort.ShopQuotaInfo::productLimit).orElse(0),
-            shop.createdAt()
+            staffUsed,
+            staffLimit,
+            productUsed,
+            productLimit,
+            shop.createdAt(),
+            List.copyOf(warnings)
         );
     }
 }
