@@ -11,6 +11,8 @@ public interface ChatConversationRepository {
 
     Optional<ChatConversation> findByShopIdAndId(UUID shopId, UUID conversationId);
 
+    Optional<ChatConversation> findForUpdateByShopIdAndId(UUID shopId, UUID conversationId);
+
     Optional<ChatConversation> findLatestOpenByShopIdAndCustomerUserId(UUID shopId, UUID customerUserId);
 
     List<ChatConversation> findAllByShopId(UUID shopId, String filter);

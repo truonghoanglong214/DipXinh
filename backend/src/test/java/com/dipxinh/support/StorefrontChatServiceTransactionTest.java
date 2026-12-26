@@ -111,6 +111,7 @@ class StorefrontChatServiceTransactionTest {
         );
 
         when(shopDirectory.findActiveStorefrontOperationalBySlug("aurora")).thenReturn(Optional.of(shop));
+        when(conversationRepo.findForUpdateByShopIdAndId(shopId, convId)).thenReturn(Optional.of(conv));
         when(conversationRepo.findByShopIdAndId(shopId, convId)).thenReturn(Optional.of(conv));
         when(conversationRepo.save(any(ChatConversation.class))).thenAnswer(inv -> inv.getArgument(0));
         when(messageRepo.save(any(ChatMessage.class))).thenAnswer(inv -> inv.getArgument(0));
@@ -128,7 +129,7 @@ class StorefrontChatServiceTransactionTest {
             Clock.fixed(now, ZoneOffset.UTC)
         );
 
-        service.sendCustomerMessage("aurora", convId, customerUserId, null, "Còn áo dài không?", List.of());
+        service.sendCustomerMessage("aurora", convId, customerUserId, null, "Còn áo dài không?", List.of(), "127.0.0.1");
 
         assertFalse(aiSawActiveTx.get(), "AI Stylist MUST be called outside any active DB transaction");
         assertFalse(ssePublishedDuringTx.get(), "SSE events MUST only fire after transaction commit");

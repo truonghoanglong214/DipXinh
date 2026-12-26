@@ -70,7 +70,8 @@ public class StorefrontChatController {
         @PathVariable UUID conversationId,
         @AuthenticationPrincipal AuthenticatedUser principal,
         @RequestHeader(value = HEADER_VISITOR_TOKEN, required = false) String visitorToken,
-        @RequestBody SendChatMessageRequest request
+        @RequestBody SendChatMessageRequest request,
+        HttpServletRequest httpRequest
     ) {
         var saved = chatService.sendCustomerMessage(
             slug,
@@ -78,7 +79,8 @@ public class StorefrontChatController {
             principal != null ? principal.userId() : null,
             visitorToken,
             request != null ? request.body() : null,
-            request != null ? request.attachments() : List.of()
+            request != null ? request.attachments() : List.of(),
+            resolveClientIp(httpRequest)
         );
         return ResponseEntity.status(HttpStatus.CREATED).body(ChatMessageResponse.fromDomain(saved));
     }

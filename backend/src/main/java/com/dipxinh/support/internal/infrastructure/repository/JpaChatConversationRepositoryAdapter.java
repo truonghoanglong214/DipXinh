@@ -25,7 +25,7 @@ public class JpaChatConversationRepositoryAdapter implements ChatConversationRep
         return toDomain(repo.save(new ChatConversationEntity(
             c.id(), c.shopId(), c.customerUserId(), c.customerProfileId(),
             c.visitorTokenHash(), c.guestName(), c.guestPhone(), c.status(),
-            c.aiMode(), c.aiSummary(), c.aiTurnsUsed(), c.lastMessagePreview(),
+            c.aiMode(), c.aiSummary(), c.aiTurnsUsed(), c.aiInflightUntil(), c.lastMessagePreview(),
             c.lastMessageAt(), c.unreadForShop(), c.unreadForCustomer(),
             c.createdAt(), c.updatedAt()
         )));
@@ -34,6 +34,11 @@ public class JpaChatConversationRepositoryAdapter implements ChatConversationRep
     @Override
     public Optional<ChatConversation> findByShopIdAndId(UUID shopId, UUID conversationId) {
         return repo.findByShopIdAndId(shopId, conversationId).map(this::toDomain);
+    }
+
+    @Override
+    public Optional<ChatConversation> findForUpdateByShopIdAndId(UUID shopId, UUID conversationId) {
+        return repo.findForUpdateByShopIdAndId(shopId, conversationId).map(this::toDomain);
     }
 
     @Override
@@ -67,7 +72,7 @@ public class JpaChatConversationRepositoryAdapter implements ChatConversationRep
         return new ChatConversation(
             e.getId(), e.getShopId(), e.getCustomerUserId(), e.getCustomerProfileId(),
             e.getVisitorTokenHash(), e.getGuestName(), e.getGuestPhone(), e.getStatus(),
-            e.getAiMode(), e.getAiSummary(), e.getAiTurnsUsed(), e.getLastMessagePreview(),
+            e.getAiMode(), e.getAiSummary(), e.getAiTurnsUsed(), e.getAiInflightUntil(), e.getLastMessagePreview(),
             e.getLastMessageAt(), e.getUnreadForShop(), e.getUnreadForCustomer(),
             e.getCreatedAt(), e.getUpdatedAt()
         );

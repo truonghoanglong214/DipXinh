@@ -23,8 +23,14 @@ public final class SlidingWindowIpRateLimiter {
     }
 
     public void enforce(String clientIp, Instant now, String errorCode, String message) {
-        if (clientIp == null || clientIp.isBlank()) {
-            return;
+        if (!tryAcquire(clientIp, now)) {
+            throw new TooManyRequestsException(errorCode, message);
+        }
+    }
+
+    public boolean tryAcquire(String key, Instant now) {
+        if (key == null || key.isBlank()) {
+            return true;
         }
         Instant cutoff = now.minus(window);
         if (buckets.size() > 1000) {
@@ -37,15 +43,16 @@ public final class SlidingWindowIpRateLimiter {
                 }
             });
         }
-        Deque<Instant> timestamps = buckets.computeIfAbsent(clientIp.trim(), k -> new ArrayDeque<>());
+        Deque<Instant> timestamps = buckets.computeIfAbsent(key.trim(), k -> new ArrayDeque<>());
         synchronized (timestamps) {
             while (!timestamps.isEmpty() && timestamps.peekFirst().isBefore(cutoff)) {
                 timestamps.pollFirst();
             }
             if (timestamps.size() >= maxRequests) {
-                throw new TooManyRequestsException(errorCode, message);
+                return false;
             }
             timestamps.addLast(now);
+            return true;
         }
     }
 }
