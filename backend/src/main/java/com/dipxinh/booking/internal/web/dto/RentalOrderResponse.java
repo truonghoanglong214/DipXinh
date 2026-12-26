@@ -39,6 +39,7 @@ public record RentalOrderResponse(
     BigDecimal damageFee,
     BigDecimal depositRefunded,
     BigDecimal extraChargeCollected,
+    BigDecimal extraChargeDue,
     String settlementNote,
     Instant createdAt,
     Instant confirmedAt,

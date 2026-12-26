@@ -20,7 +20,11 @@ public final class RentalPricingAndSettlementPolicy {
     public static final BigDecimal ADVANCE_RATE = new BigDecimal("0.30");
     private static final String CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
-    public record SettlementResult(BigDecimal depositRefunded, BigDecimal extraChargeCollected) {}
+    public record SettlementResult(
+        BigDecimal depositRefunded,
+        BigDecimal extraChargeCollected,
+        BigDecimal extraChargeDue
+    ) {}
 
     private RentalPricingAndSettlementPolicy() {}
 
@@ -60,22 +64,40 @@ public final class RentalPricingAndSettlementPolicy {
     }
 
     /**
-     * One-step deposit settlement:
-     * refund = max(0, depositCollected - (lateFee + damageFee))
-     * extraCharge = max(0, (lateFee + damageFee) - depositCollected)
+     * One-step deposit settlement (defaults to collecting 100% of any extra penalty immediately).
      */
     public static SettlementResult calculateSettlement(
         BigDecimal depositCollected,
         BigDecimal lateFee,
         BigDecimal damageFee
     ) {
+        return calculateSettlement(depositCollected, lateFee, damageFee, null);
+    }
+
+    /**
+     * Deposit settlement supporting partial immediate collection of penalties exceeding deposit.
+     * Any unpaid balance is recorded as extraChargeDue (SETTLEMENT_PENDING).
+     */
+    public static SettlementResult calculateSettlement(
+        BigDecimal depositCollected,
+        BigDecimal lateFee,
+        BigDecimal damageFee,
+        BigDecimal extraChargePaidNow
+    ) {
         BigDecimal deposit = Objects.requireNonNullElse(depositCollected, BigDecimal.ZERO);
         BigDecimal late = Objects.requireNonNullElse(lateFee, BigDecimal.ZERO);
         BigDecimal damage = Objects.requireNonNullElse(damageFee, BigDecimal.ZERO);
         BigDecimal totalPenalty = late.add(damage);
         BigDecimal refunded = deposit.subtract(totalPenalty).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
-        BigDecimal extraCharge = totalPenalty.subtract(deposit).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
-        return new SettlementResult(refunded, extraCharge);
+        BigDecimal totalExtraRequired = totalPenalty.subtract(deposit).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal collected = extraChargePaidNow != null
+            ? extraChargePaidNow.setScale(2, RoundingMode.HALF_UP)
+            : totalExtraRequired;
+        if (collected.compareTo(BigDecimal.ZERO) < 0 || collected.compareTo(totalExtraRequired) > 0) {
+            throw new IllegalArgumentException("extraChargePaidNow must be between 0 and " + totalExtraRequired.toPlainString());
+        }
+        BigDecimal due = totalExtraRequired.subtract(collected).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
+        return new SettlementResult(refunded, collected, due);
     }
 
     /**
