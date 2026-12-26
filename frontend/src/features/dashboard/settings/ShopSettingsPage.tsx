@@ -71,6 +71,7 @@ export const ShopSettingsPage: React.FC = () => {
   const [graceMinutes, setGraceMinutes] = useState(60);
   const [verificationHoldHours, setVerificationHoldHours] = useState(12);
   const [codConfirmationHours, setCodConfirmationHours] = useState(24);
+  const [pickupNoShowHours, setPickupNoShowHours] = useState(6);
   const [fittingSlotMinutes, setFittingSlotMinutes] = useState(30);
   const [fittingCapacity, setFittingCapacity] = useState(2);
   const [fittingBufferMinutes, setFittingBufferMinutes] = useState(0);
@@ -118,6 +119,7 @@ export const ShopSettingsPage: React.FC = () => {
         setGraceMinutes(settings.lateReturnGraceMinutes ?? 60);
         setVerificationHoldHours(settings.verificationHoldHours ?? 12);
         setCodConfirmationHours(settings.codConfirmationHours ?? 24);
+        setPickupNoShowHours(settings.pickupNoShowHours ?? 6);
         setFittingSlotMinutes(fitting.slotMinutes ?? 30);
         setFittingCapacity(fitting.capacity ?? 2);
         setFittingBufferMinutes(fitting.bufferMinutes ?? 0);
@@ -177,6 +179,7 @@ export const ShopSettingsPage: React.FC = () => {
           lateReturnGraceMinutes: graceMinutes,
           verificationHoldHours,
           codConfirmationHours,
+          pickupNoShowHours,
           shippingFee,
           freeShippingThreshold: freeShippingThreshold > 0 ? freeShippingThreshold : null,
           aiStylistEnabled,
@@ -685,6 +688,18 @@ export const ShopSettingsPage: React.FC = () => {
                 max={168}
                 value={codConfirmationHours}
                 onChange={(e) => setCodConfirmationHours(Math.min(168, Math.max(1, Number(e.target.value) || 24)))}
+              />
+            </FormField>
+            <FormField
+              label="Ngưỡng cảnh báo No-Show (giờ)"
+              helperText="Mặc định 6 giờ sau giờ nhận đồ dự kiến. Hệ thống nhắc shop & khách khi chưa tới lấy."
+            >
+              <Input
+                type="number"
+                min={1}
+                max={72}
+                value={pickupNoShowHours}
+                onChange={(e) => setPickupNoShowHours(Math.min(72, Math.max(1, Number(e.target.value) || 6)))}
               />
             </FormField>
             <FormField

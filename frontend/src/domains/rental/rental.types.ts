@@ -109,6 +109,7 @@ export interface RentalOrderDto {
   cancelledAt?: string | null;
   cancelReason?: string | null;
   bufferReleasedAt?: string | null;
+  noShowNotifiedAt?: string | null;
   bankAccountInfo?: string | null;
   customer: CustomerSummaryDto | null;
   items: RentalOrderItemDto[];
