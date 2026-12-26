@@ -36,8 +36,7 @@ public interface SpringDataSaleOrderRepository extends JpaRepository<SaleOrderEn
           AND cp.normalized_phone = :normalizedPhone
           AND so.status = 'PENDING_PAYMENT'
           AND (
-            so.transfer_reported_at IS NOT NULL
-            OR so.hold_expires_at IS NULL
+            so.hold_expires_at IS NULL
             OR so.hold_expires_at > :now
           )
         """, nativeQuery = true)
@@ -66,7 +65,6 @@ public interface SpringDataSaleOrderRepository extends JpaRepository<SaleOrderEn
         WHERE o.status = 'PENDING_PAYMENT'
           AND o.holdExpiresAt IS NOT NULL
           AND o.holdExpiresAt <= :now
-          AND o.transferReportedAt IS NULL
         """)
     List<UUID> findExpiredHoldOrderIds(@Param("now") Instant now);
 
@@ -77,7 +75,6 @@ public interface SpringDataSaleOrderRepository extends JpaRepository<SaleOrderEn
           AND o.status = 'PENDING_PAYMENT'
           AND o.holdExpiresAt IS NOT NULL
           AND o.holdExpiresAt <= :now
-          AND o.transferReportedAt IS NULL
         ORDER BY o.id ASC
         """)
     List<SaleOrderEntity> findExpiredHoldsForUpdateByShopId(@Param("shopId") UUID shopId, @Param("now") Instant now);

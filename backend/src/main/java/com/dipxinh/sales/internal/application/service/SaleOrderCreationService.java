@@ -43,7 +43,9 @@ public class SaleOrderCreationService {
 
     private static final SecureRandom RANDOM = new SecureRandom();
     private final SlidingWindowIpRateLimiter guestRateLimiter =
-        new SlidingWindowIpRateLimiter(15, Duration.ofMinutes(10));
+        new SlidingWindowIpRateLimiter(10, Duration.ofMinutes(10));
+    private final SlidingWindowIpRateLimiter authenticatedIpRateLimiter =
+        new SlidingWindowIpRateLimiter(20, Duration.ofMinutes(10));
 
     private record AggregatedLine(UUID variantId, int quantity) {}
 
@@ -116,6 +118,8 @@ public class SaleOrderCreationService {
         Instant now = Instant.now(clock);
         if (userId == null) {
             guestRateLimiter.enforce(clientIp, now, "TOO_MANY_SALE_REQUESTS", "Bạn thao tác quá nhanh, vui lòng thử lại sau ít phút.");
+        } else {
+            authenticatedIpRateLimiter.enforce(clientIp, now, "TOO_MANY_SALE_REQUESTS", "Bạn thao tác quá nhanh, vui lòng thử lại sau ít phút.");
         }
 
         holdExpirationService.expireExpiredForShopInCurrentTx(shop.id(), now);
@@ -149,7 +153,10 @@ public class SaleOrderCreationService {
         BigDecimal shippingFee = SaleOrderPolicy.calculateShippingFee(pickupMethod, subtotal, shop.shippingFee(), shop.freeShippingThreshold());
         BigDecimal totalAmount = subtotal.add(shippingFee).setScale(2, RoundingMode.HALF_UP);
 
-        Instant holdExpiresAt = "COD".equals(paymentMethod) ? null : now.plus(SaleOrderPolicy.SALE_HOLD_MINUTES, ChronoUnit.MINUTES);
+        int codHours = Math.max(1, shop.codConfirmationHours());
+        Instant holdExpiresAt = "COD".equals(paymentMethod)
+            ? now.plus(codHours, ChronoUnit.HOURS)
+            : now.plus(SaleOrderPolicy.SALE_HOLD_MINUTES, ChronoUnit.MINUTES);
         String publicCode = SaleOrderPolicy.generatePublicCode(RANDOM);
         String rawTrackingToken = TrackingTokenUtils.generateRawToken();
 

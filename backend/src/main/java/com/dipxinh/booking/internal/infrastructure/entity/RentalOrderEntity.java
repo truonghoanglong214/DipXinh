@@ -49,6 +49,9 @@ public class RentalOrderEntity {
     @Column(name = "hold_expires_at")
     private Instant holdExpiresAt;
 
+    @Column(name = "verification_expires_at")
+    private Instant verificationExpiresAt;
+
     @Column(name = "transfer_reported_at")
     private Instant transferReportedAt;
 
@@ -217,10 +220,11 @@ public class RentalOrderEntity {
         this.createdAt = createdAt != null ? createdAt : Instant.now();
     }
 
-    public void reportTransfer(String proofRef, Instant reportedAt) {
+    public void reportTransfer(String proofRef, Instant reportedAt, Instant verificationExpiresAt) {
         this.holdStage = RentalHoldStage.AWAITING_VERIFICATION;
         this.transferReportedAt = reportedAt;
         this.transferProofRef = proofRef;
+        this.verificationExpiresAt = verificationExpiresAt;
     }
 
     public void confirmAdvance(BigDecimal paidAmount, Instant confirmedAt) {
@@ -301,6 +305,7 @@ public class RentalOrderEntity {
     public OrderChannel getChannel() { return channel; }
     public RentalHoldStage getHoldStage() { return holdStage; }
     public Instant getHoldExpiresAt() { return holdExpiresAt; }
+    public Instant getVerificationExpiresAt() { return verificationExpiresAt; }
     public Instant getTransferReportedAt() { return transferReportedAt; }
     public String getTransferProofRef() { return transferProofRef; }
     public Instant getEventAt() { return eventAt; }

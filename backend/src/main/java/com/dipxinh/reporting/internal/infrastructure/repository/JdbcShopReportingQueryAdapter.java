@@ -126,16 +126,20 @@ public class JdbcShopReportingQueryAdapter implements ShopReportingQueryPort {
 
     @Override
     public long countPendingRentals(UUID shopId, Instant now) {
+        Timestamp nowTs = Timestamp.from(now);
         Long val = jdbcTemplate.queryForObject(
             """
             SELECT COUNT(*)
             FROM rental_orders
             WHERE shop_id = ?
               AND status = 'PENDING_PAYMENT'
-              AND (hold_stage <> 'AWAITING_TRANSFER' OR hold_expires_at IS NULL OR hold_expires_at > ?)
+              AND (
+                (hold_stage = 'AWAITING_TRANSFER' AND (hold_expires_at IS NULL OR hold_expires_at > ?))
+                OR (hold_stage = 'AWAITING_VERIFICATION' AND (verification_expires_at IS NULL OR verification_expires_at > ?))
+              )
             """,
             Long.class,
-            shopId, Timestamp.from(now)
+            shopId, nowTs, nowTs
         );
         return val != null ? val : 0L;
     }
@@ -148,7 +152,7 @@ public class JdbcShopReportingQueryAdapter implements ShopReportingQueryPort {
             FROM sale_orders
             WHERE shop_id = ?
               AND status = 'PENDING_PAYMENT'
-              AND (transfer_reported_at IS NOT NULL OR hold_expires_at IS NULL OR hold_expires_at > ?)
+              AND (hold_expires_at IS NULL OR hold_expires_at > ?)
             """,
             Long.class,
             shopId, Timestamp.from(now)
@@ -158,6 +162,7 @@ public class JdbcShopReportingQueryAdapter implements ShopReportingQueryPort {
 
     @Override
     public List<ShopReportSummaryResponse.TodayRentalTask> queryTodayPickups(UUID shopId, Instant start, Instant end, Instant now) {
+        Timestamp nowTs = Timestamp.from(now);
         return jdbcTemplate.query(
             """
             SELECT r.id, r.public_code, r.status, c.contact_name, c.contact_phone,
@@ -166,7 +171,10 @@ public class JdbcShopReportingQueryAdapter implements ShopReportingQueryPort {
             JOIN customer_profiles c ON c.shop_id = r.shop_id AND c.id = r.customer_id
             WHERE r.shop_id = ?
               AND (r.status = 'CONFIRMED' OR (r.status = 'PENDING_PAYMENT'
-                   AND (r.hold_stage <> 'AWAITING_TRANSFER' OR r.hold_expires_at IS NULL OR r.hold_expires_at > ?)))
+                   AND (
+                     (r.hold_stage = 'AWAITING_TRANSFER' AND (r.hold_expires_at IS NULL OR r.hold_expires_at > ?))
+                     OR (r.hold_stage = 'AWAITING_VERIFICATION' AND (r.verification_expires_at IS NULL OR r.verification_expires_at > ?))
+                   )))
               AND r.pickup_at >= ? AND r.pickup_at < ?
             ORDER BY r.pickup_at ASC LIMIT 30
             """,
@@ -177,7 +185,7 @@ public class JdbcShopReportingQueryAdapter implements ShopReportingQueryPort {
                 ReportingPeriodUtils.scale2(rs.getBigDecimal("rental_amount")),
                 ReportingPeriodUtils.scale2(rs.getBigDecimal("deposit_required"))
             ),
-            shopId, Timestamp.from(now), Timestamp.from(start), Timestamp.from(end)
+            shopId, nowTs, nowTs, Timestamp.from(start), Timestamp.from(end)
         );
     }
 

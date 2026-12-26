@@ -77,7 +77,6 @@ public class SaleHoldExpirationService {
     public boolean expireLockedOrderInCurrentTx(SaleOrderEntity order, Instant now) {
         if (order == null
             || order.getStatus() != SaleOrderStatus.PENDING_PAYMENT
-            || order.getTransferReportedAt() != null
             || order.getHoldExpiresAt() == null
             || now.isBefore(order.getHoldExpiresAt())) {
             return false;

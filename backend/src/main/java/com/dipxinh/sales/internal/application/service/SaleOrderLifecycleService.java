@@ -23,6 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
 
 @Service
@@ -138,9 +139,13 @@ public class SaleOrderLifecycleService {
         }
 
         Instant now = Instant.now(clock);
-        if (order.getTransferReportedAt() == null && order.getHoldExpiresAt() != null && !now.isBefore(order.getHoldExpiresAt())) {
+        if (order.getHoldExpiresAt() != null && !now.isBefore(order.getHoldExpiresAt())) {
             holdExpirationService.expireLockedOrderInCurrentTx(order, now);
-            throw new ExpiredHoldException("Đơn mua đã quá hạn giữ hàng 30 phút");
+            throw new ExpiredHoldException(
+                order.getTransferReportedAt() != null
+                    ? "Đơn mua chờ duyệt chứng từ đã quá hạn giữ hàng"
+                    : "Đơn mua đã quá hạn giữ hàng"
+            );
         }
 
         List<SaleOrderItemEntity> items = itemRepo.findAllByShopIdAndOrderId(shopId, orderId).stream()
@@ -165,6 +170,43 @@ public class SaleOrderLifecycleService {
                 shopId, "SALE_PAYMENT_CONFIRMED", saved.getId(), response.customer().email(), response.customer().name(),
                 "[" + shop.name() + "] Đã xác nhận thanh toán đơn mua #" + saved.getPublicCode(),
                 "Đơn mua #" + saved.getPublicCode() + " đã được xác nhận thanh toán (" + saved.getTotalAmount().toPlainString() + " đ)."
+            );
+        }
+        return response;
+    }
+
+    @Transactional(noRollbackFor = ExpiredHoldException.class)
+    public SaleOrderResponse confirmCodOrder(UUID shopId, UUID orderId, UUID actorUserId) {
+        tenantGuard.requireRole(shopId, actorUserId, ShopRoleCode.STAFF);
+        ShopDirectory.ShopOperationalInfo shop = support.loadShopOperationalInfo(shopId);
+        SaleOrderEntity order = orderRepo.findForUpdateByShopIdAndId(shopId, orderId)
+            .orElseThrow(() -> new ResourceNotFoundException("SALE_ORDER_NOT_FOUND", "Không tìm thấy đơn mua hàng"));
+
+        if (!"COD".equalsIgnoreCase(order.getPaymentMethod())) {
+            throw new BusinessRuleException("NOT_COD_ORDER", "Chỉ áp dụng xác nhận COD cho đơn thanh toán khi nhận hàng (COD).");
+        }
+        if (order.getCodConfirmedAt() != null) {
+            return support.loadSingleResponse(order, shop);
+        }
+        if (order.getStatus() != SaleOrderStatus.PENDING_PAYMENT) {
+            throw new BusinessRuleException("INVALID_ORDER_STATE", "Chỉ có thể xác nhận COD cho đơn đang chờ xác nhận.");
+        }
+
+        Instant now = Instant.now(clock);
+        if (order.getHoldExpiresAt() != null && !now.isBefore(order.getHoldExpiresAt())) {
+            holdExpirationService.expireLockedOrderInCurrentTx(order, now);
+            throw new ExpiredHoldException("Đơn COD đã quá hạn xác nhận và đã tự động trả kho.");
+        }
+
+        order.confirmCod(actorUserId, now);
+        SaleOrderEntity saved = orderRepo.save(order);
+        SaleOrderResponse response = support.loadSingleResponse(saved, shop);
+        if (response.customer() != null) {
+            support.enqueueCustomerEmail(
+                shopId, "SALE_COD_CONFIRMED", saved.getId(), response.customer().email(), response.customer().name(),
+                "[" + shop.name() + "] Đã xác nhận đơn mua COD #" + saved.getPublicCode(),
+                "Cửa hàng " + shop.name() + " đã xác nhận đơn COD #" + saved.getPublicCode()
+                    + " và đang chuẩn bị giao hàng. Tổng thanh toán khi nhận hàng: " + saved.getTotalAmount().toPlainString() + " đ."
             );
         }
         return response;
@@ -263,7 +305,8 @@ public class SaleOrderLifecycleService {
             throw new ExpiredHoldException("Thời gian giữ hàng 30 phút đã hết hạn, vui lòng đặt lại đơn mới");
         }
 
-        order.reportTransfer(proofRef, now);
+        Instant verificationExpiresAt = now.plus(Math.max(1, shop.verificationHoldHours()), ChronoUnit.HOURS);
+        order.reportTransfer(proofRef, now, verificationExpiresAt);
         SaleOrderEntity saved = orderRepo.save(order);
         shopNotificationApi.notifyShopStaff(
             saved.getShopId(), "SALE_TRANSFER_REPORTED", saved.getId(),

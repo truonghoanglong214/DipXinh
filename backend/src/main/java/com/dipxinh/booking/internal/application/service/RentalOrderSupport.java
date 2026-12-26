@@ -289,7 +289,7 @@ class RentalOrderSupport {
             order.getId(), order.getShopId(),
             shop != null ? shop.name() : null, shop != null ? shop.slug() : null,
             order.getPublicCode(), trackingToken, order.getStatus().name(), order.getHoldStage().name(),
-            order.getChannel().name(), order.getHoldExpiresAt(), order.getTransferReportedAt(),
+            order.getChannel().name(), order.getHoldExpiresAt(), order.getVerificationExpiresAt(), order.getTransferReportedAt(),
             order.getTransferProofRef(), order.getPickupAt(), order.getReturnDueAt(), order.getBlockEndAt(),
             order.getPickupMethod(), order.getReturnMethod(), order.getDeliveryAddress(), order.getDeliveryFee(),
             order.getAlterationNote(), deserializeChecklist(order.getAccessoriesChecklist()),

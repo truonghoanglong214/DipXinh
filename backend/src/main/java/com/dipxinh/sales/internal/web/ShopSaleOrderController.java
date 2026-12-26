@@ -74,6 +74,15 @@ public class ShopSaleOrderController {
         return ResponseEntity.ok(lifecycleService.confirmPayment(shopId, orderId, principal.userId(), request, idempotencyKey));
     }
 
+    @PostMapping("/{orderId}/confirm-cod")
+    public ResponseEntity<SaleOrderResponse> confirmCod(
+        @PathVariable UUID shopId,
+        @PathVariable UUID orderId,
+        @AuthenticationPrincipal AuthenticatedUser principal
+    ) {
+        return ResponseEntity.ok(lifecycleService.confirmCodOrder(shopId, orderId, principal.userId()));
+    }
+
     @PostMapping("/{orderId}/complete")
     public ResponseEntity<SaleOrderResponse> completeOrder(
         @PathVariable UUID shopId,

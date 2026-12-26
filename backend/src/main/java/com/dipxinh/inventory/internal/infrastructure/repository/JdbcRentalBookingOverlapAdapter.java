@@ -53,7 +53,7 @@ public class JdbcRentalBookingOverlapAdapter implements RentalBookingOverlapPort
                     OR (
                         ro.status = 'PENDING_PAYMENT'
                         AND (
-                            ro.hold_stage = 'AWAITING_VERIFICATION'
+                            (ro.hold_stage = 'AWAITING_VERIFICATION' AND (ro.verification_expires_at IS NULL OR ro.verification_expires_at > ?))
                             OR (ro.hold_stage = 'AWAITING_TRANSFER' AND ro.hold_expires_at > ?)
                         )
                     )
@@ -84,6 +84,7 @@ public class JdbcRentalBookingOverlapAdapter implements RentalBookingOverlapPort
             defaultBufferHours,
             shopId,
             variantId,
+            nowTs,
             nowTs,
             nowTs,
             Timestamp.from(windowEnd),

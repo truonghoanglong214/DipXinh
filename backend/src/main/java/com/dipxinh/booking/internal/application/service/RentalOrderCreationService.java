@@ -46,7 +46,9 @@ public class RentalOrderCreationService {
 
     private static final SecureRandom RANDOM = new SecureRandom();
     private final SlidingWindowIpRateLimiter guestRateLimiter =
-        new SlidingWindowIpRateLimiter(15, Duration.ofMinutes(10));
+        new SlidingWindowIpRateLimiter(10, Duration.ofMinutes(10));
+    private final SlidingWindowIpRateLimiter authenticatedIpRateLimiter =
+        new SlidingWindowIpRateLimiter(20, Duration.ofMinutes(10));
 
     private record OrderLineSpec(UUID variantId, int quantity) {}
 
@@ -144,6 +146,8 @@ public class RentalOrderCreationService {
         Instant now = Instant.now(clock);
         if (userId == null) {
             guestRateLimiter.enforce(clientIp, now, "TOO_MANY_RENTAL_REQUESTS", "Bạn thao tác quá nhanh, vui lòng thử lại sau ít phút.");
+        } else {
+            authenticatedIpRateLimiter.enforce(clientIp, now, "TOO_MANY_RENTAL_REQUESTS", "Bạn thao tác quá nhanh, vui lòng thử lại sau ít phút.");
         }
 
         String normalizedPhone = PhoneNormalizer.normalize(request.customerPhone());

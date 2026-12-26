@@ -9,6 +9,7 @@ import com.dipxinh.sales.internal.web.dto.PublicSaleReportTransferRequest;
 import com.dipxinh.sales.internal.web.dto.PublicSaleTrackRequest;
 import com.dipxinh.sales.internal.web.dto.SaleOrderResponse;
 import com.dipxinh.sales.internal.web.dto.StorefrontSaleCheckoutRequest;
+import com.dipxinh.shared.util.ClientIpResolver;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
@@ -45,7 +46,10 @@ public class StorefrontSaleOrderController {
     ) {
         UUID userId = principal != null ? principal.userId() : null;
         return ResponseEntity.ok(
-            creationService.checkoutStorefront(slug, userId, request, idempotencyKey, httpRequest.getRemoteAddr())
+            creationService.checkoutStorefront(
+                slug, userId, request, idempotencyKey,
+                ClientIpResolver.resolve(httpRequest.getHeader("X-Forwarded-For"), httpRequest.getRemoteAddr())
+            )
         );
     }
 
