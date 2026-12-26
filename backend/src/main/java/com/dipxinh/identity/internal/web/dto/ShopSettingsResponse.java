@@ -13,6 +13,8 @@ public record ShopSettingsResponse(
     String bankAccountInfo,
     int postReturnBufferHours,
     int lateReturnGraceMinutes,
+    int verificationHoldHours,
+    int codConfirmationHours,
     BigDecimal shippingFee,
     BigDecimal freeShippingThreshold,
     boolean aiStylistEnabled,

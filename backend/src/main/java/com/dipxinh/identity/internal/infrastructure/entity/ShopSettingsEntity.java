@@ -43,6 +43,12 @@ public class ShopSettingsEntity {
     @Column(name = "late_return_grace_minutes", nullable = false)
     private int lateReturnGraceMinutes = 60;
 
+    @Column(name = "verification_hold_hours", nullable = false)
+    private int verificationHoldHours = 12;
+
+    @Column(name = "cod_confirmation_hours", nullable = false)
+    private int codConfirmationHours = 24;
+
     @Column(name = "shipping_fee", nullable = false, precision = 14, scale = 2)
     private BigDecimal shippingFee = BigDecimal.ZERO;
 
@@ -70,6 +76,8 @@ public class ShopSettingsEntity {
         String bankAccountInfo,
         int postReturnBufferHours,
         int lateReturnGraceMinutes,
+        int verificationHoldHours,
+        int codConfirmationHours,
         BigDecimal shippingFee,
         BigDecimal freeShippingThreshold,
         boolean aiStylistEnabled,
@@ -85,6 +93,8 @@ public class ShopSettingsEntity {
         this.bankAccountInfo = bankAccountInfo != null ? bankAccountInfo : "{}";
         this.postReturnBufferHours = postReturnBufferHours;
         this.lateReturnGraceMinutes = lateReturnGraceMinutes;
+        this.verificationHoldHours = verificationHoldHours;
+        this.codConfirmationHours = codConfirmationHours;
         this.shippingFee = shippingFee != null ? shippingFee : BigDecimal.ZERO;
         this.freeShippingThreshold = freeShippingThreshold;
         this.aiStylistEnabled = aiStylistEnabled;
@@ -101,6 +111,8 @@ public class ShopSettingsEntity {
         String bankAccountInfo,
         int postReturnBufferHours,
         int lateReturnGraceMinutes,
+        int verificationHoldHours,
+        int codConfirmationHours,
         BigDecimal shippingFee,
         BigDecimal freeShippingThreshold,
         boolean aiStylistEnabled,
@@ -114,6 +126,8 @@ public class ShopSettingsEntity {
         this.bankAccountInfo = bankAccountInfo;
         this.postReturnBufferHours = postReturnBufferHours;
         this.lateReturnGraceMinutes = lateReturnGraceMinutes;
+        this.verificationHoldHours = verificationHoldHours;
+        this.codConfirmationHours = codConfirmationHours;
         this.shippingFee = shippingFee != null ? shippingFee : BigDecimal.ZERO;
         this.freeShippingThreshold = freeShippingThreshold;
         this.aiStylistEnabled = aiStylistEnabled;
@@ -129,6 +143,8 @@ public class ShopSettingsEntity {
     public String getBankAccountInfo() { return bankAccountInfo; }
     public int getPostReturnBufferHours() { return postReturnBufferHours; }
     public int getLateReturnGraceMinutes() { return lateReturnGraceMinutes; }
+    public int getVerificationHoldHours() { return verificationHoldHours; }
+    public int getCodConfirmationHours() { return codConfirmationHours; }
     public BigDecimal getShippingFee() { return shippingFee; }
     public BigDecimal getFreeShippingThreshold() { return freeShippingThreshold; }
     public boolean isAiStylistEnabled() { return aiStylistEnabled; }
