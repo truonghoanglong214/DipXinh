@@ -112,6 +112,30 @@ export const bookingApi = {
     );
   },
 
+  collectDebt: async (
+    shopId: string,
+    orderId: string,
+    payload: { amount: number; paymentMethod?: 'CASH' | 'BANK_TRANSFER'; note?: string },
+    idempotencyKey?: string
+  ): Promise<RentalOrderDto> => {
+    return apiClient.post<RentalOrderDto>(
+      `/v1/shops/${encodeURIComponent(shopId)}/rental-orders/${encodeURIComponent(orderId)}/collect-debt`,
+      payload,
+      { headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined }
+    );
+  },
+
+  swapVariant: async (
+    shopId: string,
+    orderId: string,
+    payload: { orderItemId: string; newVariantId: string; reason?: string }
+  ): Promise<RentalOrderDto> => {
+    return apiClient.post<RentalOrderDto>(
+      `/v1/shops/${encodeURIComponent(shopId)}/rental-orders/${encodeURIComponent(orderId)}/swap-variant`,
+      payload
+    );
+  },
+
   markNoShow: async (
     shopId: string,
     orderId: string,

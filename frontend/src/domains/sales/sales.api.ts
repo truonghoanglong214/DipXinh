@@ -122,6 +122,23 @@ export const salesApi = {
     );
   },
 
+  refundItems: async (
+    shopId: string,
+    orderId: string,
+    payload: {
+      items: Array<{ orderItemId: string; quantity: number; restock?: boolean }>;
+      refundShipping?: boolean;
+      refundMethod?: 'CASH' | 'BANK_TRANSFER';
+      reason?: string;
+      overrideReturnWindow?: boolean;
+    }
+  ): Promise<SaleOrderDto> => {
+    return apiClient.post<SaleOrderDto>(
+      `/v1/shops/${encodeURIComponent(shopId)}/sale-orders/${encodeURIComponent(orderId)}/refund-items`,
+      payload
+    );
+  },
+
   cancelOrder: async (
     shopId: string,
     orderId: string,

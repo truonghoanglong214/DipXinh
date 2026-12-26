@@ -5,10 +5,12 @@ import { FilterToolbar, MoneySummaryList } from '@/shared/patterns';
 import {
   Badge,
   Button,
+  Checkbox,
   ConfirmDialog,
   DataTable,
   Drawer,
   FormField,
+  Input,
   Select,
   Textarea,
   useToast,
@@ -56,6 +58,10 @@ export const SaleOrdersTab: React.FC<SaleOrdersTabProps> = ({
   const [cancelReason, setCancelReason] = useState('');
   const [cancelRefundMethod, setCancelRefundMethod] = useState<'CASH' | 'BANK_TRANSFER'>('BANK_TRANSFER');
   const [isCancelConfirmOpen, setIsCancelConfirmOpen] = useState(false);
+  const [isPartialRefundOpen, setIsPartialRefundOpen] = useState(false);
+  const [refundQtyByItem, setRefundQtyByItem] = useState<Record<string, number>>({});
+  const [restockByItem, setRestockByItem] = useState<Record<string, boolean>>({});
+  const [partialRefundReason, setPartialRefundReason] = useState('');
   const [actionLoading, setActionLoading] = useState(false);
 
   const loadOrders = useCallback(async () => {
@@ -147,6 +153,40 @@ export const SaleOrdersTab: React.FC<SaleOrdersTabProps> = ({
       toast.success(`Đã đánh dấu giao hàng hoàn tất cho ${updated.publicCode}`);
     } catch (err) {
       toast.error('Không thể hoàn tất đơn bán', {
+        description: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handlePartialRefund = async () => {
+    if (!selectedOrder) return;
+    const lines = selectedOrder.items
+      .map((item) => ({
+        orderItemId: item.id,
+        quantity: refundQtyByItem[item.id] || 0,
+        restock: restockByItem[item.id] ?? true,
+      }))
+      .filter((l) => l.quantity > 0);
+    if (lines.length === 0) {
+      toast.error('Vui lòng chọn ít nhất 1 sản phẩm có số lượng hoàn > 0');
+      return;
+    }
+    setActionLoading(true);
+    try {
+      const updated = await salesApi.refundItems(shopId, selectedOrder.id, {
+        items: lines,
+        refundMethod: cancelRefundMethod,
+        reason: partialRefundReason.trim() || undefined,
+      });
+      updateOrderInState(updated);
+      setIsPartialRefundOpen(false);
+      setRefundQtyByItem({});
+      setPartialRefundReason('');
+      toast.success(`Đã hoàn trả một phần đơn bán ${updated.publicCode}`);
+    } catch (err) {
+      toast.error('Không thể hoàn trả sản phẩm', {
         description: err instanceof Error ? err.message : undefined,
       });
     } finally {
@@ -341,6 +381,11 @@ export const SaleOrdersTab: React.FC<SaleOrdersTabProps> = ({
                     <p className="font-medium text-ink">{item.productTitle}</p>
                     <p className="text-[11px] text-ink-muted">
                       Size {item.sizeLabel || 'Free'} × {item.quantity}
+                      {(item.refundedQuantity || 0) > 0 && (
+                        <span className="ml-1 text-status-danger-text font-medium">
+                          (Đã hoàn {item.refundedQuantity})
+                        </span>
+                      )}
                     </p>
                   </div>
                   <span className="font-mono font-semibold text-ink tabular-nums">
@@ -417,6 +462,73 @@ export const SaleOrdersTab: React.FC<SaleOrdersTabProps> = ({
                   Đánh Dấu Đã Giao Hàng Hoàn Tất
                 </Button>
               )}
+
+              {canCancelPaid &&
+                (selectedOrder.status === 'PAID' || selectedOrder.status === 'COMPLETED') && (
+                  <div className="pt-3 border-t border-border-default space-y-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="w-full"
+                      onClick={() => setIsPartialRefundOpen((v) => !v)}
+                    >
+                      {isPartialRefundOpen ? 'Đóng hoàn trả từng món' : 'Hoàn trả một phần theo món'}
+                    </Button>
+                    {isPartialRefundOpen && (
+                      <div className="p-3 rounded-lg bg-surface-subtle border border-border-subtle space-y-2.5 text-xs">
+                        {selectedOrder.items.map((item) => {
+                          const remaining = item.quantity - (item.refundedQuantity || 0);
+                          if (remaining <= 0) return null;
+                          return (
+                            <div key={item.id} className="space-y-1.5 border-b border-border-subtle pb-2 last:border-0 last:pb-0">
+                              <p className="font-medium text-ink">
+                                {item.productTitle} (còn {remaining}/{item.quantity})
+                              </p>
+                              <div className="flex flex-wrap items-center gap-3">
+                                <Input
+                                  type="number"
+                                  min={0}
+                                  max={remaining}
+                                  className="w-20"
+                                  value={refundQtyByItem[item.id] ?? 0}
+                                  onChange={(e) =>
+                                    setRefundQtyByItem((prev) => ({
+                                      ...prev,
+                                      [item.id]: Math.min(remaining, Math.max(0, Number(e.target.value) || 0)),
+                                    }))
+                                  }
+                                />
+                                <Checkbox
+                                  checked={restockByItem[item.id] ?? true}
+                                  onChange={(checked) =>
+                                    setRestockByItem((prev) => ({ ...prev, [item.id]: checked }))
+                                  }
+                                  label="Nhập lại kho"
+                                />
+                              </div>
+                            </div>
+                          );
+                        })}
+                        <FormField label="Lý do hoàn trả">
+                          <Input
+                            value={partialRefundReason}
+                            onChange={(e) => setPartialRefundReason(e.target.value)}
+                            placeholder="VD: Khách trả lại 1 món do không vừa..."
+                          />
+                        </FormField>
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          className="w-full"
+                          isLoading={actionLoading}
+                          onClick={handlePartialRefund}
+                        >
+                          Xác nhận hoàn trả một phần
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                )}
 
               {canCancelSelected && (
                 <div className="pt-3 border-t border-border-default space-y-2">

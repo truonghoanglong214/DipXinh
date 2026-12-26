@@ -85,6 +85,7 @@ export interface PlatformShopDto {
   productUsed: number;
   productLimit: number;
   createdAt: string;
+  quotaWarnings?: string[];
 }
 
 export type Granularity = 'DAY' | 'WEEK' | 'MONTH';

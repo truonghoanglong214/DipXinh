@@ -10,7 +10,9 @@ import {
 } from 'lucide-react';
 import type { DomainRole } from '@/domains/auth';
 import {
+  catalogApi,
   inventoryApi,
+  type ProductVariantDto,
   type RentalUnitDto,
 } from '@/domains/catalog';
 import {
@@ -80,6 +82,18 @@ export const RentalOrderDetailDrawer: React.FC<RentalOrderDetailDrawerProps> = (
   const [extraChargeMethod, setExtraChargeMethod] = useState<'CASH' | 'BANK_TRANSFER'>('CASH');
   const [returnOutcomesByUnit, setReturnOutcomesByUnit] = useState<Record<string, string>>({});
   const [returnNotesByUnit, setReturnNotesByUnit] = useState<Record<string, string>>({});
+  const [extraChargePaidNow, setExtraChargePaidNow] = useState<number | null>(null);
+
+  // Debt collection state (SETTLEMENT_PENDING)
+  const [debtAmount, setDebtAmount] = useState<number>(0);
+  const [debtMethod, setDebtMethod] = useState<'CASH' | 'BANK_TRANSFER'>('CASH');
+  const [debtNote, setDebtNote] = useState('');
+
+  // Variant swap state (CONFIRMED)
+  const [swapItemId, setSwapItemId] = useState<string | null>(null);
+  const [swapCandidates, setSwapCandidates] = useState<ProductVariantDto[]>([]);
+  const [swapTargetVariantId, setSwapTargetVariantId] = useState('');
+  const [swapReason, setSwapReason] = useState('');
 
   // Cancel & Reject Transfer dialogs
   const [isCancelOpen, setIsCancelOpen] = useState(false);
@@ -119,6 +133,13 @@ export const RentalOrderDetailDrawer: React.FC<RentalOrderDetailDrawerProps> = (
       }
     }
     setReturnOutcomesByUnit(initOutcomes);
+    setExtraChargePaidNow(null);
+    setDebtAmount(order.extraChargeDue || 0);
+    setDebtNote('');
+    setSwapItemId(null);
+    setSwapCandidates([]);
+    setSwapTargetVariantId('');
+    setSwapReason('');
 
     if (order.status === 'CONFIRMED' && shopId) {
       inventoryApi
@@ -229,6 +250,10 @@ export const RentalOrderDetailDrawer: React.FC<RentalOrderDetailDrawerProps> = (
         {
           lateFee,
           damageFee,
+          extraChargePaidNow:
+            settlementPreview.customerMustPayExtra > 0 && extraChargePaidNow !== null
+              ? Math.min(extraChargePaidNow, settlementPreview.customerMustPayExtra)
+              : undefined,
           settlementNote: settlementNote.trim() || undefined,
           refundMethod,
           extraChargeMethod:
@@ -242,10 +267,92 @@ export const RentalOrderDetailDrawer: React.FC<RentalOrderDetailDrawerProps> = (
         },
         actionIdempotencyKey
       );
-      toast.success(`Đã hoàn tất & tất toán cọc đơn ${updated.publicCode}`);
+      toast.success(
+        updated.status === 'SETTLEMENT_PENDING'
+          ? `Đã nhận trả đồ đơn ${updated.publicCode} (còn công nợ ${formatVnd(updated.extraChargeDue || 0)})`
+          : `Đã hoàn tất & tất toán cọc đơn ${updated.publicCode}`
+      );
       onOrderUpdated(updated);
     } catch (err) {
       toast.error('Không thể tất toán đơn thuê', {
+        description: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleCollectDebt = async () => {
+    if (!debtAmount || debtAmount <= 0) {
+      toast.error('Vui lòng nhập số tiền thu công nợ lớn hơn 0');
+      return;
+    }
+    setIsSubmitting(true);
+    try {
+      const updated = await bookingApi.collectDebt(
+        shopId,
+        order.id,
+        {
+          amount: debtAmount,
+          paymentMethod: debtMethod,
+          note: debtNote.trim() || undefined,
+        },
+        generateIdempotencyKey('debt')
+      );
+      toast.success(
+        updated.status === 'COMPLETED'
+          ? `Đã thu đủ công nợ & hoàn tất đơn ${updated.publicCode}`
+          : `Đã thu ${formatVnd(debtAmount)} cho đơn ${updated.publicCode}`
+      );
+      onOrderUpdated(updated);
+    } catch (err) {
+      toast.error('Không thể thu công nợ', {
+        description: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleOpenSwap = async (itemId: string, productId?: string | null, currentVariantId?: string) => {
+    if (swapItemId === itemId) {
+      setSwapItemId(null);
+      return;
+    }
+    if (!productId) {
+      toast.error('Không tìm thấy thông tin sản phẩm để đổi biến thể');
+      return;
+    }
+    setSwapItemId(itemId);
+    setSwapTargetVariantId('');
+    setSwapReason('');
+    try {
+      const prod = await catalogApi.getProduct(shopId, productId);
+      const others = (prod.variants || []).filter((v) => v.id !== currentVariantId);
+      setSwapCandidates(others);
+      if (others.length > 0) setSwapTargetVariantId(others[0].id);
+    } catch (err) {
+      toast.error('Không tải được danh sách size/màu', {
+        description: err instanceof Error ? err.message : undefined,
+      });
+      setSwapItemId(null);
+    }
+  };
+
+  const handleConfirmSwap = async () => {
+    if (!swapItemId || !swapTargetVariantId) return;
+    setIsSubmitting(true);
+    try {
+      const updated = await bookingApi.swapVariant(shopId, order.id, {
+        orderItemId: swapItemId,
+        newVariantId: swapTargetVariantId,
+        reason: swapReason.trim() || undefined,
+      });
+      setSwapItemId(null);
+      toast.success(`Đã đổi size/màu cho đơn ${updated.publicCode}`);
+      onOrderUpdated(updated);
+    } catch (err) {
+      toast.error('Không thể đổi size/màu', {
         description: err instanceof Error ? err.message : undefined,
       });
     } finally {
@@ -537,27 +644,72 @@ export const RentalOrderDetailDrawer: React.FC<RentalOrderDetailDrawerProps> = (
             </h3>
             <div className="border border-border-default rounded-xl divide-y divide-border-subtle bg-surface">
               {order.items.map((item) => (
-                <div key={item.id} className="p-3.5 flex items-center justify-between gap-3 text-xs">
-                  <div className="min-w-0">
-                    <p className="font-semibold text-ink truncate">{item.productTitle}</p>
-                    <p className="text-ink-muted mt-0.5">
-                      Size {item.sizeLabel || 'Free'} · {item.colorLabel || 'Mặc định'} · SL:{' '}
-                      <strong className="font-mono text-ink">×{item.quantity}</strong>
-                    </p>
-                    {item.assignedUnits && item.assignedUnits.length > 0 && (
-                      <div className="flex flex-wrap items-center gap-1 mt-1.5">
-                        {item.assignedUnits.map((u) => (
-                          <Badge key={u.unitId} tone="info" size="sm">
-                            <span className="font-mono">{u.unitCode}</span>
-                          </Badge>
-                        ))}
-                      </div>
-                    )}
+                <div key={item.id} className="p-3.5 space-y-2 text-xs">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="font-semibold text-ink truncate">{item.productTitle}</p>
+                      <p className="text-ink-muted mt-0.5">
+                        Size {item.sizeLabel || 'Free'} · {item.colorLabel || 'Mặc định'} · SL:{' '}
+                        <strong className="font-mono text-ink">×{item.quantity}</strong>
+                      </p>
+                      {order.status === 'CONFIRMED' && item.productId && (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenSwap(item.id, item.productId, item.variantId)}
+                          className="mt-1 text-[11px] font-medium text-primary hover:underline"
+                        >
+                          {swapItemId === item.id ? 'Đóng đổi size / màu' : 'Đổi size / màu (cùng giá)'}
+                        </button>
+                      )}
+                    </div>
+                    <div className="text-right shrink-0 font-mono tabular-nums">
+                      <p className="font-semibold text-ink">{formatVnd(item.lineRentalTotal)}</p>
+                      <p className="text-[11px] text-ink-muted">Cọc: {formatVnd(item.lineDepositTotal)}</p>
+                    </div>
                   </div>
-                  <div className="text-right shrink-0 font-mono tabular-nums">
-                    <p className="font-semibold text-ink">{formatVnd(item.lineRentalTotal)}</p>
-                    <p className="text-[11px] text-ink-muted">Cọc: {formatVnd(item.lineDepositTotal)}</p>
-                  </div>
+                  {swapItemId === item.id && (
+                    <div className="p-2.5 rounded-lg bg-surface-subtle border border-border-subtle space-y-2">
+                      {swapCandidates.length === 0 ? (
+                        <p className="text-[11px] text-ink-muted">Sản phẩm này không có biến thể khác.</p>
+                      ) : (
+                        <>
+                          <Select
+                            sizeVariant="sm"
+                            aria-label="Chọn biến thể mới"
+                            value={swapTargetVariantId}
+                            onChange={(e) => setSwapTargetVariantId(e.target.value)}
+                            options={swapCandidates.map((v) => ({
+                              value: v.id,
+                              label: `${v.sizeLabel || 'Free'} · ${v.colorLabel || 'Mặc định'} (${formatVnd(v.rentalBasePrice || 0)})`,
+                            }))}
+                          />
+                          <Input
+                            value={swapReason}
+                            onChange={(e) => setSwapReason(e.target.value)}
+                            placeholder="Lý do đổi size/màu (tùy chọn)"
+                          />
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="primary"
+                            isLoading={isSubmitting}
+                            onClick={handleConfirmSwap}
+                          >
+                            Xác nhận đổi
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                  )}
+                  {item.assignedUnits && item.assignedUnits.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1 mt-1.5">
+                      {item.assignedUnits.map((u) => (
+                        <Badge key={u.unitId} tone="info" size="sm">
+                          <span className="font-mono">{u.unitCode}</span>
+                        </Badge>
+                      ))}
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
@@ -855,19 +1007,33 @@ export const RentalOrderDetailDrawer: React.FC<RentalOrderDetailDrawerProps> = (
                   />
                 </FormField>
                 {settlementPreview.customerMustPayExtra > 0 && (
-                  <FormField label="Phương thức khách đóng bù thêm">
-                    <Select
-                      id="ret-extra-method"
-                      value={extraChargeMethod}
-                      onChange={(e) =>
-                        setExtraChargeMethod(e.target.value as 'CASH' | 'BANK_TRANSFER')
-                      }
-                      options={[
-                        { value: 'CASH', label: 'Tiền mặt tại quầy' },
-                        { value: 'BANK_TRANSFER', label: 'Chuyển khoản ngân hàng' },
-                      ]}
-                    />
-                  </FormField>
+                  <>
+                    <FormField
+                      label="Số tiền bồi thường thu ngay"
+                      helperText={`Tổng cần đóng bù: ${formatVnd(settlementPreview.customerMustPayExtra)}. Còn lại ghi công nợ: ${formatVnd(Math.max(0, settlementPreview.customerMustPayExtra - (extraChargePaidNow ?? settlementPreview.customerMustPayExtra)))}.`}
+                    >
+                      <MoneyInput
+                        id="ret-extra-paid-now"
+                        value={extraChargePaidNow ?? settlementPreview.customerMustPayExtra}
+                        onChange={(v) =>
+                          setExtraChargePaidNow(Math.min(Math.max(0, v), settlementPreview.customerMustPayExtra))
+                        }
+                      />
+                    </FormField>
+                    <FormField label="Phương thức khách đóng bù thêm">
+                      <Select
+                        id="ret-extra-method"
+                        value={extraChargeMethod}
+                        onChange={(e) =>
+                          setExtraChargeMethod(e.target.value as 'CASH' | 'BANK_TRANSFER')
+                        }
+                        options={[
+                          { value: 'CASH', label: 'Tiền mặt tại quầy' },
+                          { value: 'BANK_TRANSFER', label: 'Chuyển khoản ngân hàng' },
+                        ]}
+                      />
+                    </FormField>
+                  </>
                 )}
                 <FormField label="Ghi chú tất toán">
                   <Textarea
@@ -906,6 +1072,55 @@ export const RentalOrderDetailDrawer: React.FC<RentalOrderDetailDrawerProps> = (
                   Lý do hủy: <strong>{order.cancelReason}</strong>
                 </p>
               )}
+            </div>
+          )}
+
+          {/* STEP 3B: SETTLEMENT_PENDING -> Collect Remaining Debt */}
+          {order.status === 'SETTLEMENT_PENDING' && (
+            <div className="p-4 rounded-xl border border-status-warning-border bg-status-warning-soft/40 space-y-3">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-ink">
+                Thu công nợ bồi thường còn lại ({formatVnd(order.extraChargeDue || 0)})
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <FormField label="Số tiền thu đợt này">
+                  <MoneyInput
+                    id="debt-amount"
+                    value={debtAmount}
+                    onChange={(v) =>
+                      setDebtAmount(Math.min(Math.max(0, v), order.extraChargeDue || 0))
+                    }
+                  />
+                </FormField>
+                <FormField label="Phương thức thu">
+                  <Select
+                    id="debt-method"
+                    value={debtMethod}
+                    onChange={(e) => setDebtMethod(e.target.value as 'CASH' | 'BANK_TRANSFER')}
+                    options={[
+                      { value: 'CASH', label: 'Tiền mặt tại quầy' },
+                      { value: 'BANK_TRANSFER', label: 'Chuyển khoản ngân hàng' },
+                    ]}
+                  />
+                </FormField>
+              </div>
+              <FormField label="Ghi chú thu nợ">
+                <Input
+                  id="debt-note"
+                  value={debtNote}
+                  onChange={(e) => setDebtNote(e.target.value)}
+                  placeholder="VD: Khách chuyển khoản tất toán đợt 2..."
+                />
+              </FormField>
+              <Button
+                type="button"
+                variant="primary"
+                size="md"
+                className="w-full"
+                isLoading={isSubmitting}
+                onClick={handleCollectDebt}
+              >
+                Xác nhận thu công nợ ({formatVnd(debtAmount)})
+              </Button>
             </div>
           )}
 

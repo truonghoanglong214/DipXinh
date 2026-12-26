@@ -28,6 +28,7 @@ const STATUS_CHIPS = [
   { id: 'PENDING_PAYMENT', label: 'Chờ cọc 30%' },
   { id: 'CONFIRMED', label: 'Đã xác nhận' },
   { id: 'IN_PROGRESS', label: 'Đang thuê' },
+  { id: 'SETTLEMENT_PENDING', label: 'Còn công nợ' },
   { id: 'COMPLETED', label: 'Hoàn tất' },
   { id: 'CANCELLED', label: 'Đã hủy' },
   { id: 'EXPIRED', label: 'Hết hạn' },

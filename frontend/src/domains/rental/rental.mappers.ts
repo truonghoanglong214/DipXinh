@@ -33,6 +33,11 @@ export const RENTAL_STATUS_META: Record<
     tone: 'primary',
     shortHint: 'Khách đang giữ trang phục & shop đang giữ tiền cọc',
   },
+  SETTLEMENT_PENDING: {
+    label: 'Còn công nợ',
+    tone: 'warning',
+    shortHint: 'Đã trả đồ nhưng còn tiền bồi thường chưa thu đủ',
+  },
   COMPLETED: {
     label: 'Hoàn tất',
     tone: 'success',
