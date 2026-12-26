@@ -91,4 +91,12 @@ public interface RentalStockApi {
     Map<UUID, List<AssignedUnitInfo>> findAssignedUnitsByOrder(UUID shopId, UUID orderId);
 
     Map<UUID, Map<UUID, List<AssignedUnitInfo>>> findAssignedUnitsByOrders(UUID shopId, List<UUID> orderIds);
+
+    List<String> findConflictingConfirmedOrderCodes(
+        UUID shopId,
+        UUID variantId,
+        Instant windowStart,
+        Instant windowEnd,
+        int defaultBufferHours
+    );
 }

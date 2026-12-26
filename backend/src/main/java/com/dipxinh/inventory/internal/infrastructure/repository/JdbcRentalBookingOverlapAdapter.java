@@ -95,4 +95,46 @@ public class JdbcRentalBookingOverlapAdapter implements RentalBookingOverlapPort
             Timestamp.from(windowStart)
         );
     }
+
+    @Override
+    public List<ConfirmedBookingSlot> findUpcomingConfirmedBookings(
+        UUID shopId,
+        UUID variantId,
+        Instant windowStart,
+        Instant windowEnd,
+        int defaultBufferHours
+    ) {
+        return jdbcTemplate.query(
+            """
+            SELECT
+                ro.id AS order_id,
+                ro.public_code,
+                ro.pickup_at AS start_at,
+                COALESCE(ro.block_end_at, ro.return_due_at + make_interval(hours => ?)) AS end_at,
+                roi.quantity
+            FROM rental_order_items roi
+            JOIN rental_orders ro
+              ON ro.shop_id = roi.shop_id AND ro.id = roi.order_id
+            WHERE roi.shop_id = ?
+              AND roi.variant_id = ?
+              AND ro.status = 'CONFIRMED'
+              AND ro.pickup_at < ?
+              AND COALESCE(ro.block_end_at, ro.return_due_at + make_interval(hours => ?)) > ?
+            ORDER BY ro.pickup_at ASC
+            """,
+            (rs, rowNum) -> new ConfirmedBookingSlot(
+                rs.getObject("order_id", UUID.class),
+                rs.getString("public_code"),
+                rs.getTimestamp("start_at").toInstant(),
+                rs.getTimestamp("end_at").toInstant(),
+                rs.getInt("quantity")
+            ),
+            defaultBufferHours,
+            shopId,
+            variantId,
+            Timestamp.from(windowEnd),
+            defaultBufferHours,
+            Timestamp.from(windowStart)
+        );
+    }
 }
